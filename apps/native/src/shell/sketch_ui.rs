@@ -54,11 +54,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let note = "Drag over the page to frame a part of it.";
         let r = Rect::new(bar.x, bar.bottom() + 8.0, 300.0, 40.0);
         f.overlay(|f| {
-            f.put(
-                Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                    .radius(12.0)
-                    .border(1.0, t.line),
-            );
+            kit::glass(f, r, kit::POPOVER_RADIUS);
             kit::put_line(
                 f,
                 note,
@@ -94,16 +90,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let r = Rect::new(bar.x, bar.bottom() + 8.0, cw, h + 8.0);
         f.overlay(|f| {
             f.block(r);
-            f.put(
-                Quad::rect(r.x + 1.0, r.y + 4.0, r.w, r.h, t.shadow(0.10))
-                    .radius(16.0)
-                    .shadow(12.0),
-            );
-            f.put(
-                Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                    .radius(16.0)
-                    .border(1.0, alpha(t.ink, 0.14)),
-            );
+            crate::shell::kit::glass(f, r, crate::shell::kit::POPOVER_RADIUS);
             kit::put_line(
                 f,
                 &size,
@@ -166,16 +153,7 @@ fn put_back_bar(f: &mut Frame, card: Rect, s: &mut State, name: &str) {
     let mut go = false;
     f.overlay(|f| {
         f.block(bar);
-        f.put(
-            Quad::rect(bar.x + 1.0, bar.y + 4.0, bar.w, bar.h, t.shadow(0.10))
-                .radius(16.0)
-                .shadow(12.0),
-        );
-        f.put(
-            Quad::rect(bar.x, bar.y, bar.w, bar.h, t.card)
-                .radius(16.0)
-                .border(1.0, alpha(t.ink, 0.14)),
-        );
+        crate::shell::kit::glass(f, bar, crate::shell::kit::POPOVER_RADIUS);
         kit::put_line(
             f,
             &label,

@@ -587,19 +587,10 @@ pub fn float_window(f: &mut Frame, win: Rect, s: &mut State) {
     f.overlay(|f| {
         let t = f.theme();
         f.block(r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
+        crate::shell::kit::glass(f, r, crate::shell::kit::WINDOW_RADIUS);
         // the title bar: moves it
         let bar = Rect::new(r.x, r.y, r.w, 36.0);
-        let l = f.lay_out("Reference", &Style::body(13.0, t.ink).weight(700), None);
+        let l = f.lay_out("Reference", &Style::display(22.0, t.ink).weight(800), None);
         f.put_text(&l, r.x + 16.0, r.y + 10.0);
         let res = f.interact(krayumi_ui::ui::id("refs/float-bar"), bar);
         let ptr = f.pointer();
@@ -608,7 +599,7 @@ pub fn float_window(f: &mut Frame, win: Rect, s: &mut State) {
         }
         // the corner: sizes it
         let corner = Rect::new(r.right() - 18.0, r.bottom() - 18.0, 18.0, 18.0);
-        f.put(Quad::rect(corner.x + 6.0, corner.y + 6.0, 8.0, 8.0, alpha(t.ink, 0.25)).radius(2.0));
+        f.put(Quad::rect(corner.x, corner.y, 8.0, 8.0, alpha(t.ink, 0.25)).radius(2.0));
         if f.interact(krayumi_ui::ui::id("refs/float-size"), corner)
             .held
         {
@@ -616,7 +607,7 @@ pub fn float_window(f: &mut Frame, win: Rect, s: &mut State) {
         }
         viewer(
             f,
-            Rect::new(r.x + 14.0, r.y + 40.0, r.w - 28.0, r.h - 54.0),
+            Rect::new(r.x + 16.0, r.y + 44.0, r.w - 32.0, r.h - 60.0),
             s,
             "float",
         );

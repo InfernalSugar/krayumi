@@ -23,7 +23,8 @@ use crate::shell::engine::bones::{
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 540.0;
+const W: f32 = 556.0;
+const PAD: f32 = 24.0;
 /// The modes: an icon (24 × 24) and a name each.
 const MODE_TABS: [(&str, &str); 6] = [
     (
@@ -418,9 +419,8 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         let t = f.theme();
         f.block(card);
         f.name_rect("window/Bones", card);
-        f.put(Quad::rect(card.x, card.y + 4.0, card.w, card.h, t.shadow(0.16)).radius(20.0).shadow(16.0));
-        f.put(Quad::rect(card.x, card.y, card.w, card.h, t.card).radius(20.0).border(1.0, t.line));
-        f.column_in(card.inset(16.0), 8.0, |f| {
+        kit::glass(f, card, kit::WINDOW_RADIUS);
+        f.column_in(card.inset(PAD), 8.0, |f| {
             f.heading("Bones");
             f.icon_tabs("bones/mode", &MODE_TABS, &mut mode, &[]);
             let help = match mode {
@@ -434,7 +434,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             kit::text(f, help, 12.0, kit::subtle(), 500);
             // the rest scrolls, the buttons stay at the bottom
             let top = f.alloc(0.0, 0.0).y;
-            let body_h = (card.bottom() - 16.0 - 44.0 - top).max(60.0);
+            let body_h = (card.bottom() - PAD - 44.0 - top).max(60.0);
             let key = "bones/body/height";
             let content = f.value(key, body_h).max(body_h);
             let mut measured = content;
@@ -455,7 +455,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                             for i in 0..n {
                                 let mut nm = rig.names.get(i).cloned().unwrap_or_default();
                                 let before = nm.clone();
-                                f.text_field(&format!("bones/name/{i}"), &mut nm, &format!("Bone {}", i + 1), W - 48.0);
+                                f.text_field(&format!("bones/name/{i}"), &mut nm, &format!("Bone {}", i + 1), W - 2.0 * PAD - 16.0);
                                 if nm != before {
                                     acts.push(format!("{NAME}{i} {nm}"));
                                 }
@@ -465,7 +465,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                     if mode == 2 && n > 0 {
                         kit::text(f, &format!("Painting for bone {} · brush {:.0} px", picked + 1, radius), 13.0, t.ink, 700);
                         let mut r = radius;
-                        if f.slider("bones/radius", &mut r, 4.0, 120.0, W - 32.0).changed {
+                        if f.slider("bones/radius", &mut r, 4.0, 120.0, W - 2.0 * PAD).changed {
                             s.bones_ui.radius = r;
                         }
                         if !rig.paint.is_empty() && f.button("bones/unpaint", "Clear painted weights", Kind::Ghost).clicked {
@@ -499,7 +499,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                                     _ => &mut v.gravity,
                                 };
                                 kit::text(f, &format!("{label}  {}%", (*x * 100.0).round()), 13.0, t.ink, 600);
-                                let res = f.slider(&format!("bones/spring/{k}"), x, 0.0, 1.0, W - 32.0);
+                                let res = f.slider(&format!("bones/spring/{k}"), x, 0.0, 1.0, W - 2.0 * PAD);
                                 held |= res.held;
                                 changed |= res.changed;
                             }
@@ -647,8 +647,13 @@ fn sliders_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<S
         return;
     };
     let mut name = sl.name.clone();
-    if f.text_field("bones/sliders/name", &mut name, "Name", W - 48.0)
-        .changed
+    if f.text_field(
+        "bones/sliders/name",
+        &mut name,
+        "Name",
+        W - 2.0 * PAD - 16.0,
+    )
+    .changed
         && name != sl.name
     {
         acts.push(format!("{SLIDER_NAME}{picked} {name}"));
@@ -726,7 +731,13 @@ fn sliders_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<S
             600,
         );
         let mut v = at.0;
-        let res = f.slider("bones/sliders/value", &mut v, 0.0, 1.0, W - 48.0);
+        let res = f.slider(
+            "bones/sliders/value",
+            &mut v,
+            0.0,
+            1.0,
+            W - 2.0 * PAD - 16.0,
+        );
         held = res.held;
         moved = res.changed;
         at = (v, 0.0);
@@ -939,7 +950,7 @@ fn reuse_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<Str
         s.bones_ui.cycle_map = None;
     }
     let mut name = c.name.clone();
-    if f.text_field("bones/cycle/name", &mut name, "Name", W - 48.0)
+    if f.text_field("bones/cycle/name", &mut name, "Name", W - 2.0 * PAD - 16.0)
         .changed
         && name != c.name
     {
@@ -1047,7 +1058,13 @@ fn breakdown_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec
     };
     kit::text(f, &format!("Favour: {lean}"), 12.0, kit::subtle(), 600);
     let mut touched = f
-        .slider("bones/breakdown/favour", &mut favour, 0.0, 1.0, W - 48.0)
+        .slider(
+            "bones/breakdown/favour",
+            &mut favour,
+            0.0,
+            1.0,
+            W - 2.0 * PAD - 16.0,
+        )
         .changed;
     let bend = if arc.abs() < 0.03 {
         "straight".to_string()
@@ -1058,7 +1075,13 @@ fn breakdown_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec
     };
     kit::text(f, &format!("Arc: {bend}"), 12.0, kit::subtle(), 600);
     touched |= f
-        .slider("bones/breakdown/arc", &mut arc, -1.0, 1.0, W - 48.0)
+        .slider(
+            "bones/breakdown/arc",
+            &mut arc,
+            -1.0,
+            1.0,
+            W - 2.0 * PAD - 16.0,
+        )
         .changed;
     f.row(32.0, |f| {
         for (name, label, v) in [
@@ -1191,9 +1214,21 @@ fn bend_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<Stri
             kit::subtle(),
             600,
         );
-        let a = f.slider("bones/bend/amount", &mut v.0, -0.6, 1.0, W - 48.0);
+        let a = f.slider(
+            "bones/bend/amount",
+            &mut v.0,
+            -0.6,
+            1.0,
+            W - 2.0 * PAD - 16.0,
+        );
         kit::text(f, &format!("Along {:.0}°", v.1), 12.0, kit::subtle(), 600);
-        let b = f.slider("bones/bend/angle", &mut v.1, 0.0, 180.0, W - 48.0);
+        let b = f.slider(
+            "bones/bend/angle",
+            &mut v.1,
+            0.0,
+            180.0,
+            W - 2.0 * PAD - 16.0,
+        );
         let held = a.held || b.held;
         if held || a.changed || b.changed {
             s.bones_ui.deform_draft = Some(vec![v]);
@@ -1218,7 +1253,13 @@ fn bend_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<Stri
                 kit::subtle(),
                 600,
             );
-            let r = f.slider("bones/bend/reach", &mut reach, 4.0, 160.0, W - 48.0);
+            let r = f.slider(
+                "bones/bend/reach",
+                &mut reach,
+                4.0,
+                160.0,
+                W - 2.0 * PAD - 16.0,
+            );
             if r.held || r.changed {
                 s.bones_ui.reach_draft = Some(reach);
             } else if let Some(v) = s.bones_ui.reach_draft.take()

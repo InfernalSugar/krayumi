@@ -38,16 +38,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/In-betweens", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, r, kit::WINDOW_RADIUS);
         let x = r.x + 18.0;
         let iw = r.w - 36.0;
         let mut y = r.y + 16.0;
@@ -55,7 +46,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
             f.put_text(&l, x, y);
         };
-        put(f, "In-betweens", 22.0, t.ink, 800, x, y);
+        kit::card_title(f, "In-betweens", x, y);
         y += 28.0;
         put(f, &ui.note, 12.0, kit::subtle(), 600, x, y);
         y += 26.0;

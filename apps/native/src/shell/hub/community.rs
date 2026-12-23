@@ -844,8 +844,7 @@ fn label(f: &mut Frame, r: Rect, s: &mut State, p: &Post, row: bool) {
 fn playbook(f: &mut Frame, r: Rect, s: &mut State, p: &Post) {
     let t = f.theme();
     let mut close = false;
-    f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card));
-    f.put(Quad::rect(r.x, r.y, 1.0, r.h, t.line));
+    kit::glass(f, r, 0.0);
     let x = r.x + 28.0;
     let w = r.w - 56.0;
     let l = f.lay_out("Playbook", &Style::display(22.0, t.ink).weight(800), None);

@@ -1970,6 +1970,92 @@ fn a_flick_with_the_pens_side_button_picks_from_the_quick_ring() {
     assert!(!sh.ui.overlay_open());
 }
 
+/// Every pop-up is the same frosted glass (`kit::glass`, docs/design/GUIDELINES.md section
+/// 6): on every screen `--render` knows, in both themes, each floating `window/…` has glass
+/// for its back and nothing solid laid over most of it.
+#[test]
+fn every_pop_up_is_glass() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.ui.tooltips = false;
+    sh.ui.smooth_scroll = false;
+    sh.ui.spill_check = true;
+    sh.ui.frosted = true;
+    // the names of `screen_state`'s arms
+    let src = include_str!("../../mod.rs");
+    let from = src.find("pub fn screen_state(").unwrap();
+    let to = from + src[from..].find("pub fn render_png(").unwrap();
+    let mut names: Vec<&str> = Vec::new();
+    for l in src[from..to].lines() {
+        let l = l.trim();
+        if (l.starts_with('"') || l.starts_with("| \""))
+            && (l.contains("=>") || l.starts_with('|') || l.ends_with('"'))
+        {
+            let arm = l.split("=>").next().unwrap();
+            names.extend(arm.split('"').skip(1).step_by(2));
+        }
+    }
+    names.extend([
+        "hub-practice",
+        "hub-library",
+        "hub-progress",
+        "hub-community",
+    ]);
+    names.sort_unstable();
+    names.dedup();
+    let (mut bad, mut seen) = (Vec::new(), std::collections::BTreeSet::new());
+    let mut screens = 0;
+    for name in names {
+        let Some(s) = crate::shell::screen_state(name) else {
+            continue;
+        };
+        screens += 1;
+        for _ in 0..3 {
+            if sh.ui.overlay_open() {
+                sh.key("Escape", None, false, false);
+            }
+        }
+        sh.s = s;
+        for _ in 0..3 {
+            sh.pass();
+        }
+        sh.ui.floating.clear();
+        sh.pass();
+        let k = sh.ui.scale;
+        let quads: Vec<_> = sh.ui.shown().to_vec();
+        for (w, r) in std::mem::take(&mut sh.ui.floating) {
+            seen.insert(w.clone());
+            let near = |q: &krayumi_gpu::Quad| {
+                let b = q.rect_xywh().map(|v| v / k);
+                (b[0] - r.x).abs() < 2.0
+                    && (b[1] - r.y).abs() < 2.0
+                    && (b[2] - r.w).abs() < 3.0
+                    && (b[3] - r.h).abs() < 3.0
+            };
+            let Some(at) = quads.iter().position(|q| q.is_frosted() && near(q)) else {
+                bad.push(format!("{name}: {w} has no glass back"));
+                continue;
+            };
+            let covers = |q: &krayumi_gpu::Quad| {
+                let b = q.rect_xywh().map(|v| v / k);
+                let x = (b[0] + b[2]).min(r.right()) - b[0].max(r.x);
+                let y = (b[1] + b[3]).min(r.bottom()) - b[1].max(r.y);
+                q.is_solid() && x.max(0.0) * y.max(0.0) > 0.6 * r.w * r.h
+            };
+            // (the backs under this one don't count, only what's laid on it)
+            if quads[at + 1..].iter().any(covers) {
+                bad.push(format!("{name}: {w} has a solid sheet over its glass"));
+            }
+        }
+    }
+    bad.sort();
+    bad.dedup();
+    eprintln!("{screens} screens, {} pop-ups: {seen:?}", seen.len());
+    assert!(screens > 80 && seen.len() > 30, "too few looked at");
+    assert!(bad.is_empty(), "not glass:\n{}", bad.join("\n"));
+}
+
 /// Every window, every tool's settings and the menus of the header and the canvas, at a
 /// small and a common window size: nothing they hold is drawn outside their card (the
 /// toolkit notes what is, with `spill_check`).

@@ -3,7 +3,6 @@
 //! Export each as PNG. Each artboard's outline and name show on the canvas. (The engine
 //! does the work: [`crate::shell::engine::artboards`].)
 
-use krayumi_gpu::Quad;
 use krayumi_ui::text::Style;
 use krayumi_ui::theme::{alpha, hex};
 use krayumi_ui::ui::{Frame, Kind, Rect};
@@ -14,8 +13,8 @@ use crate::state::{Action, State};
 
 /// The canvas menu's item.
 pub const ITEM: &str = "Artboards…";
-const W: f32 = 460.0;
-const PAD: f32 = 16.0;
+const W: f32 = 476.0;
+const PAD: f32 = 24.0;
 const EDGE: [f32; 4] = hex(0x16161A);
 
 /// Each artboard's outline and name over the canvas.
@@ -91,19 +90,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let boards = &mut s.artboards;
     let mut renamed = false;
     f.overlay(|f| {
-        let t = f.theme();
         f.block(rect);
         f.name_rect("window/Artboards", rect);
-        f.put(
-            Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, rect, kit::WINDOW_RADIUS);
         f.column_in(rect.inset(PAD), 8.0, |f| {
             f.heading("Artboards");
             let note = note_text(boards.is_empty());

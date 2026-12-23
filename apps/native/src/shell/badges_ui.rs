@@ -167,16 +167,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         let _ = f.interact(id("badges/card"), r);
         f.name_rect("window/Badges", r);
         // the design's window (#1161)
-        f.put(
-            Quad::rect(r.x, r.y + 12.0, r.w, r.h, t.shadow(0.4))
-                .radius(28.0)
-                .shadow(30.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(28.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, r, kit::WINDOW_RADIUS);
         let inner = Rect::new(r.x + 32.0, r.y + 28.0, r.w - 64.0, r.h - 52.0);
         let head = f.lay_out("Badges", &Style::display(28.0, t.ink).weight(800), None);
         f.put_text(&head, inner.x, inner.y + (36.0 - head.height) / 2.0);

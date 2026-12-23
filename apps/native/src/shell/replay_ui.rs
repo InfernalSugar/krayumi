@@ -37,11 +37,10 @@ pub fn build(f: &mut Frame, win: Rect, canvas: Rect, s: &mut State) {
         f.block(rect);
         f.name_rect("window/Replay", rect);
         crate::shell::kit::card_seen(rect);
-        f.put(Quad::rect(rect.x, rect.y + 8.0, rect.w, rect.h, t.shadow(0.16)).radius(28.0).shadow(18.0));
-        f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(28.0).border(1.0, t.line));
+        kit::glass(f, rect, kit::WINDOW_RADIUS);
         let inner = rect.inset(20.0);
         let side = 300.0;
-        let title = f.lay_out(&format!("Replay · {}", r.title), &Style::display(20.0, t.ink).weight(800), Some(inner.w - side));
+        let title = f.lay_out(&format!("Replay · {}", r.title), &Style::display(22.0, t.ink).weight(800), Some(inner.w - side));
         f.put_text(&title, inner.x, inner.y);
         let by = f.lay_out(&format!("By {}", r.creator), &Style::body(13.0, kit::subtle()).weight(600), None);
         f.put_text(&by, inner.x, inner.y + title.height + 4.0);
@@ -138,8 +137,7 @@ fn start(f: &mut Frame, win: Rect, s: &mut State) {
         f.block(rect);
         f.name_rect("window/Replay", rect);
         crate::shell::kit::card_seen(rect);
-        f.put(Quad::rect(rect.x, rect.y + 4.0, rect.w, rect.h, t.shadow(0.16)).radius(28.0).shadow(18.0));
-        f.put(Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card).radius(28.0).border(1.0, t.line));
+        kit::glass(f, rect, kit::WINDOW_RADIUS);
         f.column_in(rect.inset(20.0), 10.0, |f| {
             f.heading("Replays");
             kit::text(
@@ -191,17 +189,8 @@ fn along(f: &mut Frame, canvas: Rect, s: &mut State, r: &crate::shell::engine::r
         f.block(rect);
         f.name_rect("window/Replay", rect);
         crate::shell::kit::card_seen(rect);
-        f.put(
-            Quad::rect(rect.x, rect.y + 4.0, rect.w, rect.h, t.shadow(0.16))
-                .radius(18.0)
-                .shadow(14.0),
-        );
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(18.0)
-                .border(1.0, t.line),
-        );
-        f.column_in(rect.inset(14.0), 8.0, |f| {
+        kit::glass(f, rect, kit::POPOVER_RADIUS);
+        f.column_in(rect.inset(16.0), 8.0, |f| {
             kit::text(
                 f,
                 &format!("Draw along · {} by {}", r.title, r.creator),

@@ -113,7 +113,7 @@ fn para(
 
 fn panel(f: &mut Frame, card: Rect, s: &mut State) {
     let ui = crate::shell::corners::clear_of(card);
-    let w = (ui.w * 0.34).clamp(340.0, 440.0);
+    let w = (ui.w * 0.34).clamp(352.0, 452.0);
     let h = (ui.h - 32.0).clamp(320.0, 820.0);
     let rect = Rect::new(ui.right() - w - 16.0, ui.y + 16.0, w, h);
     let rect = crate::shell::corners::clear_of_cards(rect, s);
@@ -125,17 +125,8 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
         f.block(rect);
         f.name_rect("window/Animation coach", rect);
         crate::shell::kit::card_seen(rect);
-        f.put(
-            Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, t.shadow(0.14))
-                .radius(28.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(28.0)
-                .border(1.0, t.line),
-        );
-        let inner = rect.inset(18.0);
+        kit::glass(f, rect, kit::WINDOW_RADIUS);
+        let inner = rect.inset(24.0);
         let l = f.lay_out(
             "Animation coach",
             &Style::display(24.0, t.ink).weight(800),

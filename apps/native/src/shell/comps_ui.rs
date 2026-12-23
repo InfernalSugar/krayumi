@@ -3,15 +3,14 @@
 //! comp keeps how the layers show now. (The engine does the work:
 //! [`crate::shell::engine::comps`].)
 
-use krayumi_gpu::Quad;
 use krayumi_ui::text::Style;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 420.0;
-const PAD: f32 = 16.0;
+const W: f32 = 436.0;
+const PAD: f32 = 24.0;
 /// What the card's actions say to the engine (`… <index>`).
 pub const ADD: &str = "Comps: add";
 pub const APPLY: &str = "Comps: apply ";
@@ -22,7 +21,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         return;
     }
     let rows = s.comps.len().max(1) as f32;
-    let h = (PAD * 2.0 + 30.0 + 40.0 + rows * 44.0 + 52.0).min(f.window().h - 16.0);
+    let h = (PAD * 2.0 + 30.0 + 40.0 + rows * 52.0 + 52.0).min(f.window().h - 16.0);
     let win = f.window();
     let y = (card.bottom() - h - 16.0).max(win.y + 8.0);
     let rect = Rect::new(card.x + 16.0, y, W, h);
@@ -32,19 +31,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let on = s.comp_on;
     let comps = &mut s.comps;
     f.overlay(|f| {
-        let t = f.theme();
         f.block(rect);
         f.name_rect("window/Layer comps", rect);
-        f.put(
-            Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, rect, kit::WINDOW_RADIUS);
         f.column_in(rect.inset(PAD), 8.0, |f| {
             f.heading("Layer comps");
             let note = if comps.is_empty() {
@@ -57,8 +46,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             f.put_text(&l, r.x, r.y);
             let iw = W - 2.0 * PAD;
             for (i, c) in comps.iter_mut().enumerate() {
-                f.row(36.0, |f| {
-                    f.text_field(&format!("comps/name-{i}"), &mut c.name, "Name", iw - 196.0);
+                f.row(44.0, |f| {
+                    f.text_field(&format!("comps/name-{i}"), &mut c.name, "Name", iw - 226.0);
                     let kind = if on == Some(i) {
                         Kind::Primary
                     } else {

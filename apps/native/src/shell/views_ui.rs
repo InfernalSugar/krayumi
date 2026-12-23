@@ -432,26 +432,13 @@ pub fn window(f: &mut Frame, card: Rect, s: &mut State) {
         f.name_rect("window/New view", title);
         if worked_in {
             // (its canvas is the one worked in, drawn under this: only the bar over it)
-            f.put(
-                Quad::rect(title.x, title.y, title.w, title.h, t.card)
-                    .radius(14.0)
-                    .border(1.0, t.line),
-            );
+            crate::shell::kit::glass(f, title, crate::shell::kit::POPOVER_RADIUS);
         } else {
-            f.put(
-                Quad::rect(fr.x + 2.0, fr.y + 8.0, fr.w, fr.h, t.shadow(0.16))
-                    .radius(22.0)
-                    .shadow(18.0),
-            );
-            f.put(
-                Quad::rect(fr.x, fr.y, fr.w, fr.h, t.card)
-                    .radius(22.0)
-                    .border(1.0, t.line),
-            );
+            crate::shell::kit::glass(f, fr, crate::shell::kit::WINDOW_RADIUS);
         }
         let res = f.interact(id("views/title"), title);
         grabbed = res.held;
-        let l = f.lay_out("View 2", &Style::body(14.0, t.ink).weight(700), None);
+        let l = f.lay_out("View 2", &Style::display(22.0, t.ink).weight(800), None);
         f.put_text(&l, fr.x + 16.0, fr.y + (TITLE_H - l.height) / 2.0);
         let (minus, w1) = pill(
             f,

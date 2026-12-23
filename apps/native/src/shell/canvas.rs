@@ -6,6 +6,7 @@ use krayumi_ui::text::Style;
 use krayumi_ui::ui::{Frame, Rect, id};
 
 use crate::shell::engine::frames::cuts::Camera;
+use crate::shell::kit;
 use crate::shell::view::View;
 use crate::state::{Action, State, Tool, Workspace};
 
@@ -893,7 +894,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         let ll = f.lay_out(&line, &Style::body(13.0, subtle()).weight(600), None);
         let has_button = !button.is_empty();
         let w = 14.0 + tl.width + 8.0 + ll.width + if has_button { 8.0 + 32.0 + 8.0 } else { 14.0 };
-        f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
+        kit::glass(f, Rect::new(x, y, w, h), h / 2.0);
         // (a press on the pill is its own: its button, never a dot under it)
         s.canvas_ui.push(Rect::new(x, y, w, h));
         // (a right-click on it: hide it)
@@ -957,7 +958,7 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     // (only when it says something: onion skin off isn't news, so nothing shows)
     let said = corner(s);
     if said != "Onion skin off" {
-        f.put(Quad::rect(cx, ui.y + 14.0, cw, ch, paper()).radius(ch / 2.0));
+        kit::glass(f, Rect::new(cx, ui.y + 14.0, cw, ch), ch / 2.0);
         f.put_text(&cl, cx + 14.0, ui.y + 22.0);
     }
     // review: the Comment button (as a review tool's: on, a click on the drawing leaves
@@ -1364,7 +1365,7 @@ fn pixel_bar(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     }
     w += 4.0;
     let bar = Rect::new(x, y, w, h);
-    f.put(Quad::rect(bar.x, bar.y, bar.w, bar.h, paper()).radius(h / 2.0));
+    kit::glass(f, bar, h / 2.0);
     s.canvas_ui.push(bar);
     f.put_text(&lead, x + 12.0, y + (h - lead.height) / 2.0);
     let mut cx = x + 12.0 + lead.width + 8.0;
@@ -1452,7 +1453,7 @@ fn thick_bar(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         .collect();
     let w = 12.0 + lead.width + 8.0 + laid.iter().map(|l| l.width + 24.0).sum::<f32>() + 4.0;
     let bar = Rect::new(x, y, w, h);
-    f.put(Quad::rect(bar.x, bar.y, bar.w, bar.h, paper()).radius(h / 2.0));
+    kit::glass(f, bar, h / 2.0);
     s.canvas_ui.push(bar);
     f.put_text(&lead, x + 12.0, y + (h - lead.height) / 2.0);
     let mut cx = x + 12.0 + lead.width + 8.0;
@@ -2239,10 +2240,12 @@ fn comment_button(f: &mut Frame, card: Rect, chip_x: f32, s: &mut State) {
     let r = Rect::new(chip_x - 8.0 - w, card.y + 14.0, w, h);
     s.canvas_ui.push(r);
     let res = f.interact(id("canvas/comment"), r);
+    kit::glass(f, r, h / 2.0);
+    // (on: lit in ink over the glass)
     let fill = match (on, res.hovered) {
         (true, _) => t.ink,
-        (false, true) => mix_card(paper(), t.line),
-        (false, false) => paper(),
+        (false, true) => krayumi_ui::theme::alpha(t.ink, 0.06),
+        (false, false) => [0.0; 4],
     };
     f.put(Quad::rect(r.x, r.y, r.w, r.h, fill).radius(h / 2.0));
     // a speech bubble, then the word
@@ -2317,30 +2320,25 @@ fn comment_here(f: &mut Frame, card: Rect, s: &mut State, area: Option<krayumi_u
             .border(2.0, t.card),
     );
     let r = note_card_rect(card, (sx, sy));
-    let (w, h) = (r.w, r.h);
+    let w = r.w;
     s.canvas_ui.push(r);
-    f.put(
-        Quad::rect(r.x, r.y + 4.0, w, h, [0.0, 0.0, 0.0, 0.2])
-            .radius(14.0)
-            .shadow(10.0),
-    );
-    f.put(Quad::rect(r.x, r.y, w, h, t.card).radius(14.0));
+    kit::glass(f, r, kit::POPOVER_RADIUS);
     let mut draft = std::mem::take(&mut s.panel.comment_draft);
     f.row_in(
-        Rect::new(r.x + 10.0, r.y + 10.0, w - 20.0, t.control_height),
+        Rect::new(r.x + 16.0, r.y + 16.0, w - 32.0, t.control_height),
         0.0,
         |f| {
             f.text_field(
                 "canvas/comment-text",
                 &mut draft,
                 "Say what to change",
-                w - 20.0,
+                w - 32.0,
             );
         },
     );
-    let by = r.y + 10.0 + t.control_height + 8.0;
+    let by = r.y + 16.0 + t.control_height + 8.0;
     let bw = 76.0;
-    let post_r = Rect::new(r.right() - 10.0 - bw, by, bw, 30.0);
+    let post_r = Rect::new(r.right() - 16.0 - bw, by, bw, 30.0);
     let cancel_r = Rect::new(post_r.x - 8.0 - bw, by, bw, 30.0);
     let post = small_button(f, "canvas/comment-post", post_r, "Post", true)
         || (f.has_focus("canvas/comment-text") && f.take_key("Return", false));
@@ -2348,7 +2346,7 @@ fn comment_here(f: &mut Frame, card: Rect, s: &mut State, area: Option<krayumi_u
         || f.escape_pressed()
         || (!f.typing() && f.take_key("Escape", false));
     // this frame's, or the whole project's
-    let whole_r = Rect::new(r.x + 10.0, by, 128.0, 30.0);
+    let whole_r = Rect::new(r.x + 16.0, by, 128.0, 30.0);
     let whole = s.notes_ui.whole;
     if small_button(
         f,
@@ -2382,7 +2380,7 @@ fn comment_here(f: &mut Frame, card: Rect, s: &mut State, area: Option<krayumi_u
 
 /// Where the note card for a place on screen (`at`) goes: beside it, kept inside the card.
 fn note_card_rect(card: Rect, (sx, sy): (f32, f32)) -> Rect {
-    let (w, h) = (300.0, 92.0);
+    let (w, h) = (340.0, 114.0);
     let x = (sx + 14.0).min(card.right() - w - 8.0).max(card.x + 8.0);
     let y = (sy - 10.0).min(card.bottom() - h - 8.0).max(card.y + 8.0);
     Rect::new(x, y, w, h)
@@ -2508,12 +2506,7 @@ fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
         );
         f.overlay(|f| {
             f.block(r);
-            f.put(
-                Quad::rect(r.x, r.y + 4.0, r.w, r.h, t.shadow(0.16))
-                    .radius(26.0)
-                    .shadow(12.0),
-            );
-            f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(26.0));
+            kit::glass(f, r, r.h / 2.0);
             f.put(Quad::rect(r.x + 12.0, r.y + 12.0, 28.0, 28.0, c).radius(14.0));
             let l = f.lay_out("Tap to fill", &Style::body(13.0, t.ink).weight(600), None);
             f.put_text(&l, r.x + 50.0, r.y + (r.h - l.height) / 2.0);
@@ -2535,7 +2528,7 @@ fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
         return;
     };
     let (sx, sy) = s.view.to_screen(card.inset(12.0), d.at.0, d.at.1);
-    let (w, h) = (260.0, 132.0);
+    let (w, h) = (260.0, 148.0);
     let r = Rect::new(
         (sx - w / 2.0).clamp(card.x + 8.0, card.right() - w - 8.0),
         (sy + 18.0).clamp(card.y + 8.0, card.bottom() - h - 8.0),
@@ -2549,17 +2542,8 @@ fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
     let mut act = None;
     f.overlay(|f| {
         f.block(r);
-        f.put(
-            Quad::rect(r.x, r.y + 4.0, r.w, r.h, t.shadow(0.16))
-                .radius(18.0)
-                .shadow(14.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(18.0)
-                .border(1.0, t.line),
-        );
-        f.column_in(r.inset(14.0), 8.0, |f| {
+        kit::glass(f, r, kit::POPOVER_RADIUS);
+        f.column_in(r.inset(16.0), 8.0, |f| {
             let l = f.lay_out(
                 &format!("Spread {}%", (tol * 100.0).round()),
                 &Style::body(13.0, t.ink).weight(600),
@@ -2568,9 +2552,9 @@ fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
             let row = f.alloc(0.0, l.height);
             f.put_text(&l, row.x, row.y);
             held = f
-                .slider("canvas/drop-spread", &mut tol, 0.0, 0.6, w - 28.0)
+                .slider("canvas/drop-spread", &mut tol, 0.0, 0.6, w - 32.0)
                 .held;
-            f.row(8.0, |f| {
+            f.row(44.0, |f| {
                 if f.button("canvas/drop-continue", "Continue filling", Kind::Secondary)
                     .clicked
                 {
@@ -2611,7 +2595,7 @@ fn rasterize_card(f: &mut Frame, card: Rect, s: &mut State) {
         .and_then(|i| s.layers.get(i))
         .is_some_and(|l| l.lines);
     let t = f.theme();
-    let (w, h) = (420.0, 150.0);
+    let (w, h) = (440.0, 164.0);
     let r = Rect::new(card.x + (card.w - w) / 2.0, card.y + 80.0, w, h);
     let text = if lines {
         "This is a vector layer. Painting on it with this tool turns it into pixels: its lines can't be picked and changed any more."
@@ -2621,19 +2605,10 @@ fn rasterize_card(f: &mut Frame, card: Rect, s: &mut State) {
     let mut act = None;
     f.overlay(|f| {
         f.block(r);
-        f.put(
-            Quad::rect(r.x, r.y + 4.0, r.w, r.h, t.shadow(0.16))
-                .radius(18.0)
-                .shadow(14.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(18.0)
-                .border(1.0, t.line),
-        );
-        f.column_in(r.inset(16.0), 10.0, |f| {
+        kit::glass(f, r, kit::WINDOW_RADIUS);
+        f.column_in(r.inset(24.0), 10.0, |f| {
             crate::shell::kit::text(f, text, 13.0, t.ink, 500);
-            f.row(8.0, |f| {
+            f.row(44.0, |f| {
                 let yes = if lines {
                     "Convert to pixels"
                 } else {
@@ -2671,12 +2646,7 @@ fn import_card(f: &mut Frame, card: Rect, s: &mut State) {
     let mut stop = false;
     f.overlay(|f| {
         f.block(r);
-        f.put(
-            Quad::rect(r.x, r.y + 4.0, r.w, r.h, t.shadow(0.16))
-                .radius(26.0)
-                .shadow(12.0),
-        );
-        f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(26.0));
+        kit::glass(f, r, r.h / 2.0);
         let l = f.lay_out(
             &format!("Importing frame {}…", n.max(1)),
             &Style::body(13.0, t.ink).weight(600),

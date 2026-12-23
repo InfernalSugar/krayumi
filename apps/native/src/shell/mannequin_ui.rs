@@ -76,27 +76,14 @@ fn in_window_note(f: &mut Frame, card: Rect, s: &mut State) {
         let t = f.theme();
         f.block(rect);
         f.name_rect("window/Pose mannequin", rect);
-        f.put(
-            Quad::rect(rect.x, rect.y + 4.0, rect.w, rect.h, t.shadow(0.16))
-                .radius(18.0)
-                .shadow(14.0),
-        );
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(18.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, rect, kit::POPOVER_RADIUS);
         let inner = rect.inset(PAD);
-        kit::put_line(
-            f,
+        let l = f.lay_out(
             "Posing in its own window",
-            inner.x,
-            inner.y + 4.0,
-            15.0,
-            t.ink,
-            800,
-            None,
+            &Style::display(22.0, t.ink).weight(800),
+            Some(inner.w),
         );
+        f.put_text(&l, inner.x, inner.y - 2.0);
         let l = f.lay_out(
             "Place as guide there draws it here.",
             &Style::body(12.0, kit::subtle()),
@@ -256,26 +243,12 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);
-        f.put(
-            Quad::rect(
-                rect.x + 2.0,
-                rect.y + 8.0,
-                rect.w,
-                rect.h,
-                t.shadow(0.14),
-            )
-            .radius(22.0)
-            .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
+        kit::card_seen(rect);
+        kit::glass(f, rect, kit::WINDOW_RADIUS);
         // the title
         let l = f.lay_out(
             "Pose mannequin",
-            &Style::display(18.0, t.ink).weight(800),
+            &Style::display(22.0, t.ink).weight(800),
             None,
         );
         f.put_text(&l, inner.x, inner.y + (36.0 - l.height) / 2.0);

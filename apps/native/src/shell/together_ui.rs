@@ -12,6 +12,7 @@ use krayumi_ui::text::Style;
 use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::together::{Row, member_colour, ops};
+use crate::shell::kit::POPOVER_RADIUS;
 use crate::state::{Action, State};
 
 // (the theme's colours: light or dark, as Settings says)
@@ -68,7 +69,7 @@ fn dialog(f: &mut Frame, s: &mut State) {
         h,
     );
     let mut actions = Vec::new();
-    f.popup_at(NAME, rect, 22.0, PAD, 1.0, |f| {
+    f.popup_at(NAME, rect, POPOVER_RADIUS, PAD, 1.0, |f| {
         if s.together.live() {
             live(f, s, &mut actions);
         } else {
@@ -80,7 +81,7 @@ fn dialog(f: &mut Frame, s: &mut State) {
 
 fn title(f: &mut Frame, text: &str) {
     let t = f.theme();
-    let l = f.lay_out(text, &Style::display(20.0, t.ink).weight(800), None);
+    let l = f.lay_out(text, &Style::display(22.0, t.ink).weight(800), None);
     let r = f.alloc(0.0, 28.0);
     f.put_text(&l, r.x, r.y + (r.h - l.height) / 2.0);
 }
@@ -627,16 +628,7 @@ fn chat(f: &mut Frame, card: Rect, s: &mut State) {
     let mut actions = Vec::new();
     f.overlay(|f| {
         f.block(r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 6.0, r.w, r.h, t.shadow(0.12))
-                .radius(18.0)
-                .shadow(12.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(18.0)
-                .border(1.0, t.line),
-        );
+        crate::shell::kit::glass(f, r, POPOVER_RADIUS);
         let head = Rect::new(r.x, r.y, r.w, 40.0);
         let res = f.interact(id("together/chat/head"), head);
         if res.clicked {

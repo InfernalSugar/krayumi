@@ -43,7 +43,6 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
         return;
     };
     let l = s.tooling.guides.lighting.clone();
-    let picked_colour = lg::hex([s.colour[0], s.colour[1], s.colour[2]]);
     let mine: Vec<String> = s
         .settings
         .light_presets
@@ -93,16 +92,7 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/Light sources", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, r, kit::WINDOW_RADIUS);
         let x = r.x + 22.0;
         let iw = r.w - 44.0;
         let mut y = r.y + 20.0;
@@ -140,8 +130,8 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
         }
         y += 36.0 + 18.0;
         match tab {
-            0 => y = light_tab(f, &l, &ui, &mine, &picked_colour, x, y, iw, &mut acts),
-            1 => y = shadows_tab(f, &l, &ui, &picked_colour, x, y, iw, &mut acts),
+            0 => y = light_tab(f, &l, &ui, &mine, x, y, iw, &mut acts),
+            1 => y = shadows_tab(f, &l, &ui, x, y, iw, &mut acts),
             _ => y = more_tab(f, &l, x, y, iw, &mut acts),
         }
         y += 8.0;
@@ -250,7 +240,8 @@ fn pills(
     (hit, y + 38.0)
 }
 
-/// A row of colour dots (`chosen` ringed): the colour pressed, if one was.
+/// A row of colour dots (`chosen` ringed), any other colour at its end: the one picked, if
+/// one was.
 fn swatches(
     f: &mut Frame,
     key: &str,
@@ -261,8 +252,9 @@ fn swatches(
 ) -> Option<String> {
     let t = f.theme();
     let mut hit = None;
+    let spot = |i: usize| Rect::new(x + i as f32 * 34.0, y + 4.0, 26.0, 26.0);
     for (i, (name, c)) in colours.iter().enumerate() {
-        let cr = Rect::new(x + i as f32 * 34.0, y + 4.0, 26.0, 26.0);
+        let cr = spot(i);
         let v = lg::rgb(c);
         let on = chosen.eq_ignore_ascii_case(c);
         f.put(
@@ -279,7 +271,18 @@ fn swatches(
             hit = Some((*c).to_string());
         }
     }
-    hit
+    // any other colour, from the Colour card's own page
+    let own = chosen.is_empty() || colours.iter().any(|(_, c)| chosen.eq_ignore_ascii_case(c));
+    let card = f.rect_of("window/Light sources").unwrap_or(spot(0));
+    let any = crate::shell::corner_cards::any_colour(
+        f,
+        &format!("{key}/any"),
+        spot(colours.len()),
+        card,
+        chosen,
+        own,
+    );
+    hit.or(any)
 }
 
 /// The Light tab: presets, the light's kind, strength and colour. The y under it.
@@ -289,7 +292,6 @@ fn light_tab(
     l: &crate::shell::engine::tools::guides::Lighting,
     _ui: &lg::LightGuideUi,
     mine: &[String],
-    picked_colour: &str,
     x: f32,
     mut y: f32,
     iw: f32,
@@ -413,19 +415,7 @@ fn light_tab(
         acts.push(format!("{PREFIX}colour 0 {c}"));
     }
     y += ROW;
-    let text = "Use the colour picked";
-    let bw = kit::pill_width(f, text);
-    if kit::pill(
-        f,
-        "lights/colour-picked",
-        Rect::new(x + NAME_W, y, bw, 32.0),
-        text,
-        Kind::Secondary,
-        !lamp.colour.eq_ignore_ascii_case(picked_colour),
-    ) {
-        acts.push(format!("{PREFIX}colour 0 {picked_colour}"));
-    }
-    y + 32.0 + 12.0
+    y + 4.0
 }
 
 /// The Shadows tab: Smooth or Cel, the tones, the highlight. The y under it.
@@ -434,7 +424,6 @@ fn shadows_tab(
     f: &mut Frame,
     l: &crate::shell::engine::tools::guides::Lighting,
     ui: &lg::LightGuideUi,
-    picked_colour: &str,
     x: f32,
     mut y: f32,
     iw: f32,
@@ -558,33 +547,22 @@ fn shadows_tab(
             acts.push(format!("{PREFIX}tone {k} colour {c}"));
         }
         y += ROW;
-        let text = "Use the colour picked";
-        let bw = kit::pill_width(f, text);
-        if kit::pill(
-            f,
-            "lights/tone-picked",
-            Rect::new(x + NAME_W, y, bw, 32.0),
-            text,
-            Kind::Secondary,
-            !t.colour.eq_ignore_ascii_case(picked_colour),
-        ) {
-            acts.push(format!("{PREFIX}tone {k} colour {picked_colour}"));
-        }
         if l.cel && l.tones.len() > 1 {
             let text = "Remove";
             let rw = kit::pill_width(f, text);
             if kit::pill(
                 f,
                 "lights/tone-remove",
-                Rect::new(x + NAME_W + bw + 8.0, y, rw, 32.0),
+                Rect::new(x + NAME_W, y, rw, 32.0),
                 text,
                 Kind::Ghost,
                 true,
             ) {
                 acts.push(format!("{PREFIX}tone remove {k}"));
             }
+            y += 32.0;
         }
-        y += 32.0 + 22.0;
+        y += 22.0;
     }
     y += heading(f, "HIGHLIGHT", x, y);
     let mut v = l.highlight * 100.0;

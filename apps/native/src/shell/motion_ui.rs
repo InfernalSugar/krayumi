@@ -78,22 +78,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         f.block(rect);
         f.name_rect("window/Motion", rect);
         crate::shell::kit::card_seen(rect);
-        f.put(
-            Quad::rect(
-                rect.x + 2.0,
-                rect.y + 8.0,
-                rect.w,
-                rect.h,
-                t.shadow(0.14),
-            )
-            .radius(22.0)
-            .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, rect, kit::WINDOW_RADIUS);
         let left = rect.inset(PAD);
         // (where the heading and the tabs end: the other tabs start there)
         let mut below = left.y + 84.0;

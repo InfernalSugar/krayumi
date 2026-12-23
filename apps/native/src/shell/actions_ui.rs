@@ -3,7 +3,6 @@
 //! through the cut, or on every picture in a folder (#404); give one a key that plays it;
 //! delete one.
 
-use krayumi_gpu::Quad;
 use krayumi_ui::text::Style;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
@@ -59,8 +58,8 @@ fn poll(f: &mut Frame, s: &mut State) {
     }
 }
 
-const W: f32 = 360.0;
-const PAD: f32 = 16.0;
+const W: f32 = 376.0;
+const PAD: f32 = 24.0;
 
 /// The key pressed for the action waiting for one: given it, or why not (Esc stops).
 fn take_key(s: &mut State) {
@@ -99,7 +98,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         s.actions_key = None;
     }
     let n = s.settings.actions.len();
-    let h = 150.0 + n as f32 * 168.0;
+    let h = 166.0 + n as f32 * 168.0;
     let waiting = s.actions_key;
     let mut key_for: Option<usize> = None;
     let mut unkey: Option<usize> = None;
@@ -120,16 +119,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let t = f.theme();
         f.block(rect);
         f.name_rect("window/Actions", rect);
-        f.put(
-            Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, rect, kit::WINDOW_RADIUS);
         f.column_in(rect.inset(PAD), 8.0, |f| {
             f.heading("Actions");
             let note = match recording {

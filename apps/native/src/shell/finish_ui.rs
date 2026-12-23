@@ -12,7 +12,7 @@ use crate::shell::engine::finish::{self, CLOSE, GRADES, LOOK, MODES, PASTE, PREF
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 520.0;
+const W: f32 = 532.0;
 const H: f32 = 680.0;
 /// The colours offered for the gradient and the light.
 pub const SWATCHES: [&str; 10] = [
@@ -55,25 +55,16 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/Finishing", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
-        let x = r.x + 18.0;
-        let iw = r.w - 36.0;
-        let mut y = r.y + 16.0;
+        kit::glass(f, r, kit::WINDOW_RADIUS);
+        let x = r.x + 24.0;
+        let iw = r.w - 48.0;
+        let mut y = r.y + 20.0;
         let put = |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16, x: f32, y: f32| {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
             f.put_text(&l, x, y);
         };
-        put(f, "Finishing", 22.0, t.ink, 800, x, y);
-        y += 28.0;
+        kit::card_title(f, "Finishing", x, y);
+        y += 32.0;
         put(
             f,
             &format!("{cut_name}: how it looks when it plays and is exported."),
@@ -194,7 +185,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 let mut lx = x + 70.0;
                 for (id, name, _, _) in finish::looks() {
                     let bw = kit::pill_width(f, name).min(150.0);
-                    if lx + bw > r.right() - 18.0 {
+                    if lx + bw > r.right() - 24.0 {
                         break;
                     }
                     if kit::pill(
@@ -423,7 +414,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         if kit::pill(
             f,
             "finish/copy",
-            Rect::new(r.right() - 18.0 - 150.0, fy - 38.0, 72.0, 32.0),
+            Rect::new(r.right() - 24.0 - 150.0, fy - 38.0, 72.0, 32.0),
             "Copy",
             Kind::Ghost,
             !fin.is_off(),
@@ -433,7 +424,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         if kit::pill(
             f,
             "finish/paste",
-            Rect::new(r.right() - 18.0 - 72.0, fy - 38.0, 72.0, 32.0),
+            Rect::new(r.right() - 24.0 - 72.0, fy - 38.0, 72.0, 32.0),
             "Paste",
             Kind::Ghost,
             ui.copied.is_some(),
@@ -453,7 +444,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         if kit::pill(
             f,
             "finish/clear",
-            Rect::new(r.right() - 18.0 - 200.0, fy, 100.0, 34.0),
+            Rect::new(r.right() - 24.0 - 200.0, fy, 100.0, 34.0),
             "Clear",
             Kind::Ghost,
             !fin.is_off(),
@@ -463,7 +454,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         if kit::pill(
             f,
             "finish/close",
-            Rect::new(r.right() - 18.0 - 90.0, fy, 90.0, 34.0),
+            Rect::new(r.right() - 24.0 - 90.0, fy, 90.0, 34.0),
             "Close",
             Kind::Secondary,
             true,

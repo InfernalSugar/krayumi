@@ -41,19 +41,17 @@ pub fn lesson_title(id: &str) -> String {
         .map_or(t.clone(), |f| f.to_uppercase().chain(c).collect())
 }
 
-fn card(f: &mut Frame, r: Rect) {
+/// A card's title at (`x`, `y`), in the display face. Its height.
+fn title_line(f: &mut Frame, x: f32, y: f32, w: f32, text: &str) -> f32 {
     let t = f.theme();
+    let l = f.lay_out(text, &Style::display(22.0, t.ink).weight(800), Some(w));
+    f.put_text(&l, x, y);
+    l.height
+}
+
+fn card(f: &mut Frame, r: Rect) {
     f.block(r);
-    f.put(
-        Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-            .radius(22.0)
-            .shadow(18.0),
-    );
-    f.put(
-        Quad::rect(r.x, r.y, r.w, r.h, t.card)
-            .radius(22.0)
-            .border(1.0, t.line),
-    );
+    kit::glass(f, r, kit::WINDOW_RADIUS);
 }
 
 /// The groups, in the website's order: each skill, then Anime.
@@ -247,7 +245,7 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
         let t = f.theme();
         card(f, r);
         f.name_rect("window/Drills", r);
-        let inner = r.inset(22.0);
+        let inner = r.inset(24.0);
         let l = f.lay_out("Drills and lessons", &Style::display(22.0, t.ink).weight(800), None);
         f.put_text(&l, inner.x, inner.y);
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
@@ -917,7 +915,7 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
     } else {
         0
     };
-    let w = 360.0;
+    let w = 372.0;
     // (the canvas-first interface: in the room its corners leave, never under their
     // controls or over the timeline)
     let free = crate::shell::corners::clear_of(area);
@@ -950,7 +948,7 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
         let t = f.theme();
         card(f, r);
         f.name_rect("window/Drill", r);
-        let inner = r.inset(18.0);
+        let inner = r.inset(24.0);
         let x = inner.x;
         let iw = inner.w;
         let mut y = inner.y;
@@ -959,7 +957,7 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
         } else {
             name.clone()
         };
-        y += para(f, x, y, iw - 40.0, &title, 18.0, t.ink, 800) + 2.0;
+        y += title_line(f, x, y, iw - 40.0, &title) + 2.0;
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
         if kit::close_button(f, "drill/stop", cr) {
             acts.push(Action::Other(STOP.into()));

@@ -342,6 +342,8 @@ pub struct Ui {
     /// `spills`)
     pub spill_check: bool,
     pub spills: Vec<String>,
+    /// (with `spill_check`) the cards floating this pass, `window/…`, and where they are
+    pub floating: Vec<(String, Rect)>,
     /// the accessibility tree: last pass's nodes, and this pass's so far; the text drawn
     /// this pass, where (to name widgets that have no name of their own)
     nodes: Vec<Node>,
@@ -440,6 +442,7 @@ impl Ui {
             no_keys: false,
             frosted: false,
             spill_check: false,
+            floating: Vec::new(),
             spills: Vec::new(),
             nodes: Vec::new(),
             nodes_now: Vec::new(),
@@ -1580,7 +1583,7 @@ impl Frame<'_> {
 
     pub fn heading(&mut self, text: &str) {
         let t = self.ui.theme;
-        let laid = self.lay_out(text, &Style::display(t.heading, t.ink), None);
+        let laid = self.lay_out(text, &Style::display(t.heading, t.ink).weight(800), None);
         let r = self.alloc(laid.width, laid.height);
         self.put_text(&laid, r.x, r.y);
         self.describe_area(&format!("heading/{text}"), Role::Heading, text, r);
@@ -3204,6 +3207,9 @@ impl Frame<'_> {
     /// Names an area (a region of the window) so [`Frame::rect_of`] finds it.
     pub fn name_rect(&mut self, name: &str, rect: Rect) {
         self.ui.rects_now.insert(id(name), rect);
+        if self.ui.spill_check && self.in_overlay && name.starts_with("window/") {
+            self.ui.floating.push((name.to_string(), rect));
+        }
         if self.in_overlay && self.window_name.is_none() && name.starts_with("window/") {
             self.window_name = Some(name.to_string());
         }
@@ -3591,11 +3597,7 @@ impl Frame<'_> {
                     .radius(16.0)
                     .shadow(18.0),
             );
-            self.put(
-                Quad::rect(sr.x, sr.y, sw, sh, mp.bg)
-                    .radius(16.0)
-                    .border(1.0, mp.line),
-            );
+            self.panel(sr, 16.0, mp.bg, Some((1.0, mp.line)));
             for (k, ((c, _), (l, h))) in choices.iter().zip(&cl).enumerate() {
                 let r = Rect::new(
                     sr.x + pad,
@@ -3917,10 +3919,11 @@ impl Frame<'_> {
         self.blocking.push(rect);
         self.put(
             Quad::rect(rect.x + 2.0, rect.y + 8.0, w, h, t.shadow(0.14))
-                .radius(t.card_radius)
+                .radius(20.0)
                 .shadow(18.0),
         );
-        self.put(Quad::rect(rect.x, rect.y, w, h, t.card).radius(t.card_radius));
+        // (a popover's 20 px corners, as the others)
+        self.panel(rect, 20.0, t.card, Some((1.0, t.line)));
         let inner = rect.inset(t.pad);
         let (from, blocks_from) = (self.overlay.len(), self.blocking.len());
         self.within(inner, Dir::Column, t.gap * 1.5, build);

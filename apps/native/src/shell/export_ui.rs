@@ -14,6 +14,7 @@ use crate::shell::engine::export::{
     FPS_CHOICES, Files, Format, SIZES, Status, format_name, is_video, ops, out_size, range,
 };
 use crate::shell::engine::frames::cuts;
+use crate::shell::kit;
 use crate::state::{Action, State};
 
 // (the theme's colours: light or dark, as Settings says)
@@ -40,10 +41,10 @@ thread_local! {
     /// the room left in the card under its last row, in the last pass (checks)
     static LEFT: std::cell::Cell<f32> = const { std::cell::Cell::new(f32::NAN) };
 }
-const WIDTH: f32 = 440.0;
+const WIDTH: f32 = 452.0;
 /// the card while exporting and once done
-const CARD_WIDTH: f32 = 320.0;
-const PAD: f32 = 18.0;
+const CARD_WIDTH: f32 = 332.0;
+const PAD: f32 = 24.0;
 const GAP: f32 = 12.0;
 
 /// The dialog, when it's up (and Ctrl+E). Drawn last, above everything.
@@ -93,7 +94,7 @@ pub fn build(f: &mut Frame, s: &mut State) {
     );
     let mut actions = Vec::new();
     // (the card lays its content out in a column, GAP apart)
-    f.popup_at(NAME, rect, 22.0, PAD, 1.0, |f| {
+    f.popup_at(NAME, rect, kit::POPOVER_RADIUS, PAD, 1.0, |f| {
         let inner = f.remaining();
         let asking = matches!(s.export.status, Status::Idle | Status::Asking);
         match s.export.status.clone() {
@@ -130,18 +131,8 @@ fn card(f: &mut Frame, s: &mut State) {
     let mut actions = Vec::new();
     let status = s.export.status.clone();
     f.overlay(|f| {
-        let t = f.theme();
         f.block(rect);
-        f.put(
-            Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, rect, kit::POPOVER_RADIUS);
         f.column_in(rect.inset(PAD), GAP, |f| match status {
             Status::Running { done: d, total } => running(f, d, total, &mut actions),
             Status::Done(p) => done(f, &p, &mut actions),
@@ -269,7 +260,7 @@ fn note(x: &crate::shell::engine::export::ExportUi) -> Option<&'static str> {
 
 fn title(f: &mut Frame, text: &str) {
     let t = f.theme();
-    let l = f.lay_out(text, &Style::display(20.0, t.ink).weight(800), None);
+    let l = f.lay_out(text, &Style::display(22.0, t.ink).weight(800), None);
     let r = f.alloc(0.0, 28.0);
     f.put_text(&l, r.x, r.y + (r.h - l.height) / 2.0);
 }

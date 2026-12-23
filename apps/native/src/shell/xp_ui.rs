@@ -613,11 +613,7 @@ pub fn popover(f: &mut Frame, win: Rect, s: &mut State) {
     let _ = f.interact(id(name), r);
     f.describe(name, krayumi_ui::a11y::Role::Generic, "Today's challenges");
     s.canvas_ui.push(r);
-    f.put(
-        Quad::rect(r.x, r.y, r.w, r.h, t.card)
-            .radius(18.0)
-            .border(1.0, alpha(t.ink, 0.15)),
-    );
+    crate::shell::kit::glass(f, r, crate::shell::kit::POPOVER_RADIUS);
     let head = f.lay_out(
         "Today's challenges",
         &Style::display(17.0, t.ink).weight(800),
@@ -727,9 +723,10 @@ pub fn party(f: &mut Frame, win: Rect, s: &mut State) {
         &format!("{title} {line}. Click to close."),
     );
     s.canvas_ui.push(r);
+    crate::shell::kit::glass(f, r, crate::shell::kit::POPOVER_RADIUS);
     f.put(
-        Quad::rect(r.x, r.y, r.w, r.h, t.card)
-            .radius(18.0)
+        Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
+            .radius(crate::shell::kit::POPOVER_RADIUS)
             .border(2.0, t.coral),
     );
     let title = crate::shell::header::fit(

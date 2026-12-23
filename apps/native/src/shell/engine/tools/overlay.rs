@@ -14,6 +14,7 @@ use krayumi_ui::ui::{Frame, Kind, Rect};
 
 use super::super::line_fix::{self, Fix, Width};
 use super::{RESELECT, ROTATE_ARM, shape_points, text};
+use crate::shell::kit::POPOVER_RADIUS as ROUND;
 use crate::state::{Action, State, Tool};
 
 // (the theme's colours: light or dark, as Settings says)
@@ -971,20 +972,10 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
             krayumi_ui::ui::id("canvas/shape-kind"),
             Rect::new(x, y, w, h),
         );
-        f.put(
-            Quad::rect(
-                x,
-                y,
-                w,
-                h,
-                if res.hovered {
-                    alpha(label(), 0.12)
-                } else {
-                    paper()
-                },
-            )
-            .radius(h / 2.0),
-        );
+        crate::shell::kit::glass(f, Rect::new(x, y, w, h), h / 2.0);
+        if res.hovered {
+            f.put(Quad::rect(x, y, w, h, alpha(label(), 0.12)).radius(h / 2.0));
+        }
         f.put_text(&l, x + 14.0, y + 8.0);
         if res.clicked {
             s.actions.push(Action::Other("Shape: next".into()));
@@ -1026,7 +1017,7 @@ pub fn draw(f: &mut Frame, card: Rect, s: &mut State) {
                     let text = format!("{} sides", s.tooling.shape_sides);
                     let l = f.lay_out(&text, &Style::body(13.0, label()).weight(600), None);
                     let lw = l.width + 24.0;
-                    f.put(Quad::rect(x, y, lw, h, paper()).radius(h / 2.0));
+                    crate::shell::kit::glass(f, Rect::new(x, y, lw, h), h / 2.0);
                     f.put_text(&l, x + 12.0, y + 8.0);
                     x += lw + 8.0;
                     continue;
@@ -1607,7 +1598,7 @@ fn settings(f: &mut Frame, card: Rect, s: &mut State) {
     let w = 420.0f32.min(win.w - 16.0);
     // (taller than the room the window leaves, as on a small screen: it scrolls)
     let content = f.value(&key, h - 32.0);
-    f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
+    f.popup_at(SETTINGS, Rect::new(x, y, w, h), ROUND, 16.0, 1.0, |f| {
         let room = f.remaining().h;
         f.scroll_area("canvas/settings", room, content, |f| {
             let top = f.alloc(0.0, 0.0).y;
@@ -1992,7 +1983,7 @@ fn paint_tool_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         Tool::Text => 740.0,
         _ => 300.0,
     };
-    f.popup_fit(SETTINGS, x, y, w, h, 22.0, 16.0, 1.0, |f| {
+    f.popup_fit(SETTINGS, x, y, w, h, ROUND, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
         let tl = &mut s.tooling;
@@ -2608,7 +2599,7 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
             g.lighting.show,
         ]
     };
-    f.popup_at(SETTINGS, Rect::new(x, y, w, h), 22.0, 16.0, 1.0, |f| {
+    f.popup_at(SETTINGS, Rect::new(x, y, w, h), ROUND, 16.0, 1.0, |f| {
         f.scroll_area("canvas/guides", h - 32.0, content, |f| {
             let t = f.theme();
             // (the scroll bar's room taken)
@@ -3162,7 +3153,7 @@ fn guides_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
 /// Liquify's size, strength, mode, distortion, momentum and pressure (the current app's).
 fn liquify_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     let w = 300.0;
-    f.popup_fit(SETTINGS, x, y, w, 470.0, 22.0, 16.0, 1.0, |f| {
+    f.popup_fit(SETTINGS, x, y, w, 470.0, ROUND, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
         let label = |f: &mut Frame, text: &str, value: &str| {
@@ -3257,7 +3248,7 @@ fn transform_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     use crate::shell::view::MoveShape;
     let w = 420.0;
     let shape = s.tooling.transform.map(|b| b.shape);
-    f.popup_fit(SETTINGS, x, y, w, 690.0, 22.0, 16.0, 1.0, |f| {
+    f.popup_fit(SETTINGS, x, y, w, 690.0, ROUND, 16.0, 1.0, |f| {
         f.heading("Transform");
         let push = |s: &mut State, a: &str| s.actions.push(Action::Other(a.into()));
         // a warp being made: its own settings
@@ -3443,7 +3434,7 @@ fn selection_settings(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     let w = 320.0;
     let wand = s.tool == Tool::Wand;
     let h = if wand { 556.0 } else { 426.0 };
-    f.popup_fit(SETTINGS, x, y, w, h, 22.0, 16.0, 1.0, |f| {
+    f.popup_fit(SETTINGS, x, y, w, h, ROUND, 16.0, 1.0, |f| {
         let t = f.theme();
         let iw = w - 32.0;
         let label = |f: &mut Frame, text: &str, value: &str| {
@@ -3646,12 +3637,7 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
     };
     let r = Rect::new(x, y, w, h);
     s.canvas_ui.push(r);
-    f.put(
-        Quad::rect(r.x, r.y + 4.0, r.w, r.h, [0.09, 0.09, 0.1, 0.12])
-            .radius(h / 2.0)
-            .shadow(10.0),
-    );
-    f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(h / 2.0));
+    crate::shell::kit::glass(f, r, r.h / 2.0);
     // Move on: what a drag does now, under the bar
     if s.tooling.shape_moving {
         let hint = f.lay_out(
@@ -3666,7 +3652,7 @@ fn shape_bar(f: &mut Frame, card: Rect, s: &mut State) {
             hint.height + 12.0,
         );
         s.canvas_ui.push(hr);
-        f.put(Quad::rect(hr.x, hr.y, hr.w, hr.h, t.card).radius(hr.h / 2.0));
+        crate::shell::kit::glass(f, hr, hr.h / 2.0);
         f.put_text(&hint, hr.x + 12.0, hr.y + 6.0);
     }
     f.put_text(&title, r.x + 16.0, r.y + (h - title.height) / 2.0);
@@ -3861,12 +3847,7 @@ fn crop_frame(f: &mut Frame, card: Rect, s: &mut State) {
     let ui = crate::shell::canvas::labels_room(card);
     let r = Rect::new(ui.x + (ui.w - bar_w) / 2.0, ui.y + 14.0, bar_w, h);
     s.canvas_ui.push(r);
-    f.put(
-        Quad::rect(r.x, r.y + 4.0, r.w, r.h, [0.09, 0.09, 0.1, 0.12])
-            .radius(h / 2.0)
-            .shadow(10.0),
-    );
-    f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(h / 2.0));
+    crate::shell::kit::glass(f, r, r.h / 2.0);
     f.put_text(&title, r.x + 16.0, r.y + (h - title.height) / 2.0);
     let mut x = r.x + 16.0 + title.width + 12.0;
     // the angle, typed

@@ -230,16 +230,7 @@ pub fn bottom(f: &mut Frame, r: Rect, s: &mut State) {
         let m = Rect::new(r.right() - mw - 10.0, r.y - mh - 8.0, mw, mh);
         f.overlay(|f| {
             f.block(m);
-            f.put(
-                Quad::rect(m.x, m.y + 6.0, m.w, m.h, t.shadow(0.14))
-                    .radius(16.0)
-                    .shadow(16.0),
-            );
-            f.put(
-                Quad::rect(m.x, m.y, m.w, m.h, t.card)
-                    .radius(16.0)
-                    .border(1.0, t.line),
-            );
+            kit::glass(f, m, kit::POPOVER_RADIUS);
             let mut y = m.y + 6.0;
             for (key, label) in &items {
                 if row(

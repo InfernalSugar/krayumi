@@ -16,11 +16,11 @@ use crate::shell::engine::ref_find::{self, ADD, CATEGORIES, Found, TIERS};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 680.0;
+const W: f32 = 696.0;
 /// The card's height: as much as this, never more than the window.
 const MAX_H: f32 = 680.0;
 const MIN_H: f32 = 420.0;
-const PAD: f32 = 16.0;
+const PAD: f32 = 24.0;
 const CELL: f32 = 104.0;
 /// How many a gesture session adds.
 pub const GESTURE_COUNT: usize = 5;
@@ -168,20 +168,11 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/Find references", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, r, kit::WINDOW_RADIUS);
         let iw = w - 2.0 * PAD;
         let x0 = r.x + PAD;
         // the title and ×
-        let title = f.lay_out("Find references", &Style::body(24.0, t.ink).weight(800), None);
+        let title = f.lay_out("Find references", &Style::display(24.0, t.ink).weight(800), None);
         f.put_text(&title, x0, r.y + PAD + (36.0 - title.height) / 2.0);
         if kit::close_button(f, "find/x", Rect::new(r.right() - PAD - 36.0, r.y + PAD, 36.0, 36.0)) {
             close = true;

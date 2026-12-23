@@ -167,16 +167,7 @@ pub fn card(f: &mut Frame, win: Rect, s: &mut State) {
     s.canvas_ui.push(win);
     f.put(Quad::rect(win.x, win.y, win.w, win.h, alpha(t.ink, 0.40)));
     let _ = f.interact(krayumi_ui::ui::id("update/card"), r);
-    f.put(
-        Quad::rect(r.x + 2.0, r.y + 10.0, r.w, r.h, t.shadow(0.18))
-            .radius(28.0)
-            .shadow(24.0),
-    );
-    f.put(
-        Quad::rect(r.x, r.y, r.w, r.h, t.card)
-            .radius(28.0)
-            .border(1.0, t.line),
-    );
+    kit::glass(f, r, kit::WINDOW_RADIUS);
     let inner = r.inset(PAD);
     let (x, mut y) = (inner.x, inner.y);
     let tl = f.lay_out(

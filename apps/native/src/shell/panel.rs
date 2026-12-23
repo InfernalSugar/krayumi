@@ -14,6 +14,7 @@ use krayumi_ui::theme::{alpha, hex};
 use krayumi_ui::ui::{Frame, Rect, id};
 
 use crate::shell::engine::frames::Thumb;
+use crate::shell::kit::POPOVER_RADIUS;
 use crate::state::{Action, Note, State, Workspace};
 
 // (the theme's colours: light or dark, as Settings says)
@@ -632,19 +633,10 @@ pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, panel_shown: bool,
             let t = f.theme();
             f.block(r);
             f.name_rect(&format!("window/{name} card"), r);
-            f.put(
-                Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                    .radius(22.0)
-                    .shadow(18.0),
-            );
-            f.put(
-                Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                    .radius(22.0)
-                    .border(1.0, t.line),
-            );
+            crate::shell::kit::glass(f, r, crate::shell::kit::WINDOW_RADIUS);
             // the title: moves it
             let bar = Rect::new(r.x, r.y, r.w - 80.0, CARD_TITLE);
-            let l = f.lay_out(name, &Style::body(14.0, t.ink).weight(700), None);
+            let l = f.lay_out(name, &Style::display(22.0, t.ink).weight(800), None);
             f.put_text(&l, r.x + 18.0, r.y + (CARD_TITLE - l.height) / 2.0);
             let res = f.interact(id(&format!("float/{name}/title")), bar);
             let p = f.pointer();
@@ -849,9 +841,10 @@ fn tab_bar(
     {
         let g = Rect::new(p.x - CARD_W / 2.0, p.y - 20.0, CARD_W, CARD_TITLE);
         f.overlay(|f| {
+            crate::shell::kit::glass(f, g, POPOVER_RADIUS);
             f.put(
-                Quad::rect(g.x, g.y, g.w, g.h, alpha(t.card, 0.9))
-                    .radius(18.0)
+                Quad::rect(g.x, g.y, g.w, g.h, [0.0; 4])
+                    .radius(POPOVER_RADIUS)
                     .border(1.5, t.coral),
             );
             let l = f.lay_out(tabs[i].0, &Style::body(14.0, t.ink).weight(700), None);
@@ -2627,7 +2620,7 @@ pub(crate) fn mode_pop(f: &mut Frame, s: &mut State) {
     let rect = Rect::new(x, y, 260.0, h);
     let mut picked = None;
     let mut opacity = s.sheet.tracks.get(i).map(|t| t.opacity);
-    f.popup_at(MODE_POP, rect, 18.0, 14.0, 1.0, |f| {
+    f.popup_at(MODE_POP, rect, POPOVER_RADIUS, 14.0, 1.0, |f| {
         let t = f.theme();
         let l = f.lay_out(&layer.name, &Style::body(14.0, t.ink).weight(800), None);
         let r = f.alloc(0.0, l.height);

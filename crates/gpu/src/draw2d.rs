@@ -310,6 +310,11 @@ impl Quad {
         self.params[3] == FROSTED
     }
 
+    /// Whether it's a plain rectangle filled solid (no shadow, picture or glass), for checks.
+    pub fn is_solid(&self) -> bool {
+        self.params[3] == 0.0 && self.params[2] <= 0.0 && self.fill[3] > 0.9
+    }
+
     /// Rounded corners.
     pub fn radius(mut self, r: f32) -> Quad {
         self.params[0] = r;

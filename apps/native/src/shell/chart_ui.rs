@@ -14,8 +14,8 @@ use crate::shell::engine::spacing::{self, CLOSE, PRESETS};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 420.0;
-const H: f32 = 430.0;
+const W: f32 = 432.0;
+const H: f32 = 442.0;
 
 pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let Some(mut ui) = s.chart.clone() else {
@@ -32,17 +32,8 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/Timing chart", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
-        f.column_in(r.inset(18.0), 10.0, |f| {
+        kit::glass(f, r, kit::WINDOW_RADIUS);
+        f.column_in(r.inset(24.0), 10.0, |f| {
             f.heading("Timing chart");
             if !ui.error.is_empty() && ui.ticks.is_empty() && ui.to <= ui.from + 1 {
                 kit::text(f, &ui.error, 13.0, t.ink, 500);
@@ -67,7 +58,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             );
             // the ready-made charts, two rows of three
             let picked = spacing::preset_of(&ui.ticks);
-            let area = f.alloc(W - 36.0, 92.0);
+            let area = f.alloc(W - 48.0, 92.0);
             let pw = (area.w - 16.0) / 3.0;
             for (i, (pid, name)) in PRESETS.iter().enumerate() {
                 let pr = Rect::new(
@@ -86,7 +77,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 }
             }
             // the chart itself: drag a tick to make it your own
-            let area = f.alloc(W - 36.0, 104.0);
+            let area = f.alloc(W - 48.0, 104.0);
             chart(f, area, &mut ui);
             kit::text(
                 f,
@@ -209,11 +200,7 @@ pub fn guide(f: &mut Frame, canvas: Rect, s: &State) {
     f.overlay(|f| {
         let t = f.theme();
         f.name_rect("canvas/timing-chart", r);
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, alpha(t.card, 0.94))
-                .radius(14.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, r, kit::POPOVER_RADIUS);
         let l = f.lay_out(
             &format!(
                 "In-between {i} of {n}: {}% of the way to the next key",

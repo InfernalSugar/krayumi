@@ -32,19 +32,17 @@ fn para(
     l.height
 }
 
-fn card(f: &mut Frame, r: Rect) {
+/// A card's title at (`x`, `y`), in the display face. Its height.
+fn title_line(f: &mut Frame, x: f32, y: f32, w: f32, text: &str) -> f32 {
     let t = f.theme();
+    let l = f.lay_out(text, &Style::display(22.0, t.ink).weight(800), Some(w));
+    f.put_text(&l, x, y);
+    l.height
+}
+
+fn card(f: &mut Frame, r: Rect) {
     f.block(r);
-    f.put(
-        Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-            .radius(22.0)
-            .shadow(18.0),
-    );
-    f.put(
-        Quad::rect(r.x, r.y, r.w, r.h, t.card)
-            .radius(22.0)
-            .border(1.0, t.line),
-    );
+    kit::glass(f, r, kit::WINDOW_RADIUS);
 }
 
 pub fn build(f: &mut Frame, win: Rect, canvas: Rect, s: &mut State) {
@@ -120,10 +118,10 @@ fn setup(f: &mut Frame, win: Rect, s: &mut State) {
         let t = f.theme();
         card(f, r);
         f.name_rect("window/Coach me", r);
-        let inner = r.inset(22.0);
+        let inner = r.inset(24.0);
         let (x, rw) = (inner.x, inner.w);
         let mut y = inner.y;
-        y += para(f, x, y, rw - 40.0, "Coach me through a drawing", 22.0, t.ink, 800) + 6.0;
+        y += title_line(f, x, y, rw - 40.0, "Coach me through a drawing") + 6.0;
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
         if kit::close_button(f, "guided/close", cr) || crate::shell::kit::esc(f) {
             acts.push(Action::Other(CLOSE.into()));
@@ -263,7 +261,7 @@ fn coach_card(f: &mut Frame, canvas: Rect, s: &mut State) {
     let Some(r) = s.guided.run.clone() else {
         return;
     };
-    let w = 340.0;
+    let w = 352.0;
     // (the canvas-first interface: in the room its corners leave)
     let free = crate::shell::corners::clear_of(canvas);
     let rect = Rect::new(
@@ -295,10 +293,10 @@ fn coach_card(f: &mut Frame, canvas: Rect, s: &mut State) {
         let t = f.theme();
         card(f, rect);
         f.name_rect("window/Coach", rect);
-        let inner = rect.inset(18.0);
+        let inner = rect.inset(24.0);
         let (x, iw) = (inner.x, inner.w);
         let mut y = inner.y;
-        y += para(f, x, y, iw - 40.0, "Coach", 18.0, t.ink, 800) + 2.0;
+        y += title_line(f, x, y, iw - 40.0, "Coach") + 2.0;
         let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
         if kit::close_button(f, "guided/stop", cr) {
             acts.push(Action::Other(STOP.into()));

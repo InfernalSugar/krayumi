@@ -459,7 +459,7 @@ pub fn draw(f: &mut Frame, s: &mut State, name: &str, anchor: Rect) -> Option<St
         // the title, or a page's way back and its title
         match page {
             None => {
-                let l = f.lay_out("Actions", &Style::body(22.0, t.ink).weight(800), None);
+                let l = f.lay_out("Actions", &Style::display(22.0, t.ink).weight(800), None);
                 f.put_text(&l, x + 2.0, y + (TITLE_H - l.height) / 2.0);
             }
             Some(p) => {

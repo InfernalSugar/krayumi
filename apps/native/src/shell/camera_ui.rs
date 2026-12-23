@@ -13,7 +13,7 @@ use crate::shell::engine::motion::depth_of;
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 500.0;
+const W: f32 = 512.0;
 const H: f32 = 660.0;
 /// The eases, as the card names them.
 const EASES: [(&str, &str); 5] = [
@@ -59,25 +59,16 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/Camera moves", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
-        let x = r.x + 18.0;
-        let iw = r.w - 36.0;
-        let mut y = r.y + 16.0;
+        kit::glass(f, r, kit::WINDOW_RADIUS);
+        let x = r.x + 24.0;
+        let iw = r.w - 48.0;
+        let mut y = r.y + 20.0;
         let put = |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16, x: f32, y: f32| {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
             f.put_text(&l, x, y);
         };
-        put(f, "Camera moves", 22.0, t.ink, 800, x, y);
-        y += 28.0;
+        kit::card_title(f, "Camera moves", x, y);
+        y += 32.0;
         put(
             f,
             &format!("{cut_name}: the camera moves between keys; Play to see it."),
@@ -351,7 +342,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             f,
             "camera/clear",
             Rect::new(
-                r.right() - 18.0 - 210.0,
+                r.right() - 24.0 - 210.0,
                 r.bottom() - 16.0 - 34.0,
                 110.0,
                 34.0,
@@ -366,7 +357,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             f,
             "camera/close",
             Rect::new(
-                r.right() - 18.0 - 90.0,
+                r.right() - 24.0 - 90.0,
                 r.bottom() - 16.0 - 34.0,
                 90.0,
                 34.0,

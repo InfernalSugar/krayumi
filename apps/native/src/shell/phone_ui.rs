@@ -243,16 +243,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/Phone helper", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, r, kit::WINDOW_RADIUS);
         let x = r.x + 20.0;
         let iw = r.w - 40.0;
         let mut y = r.y + 18.0;
@@ -261,7 +252,8 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             f.put_text(&l, x, *y);
             *y += l.height + 8.0;
         };
-        put(f, "Phone helper", 22.0, t.ink, 800, &mut y);
+        kit::card_title(f, "Phone helper", x, y);
+        y += 36.0;
         put(
             f,
             "Scan the code with your phone's camera (on the same Wi-Fi): it becomes a shortcut pad, a colour picker, a reference screen and a player for the cut. Nothing to install.",

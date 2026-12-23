@@ -15,9 +15,9 @@ use crate::shell::engine::adjust::{
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 580.0;
+const W: f32 = 592.0;
 /// One adjustment alone, opened from the Adjustments list (#1149).
-const SINGLE_W: f32 = 420.0;
+const SINGLE_W: f32 = 432.0;
 /// The kinds' icons (as [`KINDS`] names them).
 const KIND_ICONS: [&str; 6] = [
     "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
@@ -27,7 +27,7 @@ const KIND_ICONS: [&str; 6] = [
     "M12 4v16 M5 9h4 M15 15h4 M5 9a2 2 0 1 0 4 0 M15 15a2 2 0 1 0 4 0",
     "M4 6h16 M7 12h10 M10 18h4",
 ];
-const PAD: f32 = 18.0;
+const PAD: f32 = 24.0;
 const CURVE: f32 = 220.0;
 
 /// Ctrl+U opens or closes it; while it's open Enter keeps it, Escape puts it back.
@@ -77,7 +77,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         );
         if bx >= 0.0 && by >= 0.0 {
             let x = (bx - 8.0).min(win.right() - w - 8.0).max(win.x + 8.0);
-            let y = (by + 8.0).min(foot - h).max(win.y + 8.0);
+            // (a tall one comes down over the timeline, never up under the toolbar)
+            let y = (by + 8.0).min(win.bottom() - 8.0 - h).max(win.y + 8.0);
             rect = Rect::new(x, y, w, h);
         }
     }
@@ -95,19 +96,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         ui.fa = filter_info(FILTERS[ui.filter.min(FILTERS.len() - 1)].0).1;
     }
     f.overlay(|f| {
-        let t = f.theme();
         f.block(rect);
         f.name_rect("window/Adjust", rect);
-        f.put(
-            Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, rect, kit::WINDOW_RADIUS);
         f.column_in(rect.inset(PAD), 10.0, |f| {
             let y0 = f.remaining().y;
             body(

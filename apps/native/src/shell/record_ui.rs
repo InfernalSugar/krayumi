@@ -48,16 +48,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         f.block(r);
         f.name_rect("window/Record sound", r);
         crate::shell::kit::card_seen(r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(28.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(28.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, r, kit::WINDOW_RADIUS);
         let x = r.x + 18.0;
         let iw = r.w - 36.0;
         let mut y = r.y + 16.0;

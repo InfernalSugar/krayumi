@@ -106,17 +106,8 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/Colour script", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, t.shadow(0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
-        let inner = r.inset(18.0);
+        kit::glass(f, r, kit::WINDOW_RADIUS);
+        let inner = r.inset(24.0);
         f.row_in(Rect::new(inner.x, inner.y, inner.w, 40.0), 12.0, |f| {
             f.heading("Colour script");
             f.label(&format!(
