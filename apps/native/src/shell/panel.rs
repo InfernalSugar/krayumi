@@ -6407,7 +6407,7 @@ mod tests {
         }
         h.save("help-preview");
         h.s.settings.reduce_motion = true;
-        h.s.help.player.restart();
+        h.s.help.player = Default::default();
         for _ in 0..2 {
             let s = &mut h.s;
             h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));

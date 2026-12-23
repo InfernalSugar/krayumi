@@ -99,8 +99,16 @@ pub fn folder() -> Option<PathBuf> {
         .filter(|d| d.is_dir())
 }
 
+#[cfg(test)]
+thread_local! {
+    /// (checks: how many dialogs were asked for)
+    pub(crate) static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Opens the dialog (on another thread) and returns at once.
 pub fn ask(a: Ask) -> Asked {
+    #[cfg(test)]
+    ASKED.with(|n| n.set(n.get() + 1));
     let (tx, rx) = mpsc::channel();
     if let Some(v) = std::env::var_os("KRAYUMI_DIALOG_ANSWER") {
         let _ = tx.send((!v.is_empty()).then(|| PathBuf::from(v)));
@@ -122,6 +130,8 @@ pub fn ask(a: Ask) -> Asked {
 
 /// Asks for a folder (the gallery's projects folder), as [`ask`] asks for a file.
 pub fn ask_folder(title: &str) -> Asked {
+    #[cfg(test)]
+    ASKED.with(|n| n.set(n.get() + 1));
     let (tx, rx) = mpsc::channel();
     if let Some(v) = std::env::var_os("KRAYUMI_DIALOG_ANSWER") {
         let _ = tx.send((!v.is_empty()).then(|| PathBuf::from(v)));

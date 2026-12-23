@@ -641,8 +641,9 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             ],
         ) {
             Some(0) => acts.push(CLOSE.into()),
-            Some(_) if ready => acts.push(MAKE.into()),
-            _ => {}
+            // (not posed yet: the engine says what's missing)
+            Some(_) => acts.push(MAKE.into()),
+            None => {}
         }
     });
     if shut {

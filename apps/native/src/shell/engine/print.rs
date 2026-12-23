@@ -432,15 +432,8 @@ fn remake(e: &mut Engine, s: &mut State) {
     let Some(job) = s.print.as_ref().map(|u| u.job) else {
         return;
     };
+    // (the selection asked for with none: `pictures` prints the frame, and the card says so)
     let has_selection = s.tooling.selection.is_some();
-    let job = Job {
-        what: if job.what == SELECTION && !has_selection {
-            FRAME
-        } else {
-            job.what
-        },
-        ..job
-    };
     let (pages, cut) = make(e, s, &job);
     let (pw, ph) = job.page_px();
     let small_w = PREVIEW_W;

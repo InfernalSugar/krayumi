@@ -180,7 +180,7 @@ fn fill_leaves_no_white_in_the_corners_of_a_box_in_perspective() {
     s.settings = crate::settings::Settings::default();
     let (w, h) = (1000u32, 700u32);
     let mut e = Engine::new(w, h);
-    let p = [
+    let p: [(f32, f32); 7] = [
         (500.0, 90.0),
         (900.0, 200.0),
         (520.0, 330.0),
@@ -203,7 +203,7 @@ fn fill_leaves_no_white_in_the_corners_of_a_box_in_perspective() {
         (2, 5),
     ];
     for (a, b) in lines {
-        let (a, b): ((f32, f32), (f32, f32)) = (p[a], p[b]);
+        let (a, b) = (p[a], p[b]);
         s.tool = Tool::Brush;
         e.down(&mut s, a.0, a.1, 1.0, (0.0, 0.0), 0);
         for i in 1..=60 {
