@@ -795,8 +795,9 @@ fn holding_r_flips_the_drawings_around_and_letting_go_comes_back() {
     // inside the third drawing: the two before and two after it, back and forth
     let here = starts[2] + 1;
     go(&mut e, &mut s, here);
-    let t0 = Instant::now();
     assert!(apply(&mut e, &mut s, &Action::Other(ops::FLIP.into())));
+    // (from when it's due, not when it was asked for: a busy computer starts it late)
+    let t0 = e.frames.flip.as_ref().unwrap().next - Duration::from_millis(125);
     assert_eq!(s.frame, starts[0], "the first of them at once");
     let mut seen = vec![s.frame];
     for k in 1..=8 {

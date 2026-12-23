@@ -717,7 +717,7 @@ fn on_threads<T: Send>(name: &str, work: Vec<T>, job: impl Fn(T) -> Vec<T> + Syn
 }
 
 /// What every screen shows at once: a minute or two on a fast computer (a small one, CI's,
-/// looks at the workspaces, Settings and a third of the rest).
+/// looks at the workspaces and Settings; the rest is pressed before a release).
 #[test]
 fn every_control_does_something() {
     let small = std::thread::available_parallelism().map_or(1, |n| n.get()) < 8;
@@ -740,11 +740,9 @@ fn press_everything(depth: usize, small: bool) {
     if let Some(o) = &only {
         screens.retain(|s| o.split(',').any(|x| x == s.0));
     } else if small {
-        let mut i = 0;
-        screens.retain(|s| {
-            i += 1;
-            s.0.starts_with(char::is_uppercase) || i % 3 == 0
-        });
+        // (whole groups: a control may work on one screen and wait on another, so a screen
+        // left out here and there would make it look dead)
+        screens.retain(|s| s.0.starts_with(char::is_uppercase));
     }
     let book = Book::default();
     let pressed = AtomicUsize::new(0);
