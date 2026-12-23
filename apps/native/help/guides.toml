@@ -834,8 +834,8 @@ how = [
   "Fill the parts of your drawing with flat colours.",
   "Right-click the canvas › More › Guides, pick the Light tab, then Light sources… (or switch on Show the light and its shading). The light appears up and to the left.",
   "Drag the light's handle on the canvas and watch the shadows follow.",
-  "On the Light tab, pick a preset, Ball light or Sun, the Strength and the light's colour.",
-  "On the Shadows tab, pick Smooth or Cel; set the shadow's Size, Strength and Colour (Cel: click Tone 1, Tone 2… or + Add a tone) and the Highlight.",
+  "On the Light tab, pick a preset, Ball light or Sun, the Strength and the light's colour. For any other colour, tap the rainbow circle at the end of the row: the colour page opens beside the card and the light changes as you drag. The colour you paint with stays as it is.",
+  "On the Shadows tab, pick Smooth or Cel; set the shadow's Size, Strength and Colour (its rainbow circle: any colour; Cel: click Tone 1, Tone 2… or + Add a tone) and the Highlight.",
   "On the More tab, choose whether your lines split areas, add a Tint, or switch on Reverse.",
   "Click Build to paint it in as layers, or switch Show off to hide it.",
 ]
