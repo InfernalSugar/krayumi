@@ -181,6 +181,21 @@ pub fn cache_dir() -> PathBuf {
     }
 }
 
+/// A folder of this person's own for files made in passing (a page sent to the printer, a
+/// film's sound on its way into a video): inside the app's cache, not the temporary folder
+/// every account on the computer shares, where a file under a name someone else can guess
+/// could be read, or swapped for a link to another file, before it's used.
+pub fn scratch_dir() -> PathBuf {
+    let d = cache_dir().join("scratch");
+    let _ = std::fs::create_dir_all(&d);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700));
+    }
+    d
+}
+
 /// Recovery copies, versions, the window's size and place.
 pub fn state_dir() -> PathBuf {
     if let Some(h) = override_home() {

@@ -190,7 +190,8 @@ pub fn read(name: &str, file: Option<&str>, bytes: Vec<u8>) -> Option<RefPic> {
     if bytes.len() > MAX_BYTES {
         return None;
     }
-    let img = image::load_from_memory(&bytes).ok()?;
+    // (its size from its header first: one that claims to be enormous isn't decoded)
+    let img = crate::shell::engine::paint3d::mesh::picture(&bytes, 20_000)?;
     let (w0, h0) = (img.width(), img.height());
     if w0 == 0 || h0 == 0 {
         return None;

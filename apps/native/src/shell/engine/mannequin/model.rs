@@ -466,7 +466,10 @@ pub fn parse(bytes: &[u8], dir: Option<&Path>) -> Result<Model, String> {
                     return Some(t);
                 }
                 let bytes = g.image_bytes(img, dir)?;
-                let pic = image::load_from_memory(&bytes).ok()?;
+                let pic = crate::shell::engine::paint3d::mesh::picture(
+                    &bytes,
+                    crate::shell::engine::paint3d::mesh::TEXTURE_SIDE_MOST,
+                )?;
                 let pic = if pic.width().max(pic.height()) > TEXTURE_MOST {
                     pic.resize(
                         TEXTURE_MOST,

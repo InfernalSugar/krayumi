@@ -342,6 +342,8 @@ fn random_start() -> u64 {
 /// How many times a drawing changed here is looked for on a layer before it's let go (the
 /// studio retries about every 30–50 ms: some 3 s).
 const UNPLACED_TRIES: u32 = 100;
+/// The most sound files whose pieces are still arriving, kept at once.
+const SOUNDS_COMING: usize = 16;
 
 /// One app's side of drawing together.
 pub struct Together {
@@ -384,6 +386,8 @@ pub struct Together {
     rejoining: bool,
     /// only keeps the project for the others (a room on a server): makes no layer of its own
     keeper: bool,
+    /// who this app asked for the project (the host): the only one whose snapshot is taken
+    snap_from: Option<String>,
     groups_seen: HashSet<String>,
     group_sent: HashMap<String, GroupSettings>,
     waiting: Vec<Waiting>,
@@ -434,6 +438,7 @@ impl Together {
             look_sent: HashMap::new(),
             rejoining: false,
             keeper: false,
+            snap_from: None,
             groups_seen: HashSet::new(),
             group_sent: HashMap::new(),
             waiting: Vec::new(),
@@ -524,6 +529,28 @@ impl Together {
     /// A shared drawing's id here (a new, empty one the first time).
     pub fn local_of(&mut self, c: &mut dyn CanvasPort, did: &str) -> u32 {
         local_of(&mut self.dids, &mut self.did_of, c, did)
+    }
+
+    /// Whether `from`, who may draw on layer `lid`, may change drawing `did` through it: not
+    /// when the drawing sits on another layer they can't draw on. (An edit names its layer
+    /// and its drawing separately; the layer is what's checked for permission, so without
+    /// this a writer of their own layer could name a drawing of someone else's.)
+    fn drawing_open_to(&self, c: &dyn CanvasPort, from: &str, lid: &str, did: &str) -> bool {
+        if did == "mask" {
+            return true;
+        }
+        // (a drawing this app hasn't met yet, or one on no layer, is nobody's)
+        let Some(d) = self.dids.get(did).copied().filter(|d| *d != 0) else {
+            return true;
+        };
+        let Some(layer) = c.layer_of_drawing(d) else {
+            return true;
+        };
+        match self.lid_of(layer) {
+            Some(other) => other == lid || self.shared.can_draw(&other, from),
+            // (one of this app's own layers that isn't shared: never theirs to change)
+            None => !self.local.contains(&layer),
+        }
     }
 
     /// The shared layer a canvas layer is, if any.
@@ -852,6 +879,7 @@ impl Together {
     /// this app's own layers keep what was drawn here meanwhile.
     pub fn rejoin(&mut self, host: &str) {
         self.rejoining = true;
+        self.snap_from = Some(host.into());
         self.direct(host, js::object(vec![("k", "snap.req".into())]));
     }
 
@@ -875,6 +903,7 @@ impl Together {
                 },
             );
         }
+        self.snap_from = Some(host.into());
         self.direct(host, js::object(vec![("k", "snap.req".into())]));
     }
 
@@ -1574,6 +1603,9 @@ impl Together {
             } => {
                 // this app's own changes are on its canvas already
                 if !mine {
+                    if !self.drawing_open_to(c, from, &lid, &did) {
+                        return;
+                    }
                     self.take_tiles(c, &lid, &did, &set, &clear);
                     self.notices.push(Notice::Tiles { from: from.into() });
                 }
@@ -1585,7 +1617,10 @@ impl Together {
                 put,
                 base,
             } => {
-                if !mine && !self.take_lines(c, &lid, &did, &del, &put, base.as_deref()) {
+                if !mine
+                    && (!self.drawing_open_to(c, from, &lid, &did)
+                        || !self.take_lines(c, &lid, &did, &del, &put, base.as_deref()))
+                {
                     return;
                 }
             }
@@ -1708,6 +1743,11 @@ impl Together {
         if c.sound(file).is_some() {
             return true;
         }
+        // (pieces of a few sounds at a time: a member can't have this app hold the pieces of
+        // any number of sounds that never finish)
+        if !self.sound_parts.contains_key(file) && self.sound_parts.len() >= SOUNDS_COMING {
+            return true;
+        }
         let got = self
             .sound_parts
             .entry(file.into())
@@ -1795,6 +1835,10 @@ impl Together {
                 }
                 self.answer(c);
             }
+            // (the project comes from the one this app asked, the host: another member's
+            // "snapshot" would otherwise replace the whole picture for whoever is joining)
+            "snap.begin" | "snap.tiles" | "snap.lines" | "snap.sound" | "snap.end"
+                if self.snap_from.as_deref() != Some(from) => {}
             "snap.begin" if !self.synced => {
                 let arr = |k: &str| body.get(k).and_then(Value::as_array).unwrap_or(&empty);
                 self.shared.load(arr("layers"), arr("groups"), arr("asks"));
@@ -2559,6 +2603,9 @@ impl Together {
             let Some(set) = body.get("set").and_then(Value::as_array) else {
                 return;
             };
+            if !self.drawing_open_to(c, from, &lid, did) {
+                return;
+            }
             let key = key(&lid, did);
             if body.get("first") == Some(&Value::Bool(true)) {
                 self.cache.insert(key.clone(), Tiles::default());

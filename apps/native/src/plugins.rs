@@ -133,6 +133,15 @@ fn name_of(p: Permission) -> String {
 /// Whether `p` is switched on: allowed every permission it asks for now (an update asking
 /// for more is off until allowed again).
 pub fn is_on(p: &Plugin, st: &Settings) -> bool {
+    // (still by the author it was when it was allowed: a file put in its place on disk,
+    // unsigned or signed by someone else, doesn't inherit what that one was allowed)
+    if st
+        .plugins_signers
+        .get(&p.manifest.id)
+        .is_some_and(|known| p.signer.as_ref() != Some(known))
+    {
+        return false;
+    }
     st.plugins_on.get(&p.manifest.id).is_some_and(|allowed| {
         p.manifest
             .permissions

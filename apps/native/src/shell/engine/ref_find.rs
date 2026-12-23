@@ -463,14 +463,18 @@ pub fn search(q: &str, category: &str, page: u32) -> Result<Vec<Found>, String> 
     Ok(out)
 }
 
+/// A picture from the web, for a thumbnail: its size is read from its header first, so one
+/// that claims to be enormous is never decoded (several are fetched at once).
+fn web_picture(bytes: &[u8]) -> Option<image::DynamicImage> {
+    crate::shell::engine::paint3d::mesh::picture(bytes, 12_000)
+}
+
 /// The thumbnail fetched (or read from the cache), and its difficulty measured.
 fn fetch_thumb(f: &mut Found) {
     let file = cache_dir()
         .join("thumbs")
         .join(format!("{}.jpg", safe_id(&f.id)));
-    let cached = std::fs::read(&file)
-        .ok()
-        .and_then(|b| image::load_from_memory(&b).ok());
+    let cached = std::fs::read(&file).ok().and_then(|b| web_picture(&b));
     let img = cached.or_else(|| {
         if cfg!(test) && !LIVE.with(|l| l.get()) {
             return None;
@@ -480,7 +484,7 @@ fn fetch_thumb(f: &mut Found) {
         let a = agent_waiting(THUMB_WAIT);
         thumb_sources(f).into_iter().find_map(|(url, most)| {
             let b = get_bytes_with(&a, &url, most).ok()?;
-            let img = image::load_from_memory(&b).ok()?;
+            let img = web_picture(&b)?;
             let _ = std::fs::create_dir_all(file.parent()?);
             let _ = std::fs::write(&file, &b);
             Some(img)

@@ -2470,16 +2470,7 @@ fn carry_out_update(s: &mut State, u: &mut crate::update::Updater, ask: update_u
         Download => {
             // the website's page, in the browser (never in a check)
             if std::env::var_os("KRAYUMI_NO_SYSTEM_WINDOWS").is_none() {
-                // (Windows: `start`, through cmd; elsewhere the desktop's opener)
-                let _ = if cfg!(windows) {
-                    std::process::Command::new("cmd")
-                        .args(["/C", "start", "", crate::update::DOWNLOAD_PAGE])
-                        .spawn()
-                } else {
-                    std::process::Command::new("xdg-open")
-                        .arg(crate::update::DOWNLOAD_PAGE)
-                        .spawn()
-                };
+                crate::shell::account_ui::open_in_browser(crate::update::DOWNLOAD_PAGE);
             }
             s.update.hidden = true;
         }
