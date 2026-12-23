@@ -12,6 +12,7 @@
 //!
 //! **Solo projects never connect:** nothing here runs until Host or Join.
 
+pub mod keep;
 pub mod live;
 pub mod net;
 pub mod port;
@@ -52,6 +53,12 @@ pub mod ops {
     pub const REJOIN: &str = "Together: rejoin";
     /// every layer others draw on asked for again from them (whatever differs is put right)
     pub const RESYNC: &str = "Together: resync";
+    /// + a room's code, a space, its session's invite (from the website): into it
+    pub const ROOM: &str = "Together: room ";
+    /// + the same: the session hosted here goes on in the room
+    pub const KEEP: &str = "Together: keep ";
+    /// + the same: back to the room this was in, with what was drawn meanwhile
+    pub const BACK: &str = "Together: back to room ";
 }
 
 /// Chat lines kept (the newest), and the longest message.
@@ -179,6 +186,12 @@ pub struct TogetherUi {
     pub pointer: Option<(f32, f32)>,
     /// a session was left or lost: it can be rejoined
     pub can_rejoin: bool,
+    /// the room the session is in (or was last in): its code
+    pub room: Option<String>,
+    /// the room's own member (Krayumi's server, not a person: not listed)
+    pub keeper: Option<String>,
+    /// the account's rooms, and what's asked of the website
+    pub rooms: crate::rooms::RoomsUi,
 }
 
 impl TogetherUi {
@@ -297,6 +310,12 @@ pub struct Together {
     /// took over as host with others still in the session: since when, waiting for them
     /// to come over (a hand-over: they do within moments; if not, this app lost them)
     alone_since: Option<Instant>,
+    /// this app keeps a room on a server ([`keep`]): alone is how it waits, not lost
+    pub keeper: bool,
+    /// the project as last asked for ([`net::Cmd::Keep`])
+    pub kept: Option<(u64, Box<keep::Kept>)>,
+    /// the session is a room on Krayumi's server (S17-T06): its code
+    pub room: Option<String>,
     /// the interface's lists need making again
     ui_dirty: bool,
     /// when this app's last stroke ended (for the tiles it sends), ns
@@ -314,6 +333,13 @@ fn now_ns() -> u64 {
 impl Together {
     pub fn live(&self) -> bool {
         self.net.is_some()
+    }
+
+    /// Bytes that have come from the others.
+    pub fn received(&self) -> u64 {
+        self.net.as_ref().map_or(0, |n| {
+            n.bytes.received.load(std::sync::atomic::Ordering::Relaxed)
+        })
     }
 
     pub fn synced(&self) -> bool {
@@ -442,24 +468,67 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     match name {
         ops::OPEN => {
             s.together.open = !s.together.open;
+            // (the rooms as they are now, or asked for again after no answer)
+            s.together.rooms.list = None;
             s.together.copied = false;
         }
         ops::CLOSE => s.together.open = false,
+        n if [ops::ROOM, ops::KEEP, ops::BACK]
+            .iter()
+            .any(|p| n.starts_with(p)) =>
+        {
+            let p = [ops::ROOM, ops::KEEP, ops::BACK]
+                .into_iter()
+                .find(|p| n.starts_with(p))
+                .unwrap_or("");
+            let Some((code, invite)) = n[p.len()..].split_once(' ') else {
+                return true;
+            };
+            let (code, invite) = (code.to_string(), invite.to_string());
+            match p {
+                ops::KEEP if s.together.info.as_ref().is_some_and(|i| i.host) => {
+                    move_to_room(e, s, &code, &invite);
+                }
+                ops::KEEP => {}
+                _ if s.together.name.trim().is_empty() => {
+                    s.together.error = "Type your name first: it's what the others see.".into();
+                }
+                ops::BACK => back_to_room(e, s, &code, &invite),
+                _ if s.project.unsaved => {
+                    s.together.error =
+                        "Save this project first: the room's drawing opens in its place.".into();
+                }
+                _ => enter_room(e, s, &code, &invite),
+            }
+        }
         ops::HOST => {
+            s.together.room = None;
+            s.together.keeper = None;
             if s.together.name.trim().is_empty() {
                 s.together.error = "Type your name first: it's what the others see.".into();
             } else {
                 start(e, s, net::Start::Host);
             }
         }
+        // (a room: the website wakes it first)
+        ops::REJOIN if e.together.saved.as_ref().is_some_and(|k| k.room) => {
+            s.together.rooms.open = s.together.room.clone();
+            s.together.rooms.back = true;
+        }
         ops::REJOIN => {
             if let Some(saved) = e.together.saved.clone() {
                 start(e, s, net::Start::Rejoin(saved));
             }
         }
+        ops::JOIN if crate::rooms::clean_code(&s.together.code).is_some() => {
+            s.together.error.clear();
+            s.together.rooms.open = crate::rooms::clean_code(&s.together.code);
+            s.together.rooms.back = false;
+        }
         ops::JOIN => {
             let Some(code) = net::clean_invite(&s.together.code) else {
-                s.together.error = "That isn't an invite code (they start with pp1-).".into();
+                s.together.error =
+                    "That isn't an invite code (they start with pp1-, a room's with kr-).".into();
                 return true;
             };
             if s.together.name.trim().is_empty() {
@@ -482,7 +551,11 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         }
         ops::COPY => {
             if let Some(i) = &s.together.info {
-                s.together.copy_out = Some(i.invite.clone());
+                // (a room's own code: it works when the room's asleep too)
+                s.together.copy_out = Some(match (&s.together.room, &e.together.room) {
+                    (Some(c), Some(_)) => c.clone(),
+                    _ => i.invite.clone(),
+                });
                 s.together.copied = true;
             }
         }
@@ -609,7 +682,12 @@ pub fn leave(e: &mut Engine, s: &mut State, why: Option<String>) {
         stats_on: t.stats_on,
         waker: t.waker.clone(),
         identity: t.identity.clone(),
-        saved: saved.or_else(|| t.saved.take()),
+        saved: saved.or_else(|| t.saved.take()).map(|mut k| {
+            k.room = t.room.is_some();
+            k
+        }),
+        keeper: t.keeper,
+        room: t.room.take(),
         // (the session's timeline as it was: coming back goes on from it)
         win: std::mem::take(&mut t.win),
         reconnected: t.reconnected,
@@ -867,6 +945,19 @@ fn check_due(e: &Engine, now: Instant) -> bool {
     e.together.synced() && !e.is_stroking() && check_next(e, now) <= now
 }
 
+/// Shows the frame the others last drew on (a room's recording follows them).
+pub fn follow(e: &mut Engine, s: &mut State) {
+    if let Some(d) = e.together.win.last_put.take() {
+        let shown = |f: u32| s.sheet.tracks.iter().any(|t| t.drawing_at(f) == d);
+        if !shown(s.frame)
+            && let Some(f) = (0..s.frames).find(|f| shown(*f))
+        {
+            s.frame = f;
+        }
+    }
+    super::frames::catch_up(e, s);
+}
+
 /// One message from the session's thread. Whether the picture changed.
 fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
     use net::In;
@@ -919,6 +1010,10 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             e.together.win.base = Some(serve::tracks_now(s));
             e.together.ui_dirty = true;
             true
+        }
+        In::Kept(n, k) => {
+            e.together.kept = Some((n, k));
+            false
         }
         In::Note(text) => {
             s.together.say(&text);
@@ -1022,7 +1117,9 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             note_members(e, s);
             // took over alone: the others may still be there (this app lost touch with
             // them, not they with each other): back to them if they are
-            if alone && others > 0 {
+            if e.together.keeper {
+                // (a room's keeper: the others left it, as they do)
+            } else if alone && others > 0 {
                 e.together.alone_since = Some(Instant::now());
             } else if alone {
                 reconnect(e, s, "Lost touch with the others: finding them again…");
@@ -1030,11 +1127,16 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             true
         }
         In::Closed { why, saved } => {
-            if saved.is_some() {
-                e.together.saved = saved;
+            if let Some(mut k) = saved {
+                k.room = e.together.room.is_some();
+                e.together.saved = Some(k);
             }
             // lost (not left): back once, to whoever is still there
-            if why.is_some() && !e.together.reconnected && e.together.saved.is_some() {
+            if why.is_some()
+                && !e.together.keeper
+                && !e.together.reconnected
+                && e.together.saved.is_some()
+            {
                 reconnect(e, s, "The session was lost: finding the others again…");
                 return true;
             }
@@ -1047,6 +1149,52 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             true
         }
     }
+}
+
+/// The session this app hosts goes on in its room on Krayumi's server (S17-T06), whose
+/// keeper is in it already: this app comes back to it as a guest and the keeper carries it
+/// on. `code`: the room's.
+pub fn move_to_room(e: &mut Engine, s: &mut State, code: &str, invite: &str) {
+    e.together.room = Some(code.to_string());
+    in_room(s, code, invite);
+    leave(e, s, None);
+    if let Some(saved) = e.together.saved.clone() {
+        s.together.say("Moving to the room…");
+        start(e, s, net::Start::Rejoin(saved));
+    }
+}
+
+/// Into a room that's open: `invite` is its session's.
+pub fn enter_room(e: &mut Engine, s: &mut State, code: &str, invite: &str) {
+    if e.together.live() {
+        return;
+    }
+    e.together.room = Some(code.to_string());
+    in_room(s, code, invite);
+    start(e, s, net::Start::Join(invite.to_string()));
+}
+
+/// Back to the room this app was in, its session's `invite` as it is now (the room may have
+/// slept meanwhile): this app's own layers keep what was drawn on them since.
+pub fn back_to_room(e: &mut Engine, s: &mut State, code: &str, invite: &str) {
+    if e.together.live() {
+        return;
+    }
+    let Some(mut saved) = e.together.saved.clone().filter(|k| k.room) else {
+        return enter_room(e, s, code, invite);
+    };
+    saved.share.code = invite.to_string();
+    e.together.room = Some(code.to_string());
+    in_room(s, code, invite);
+    start(e, s, net::Start::Rejoin(saved));
+}
+
+/// What the interface shows of the room.
+fn in_room(s: &mut State, code: &str, invite: &str) {
+    s.together.room = Some(code.to_string());
+    s.together.keeper = krayumi_share::Invite::decode(invite)
+        .ok()
+        .and_then(|i| i.addrs.first().map(|a| a.id.to_string()));
 }
 
 /// Lost touch: leave, and come back to whoever of the session is online (or host it again

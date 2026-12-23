@@ -1629,6 +1629,51 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.challenge"
+title = "Monthly challenge"
+area = "start"
+summary = "A theme each month: draw it, enter it as you post it, see what the checks found, and cheer the others. The best are featured on krayumi.com."
+show = "hub/community/tab/3"
+way = [
+  "Community",
+  "Challenge",
+]
+demo = "challenge"
+about = [
+  "Community › Challenge shows this month's theme, how long it's open and last time's featured drawings.",
+  "Entering is a switch in Post to the community. Krayumi checks the drawing with its maths checks as it's entered and shows what they found; only you see that. Check drawing goes further, and with your own ChatGPT, Claude or API key it adds an AI critique.",
+  "People cheer the entries on krayumi.com. When the month is over, the most cheered make a shortlist, and the featured ones are picked from it.",
+]
+how = [
+  "Open Community on the start page, then Challenge.",
+  "Press Enter a drawing and pick your project.",
+  "Leave Enter it in this month's challenge on, give it a title and press Post.",
+  "Read what the checks found. Fix it and enter again if you like: the new one takes the old one's place.",
+]
+uses = [
+  "A reason to draw something you wouldn't have picked.",
+  "Feedback on a finished piece.",
+]
+notes = [
+  "Entering is part of the subscription. Anyone can look and cheer.",
+  "One picture each a month, posted that month. Animations can't be entered yet.",
+]
+tips = []
+practice = "Open Community › Challenge."
+related = [
+  "file.post",
+  "start.community",
+]
+keywords = [
+  "contest",
+  "theme",
+  "monthly",
+  "competition",
+  "feedback",
+  "featured",
+]
+
+[[feature]]
 id = "start.bell"
 title = "Notifications"
 area = "start"

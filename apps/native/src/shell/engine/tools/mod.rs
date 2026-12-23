@@ -3704,7 +3704,7 @@ pub enum GuideHandle {
 }
 
 /// How near a light's handle a press takes it (screen px): its sun's size.
-pub const LAMP_REACH: f32 = 16.0;
+pub const LAMP_REACH: f32 = 20.0;
 
 /// The guides' points that can be moved, for those that are on.
 pub fn guide_handles(g: &guides::Guides, zoom: f32) -> Vec<(GuideHandle, guides::Pt)> {
@@ -3751,6 +3751,35 @@ pub fn guide_handles(g: &guides::Guides, zoom: f32) -> Vec<(GuideHandle, guides:
         }
     }
     out
+}
+
+/// Where a light's handle shows on a `w` × `h` canvas: where it is, or pinned to the
+/// canvas's edge while it's off it (document points).
+pub fn lamp_pin(at: guides::Pt, w: f32, h: f32, zoom: f32) -> guides::Pt {
+    guides::edge_pin(at, w, h, 12.0 / zoom.max(1e-3)).map_or(at, |(q, _)| q)
+}
+
+/// Whether a press at `p` (a document point) is on a light's handle: it's the light's
+/// before any tool, card or view move gets it (#1175).
+pub fn over_lamp(s: &State, w: f32, h: f32, p: (f32, f32)) -> bool {
+    let g = &s.tooling.guides;
+    let zoom = s.view.zoom.max(1e-3);
+    g.lighting.show
+        && g.lighting.lamps.iter().any(|l| {
+            let q = lamp_pin(l.at, w, h, zoom);
+            (q[0] - p.0).hypot(q[1] - p.1) <= LAMP_REACH / zoom
+        })
+}
+
+/// A light being dragged, or a press on one: taken before anything else on the canvas.
+pub fn lamp_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32)) -> bool {
+    let dragging = matches!(e.tools.drag, Drag::Guide(GuideHandle::Lamp(_)));
+    let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+    if !(dragging && phase != Phase::Down || phase == Phase::Down && over_lamp(s, w, h, p)) {
+        return false;
+    }
+    sync_guides(e, s);
+    guide_pointer(e, s, phase, p)
 }
 
 /// Move guides: a press on a guide's point drags it (whatever the tool); its moves and its

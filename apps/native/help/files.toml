@@ -603,6 +603,7 @@ how = [
   "Give it a title and, if you like, a few words about it.",
   "Untick any brush you'd rather not list.",
   "Tick Let people download this picture if you're happy for them to keep a copy.",
+  "To enter this month's challenge, switch on Enter it in this month's challenge (subscribers).",
   "Press Post. When it's up, See it on krayumi.com opens its page.",
 ]
 uses = [

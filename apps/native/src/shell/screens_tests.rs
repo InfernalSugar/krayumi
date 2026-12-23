@@ -807,3 +807,42 @@ fn the_drawing_just_made_shows_in_recent() {
     a.click(x, y);
     assert!(!a.s.home.shown, "the tile goes back to the drawing");
 }
+
+/// Every pop-up card keeps to the window, its × and its buttons in view, even in a short
+/// window (its content scrolls over them, #1161).
+#[test]
+fn pop_up_buttons_stay_in_a_short_window() {
+    let _home = home_dir("short-window");
+    let (w, h) = (1180.0, 700.0);
+    for (screen, card, button) in [
+        ("webtoon", "window/Webtoon strips", "webtoon/close"),
+        ("pencil-test", "window/Pencil test", "pencil/close"),
+        ("print", "window/Print", "print/close"),
+        ("light", "window/Light and shadow", "light/close"),
+        ("track-point", "window/Track a point", "track/close"),
+        ("fill-check", "window/Check fills", "fill-check/close"),
+        ("clips", "window/Animated clips", "clips/close"),
+        ("sound-mixer", "window/Sound mixer", "sound-mixer/close"),
+        ("camera-shake", "window/Camera shake", "shake/apply"),
+        ("walk-cycle", "window/Walk cycle", "walk/apply"),
+        ("particles", "window/Particles", "particles/make"),
+    ] {
+        let s = crate::shell::screen_state(screen).expect(screen);
+        let Some(mut a) = App::new(s) else { return };
+        for _ in 0..6 {
+            let s = &mut a.s;
+            a.ui.pass(&mut a.r, w, h, |f| {
+                build(f, s, w, h);
+            });
+        }
+        for name in [card, button] {
+            let r =
+                a.ui.rect_of(name)
+                    .unwrap_or_else(|| panic!("{screen}: no {name}"));
+            assert!(
+                r.x >= 0.0 && r.y >= 0.0 && r.right() <= w && r.bottom() <= h,
+                "{screen}: {name} {r:?} leaves the window"
+            );
+        }
+    }
+}

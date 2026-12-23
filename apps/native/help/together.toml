@@ -43,6 +43,57 @@ keywords = [
 ]
 
 [[feature]]
+id = "together.rooms"
+title = "Rooms that stay online"
+area = "together"
+summary = "A room keeps a shared drawing on krayumi.com between sessions: come back tomorrow, open it with its code, and everything's there, whoever is online."
+show = "corners/project"
+way = [
+  "Actions",
+  "Share",
+  "Live collaboration",
+  "Keep it online",
+]
+demo = "rooms"
+about = [
+  "A session you host ends when everyone leaves. A room doesn't: Krayumi's server keeps the drawing and carries the session on, so nobody has to stay online for the others, and up to 12 people can draw at once.",
+  "Everyone comes in with the room's code (it starts with kr-), pasted where any invite goes. They need no account and no subscription. The code works any day, also when the room is asleep: it takes a few seconds to wake.",
+  "Each session in a room is recorded as a time-lapse. Rooms and recordings, in the Live collaboration window, opens them on krayumi.com. A recording is kept for 30 days.",
+]
+how = [
+  "Open Actions › Share › Live collaboration and press Host.",
+  "Press Keep it online. The session moves into its room; you carry on drawing.",
+  "Send the room's code to the people you draw with.",
+  "Another day, open Live collaboration and press Open beside the room.",
+]
+uses = [
+  "A drawing or a film a group works on over weeks.",
+  "A class or a club that meets on the same canvas.",
+]
+notes = [
+  "Making a room is part of the subscription: 5 rooms, which count towards your 20 GB of cloud space. Hosting from your own computer stays free, with no limit on sessions.",
+  "If the subscription ends, the rooms close and are kept for 90 days.",
+  "Anyone with the code can come in. Rooms on krayumi.com can give a room a new code, rename it or delete it.",
+]
+tips = [
+  "File › Save still saves a copy of your own at any time.",
+]
+practice = "Open Live collaboration, where a hosted session can be kept online."
+related = [
+  "together",
+  "settings.account",
+]
+keywords = [
+  "room",
+  "online",
+  "hosted",
+  "server",
+  "recording",
+  "persistent",
+  "shared project",
+]
+
+[[feature]]
 id = "together.phone-helper"
 title = "Your phone as a helper"
 area = "together"

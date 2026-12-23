@@ -89,8 +89,8 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         .collect();
     let character = layer_name(ui.layer);
     // (what the card's rows take, as laid out below: all but the old title and buttons)
-    let body_h = H - 90.0;
-    let h = kit::card_h(f, "window/Walk cycle", H + 40.0);
+    let body_h = H - 78.0;
+    let h = kit::card_h(f, "window/Walk cycle", H + 52.0);
     let r = Rect::new(canvas.x + 16.0, kit::card_y(f, canvas, h, 16.0), W, h);
     let mut acts: Vec<String> = Vec::new();
     let n = ui.frames();
@@ -273,9 +273,11 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             y += 4.0;
         }
         // the layer that slides
-        put(f, "Slide", 13.0, t.ink, 700, x, y + 7.0);
-        let mut bx = x + 52.0;
-        let bw = ((iw - 52.0) / (others.len() + 1) as f32 - 4.0).min(110.0);
+        put(f, "Slide", 13.0, t.ink, 700, x, y);
+        y += 22.0;
+        let mut bx = x;
+        // (the whole width: layers' names seldom cut short)
+        let bw = ((iw + 4.0) / (others.len() + 1) as f32 - 4.0).min(140.0);
         for (l, name) in &others {
             if kit::pill(
                 f,

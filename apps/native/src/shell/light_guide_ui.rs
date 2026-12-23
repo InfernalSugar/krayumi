@@ -15,6 +15,7 @@ use crate::shell::engine::light_guide::{
     self as lg, BUILD, CLOSE, COLOURS, Editing, PREFIX, SAVE, SHADOW_COLOURS,
 };
 use crate::shell::engine::tools::guides::MOST_TONES;
+use crate::shell::engine::tools::{LAMP_REACH, lamp_pin};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
@@ -36,7 +37,8 @@ pub const TINTS: [(&str, &str); 8] = [
     ("Fog", "#b8bcc8"),
 ];
 
-pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
+/// `canvas`: the room the card has; `view`: the canvas the drawing shows in.
+pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
     let Some(ui) = s.light_guide.clone() else {
         return;
     };
@@ -54,13 +56,37 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     // (on the canvas's right, so the drawing and the light's handle stay in view; on its
     // left while the pose mannequin's card is open there)
     let w = W.min(canvas.w - 32.0);
-    let left = s.mannequin.open && !s.mannequin.in_window;
-    let x = if left {
-        canvas.x + 16.0
-    } else {
-        canvas.right() - w - 16.0
+    let mannequin = s.mannequin.open && !s.mannequin.in_window;
+    // (never over the light's handle: with it under the card there'd be no way to take it
+    // back, so the card changes sides, #1175; once over, it stays until the light comes
+    // under it there)
+    let side = |left: bool| {
+        let x = if left {
+            canvas.x + 16.0
+        } else {
+            canvas.right() - w - 16.0
+        };
+        Rect::new(x, canvas.y + 16.0, w, h)
     };
-    let r = Rect::new(x, canvas.y + 16.0, w, h);
+    let covers = |left: bool| {
+        l.lamps.first().is_some_and(|lamp| {
+            let q = lamp_pin(
+                lamp.at,
+                s.view.doc_w as f32,
+                s.view.doc_h as f32,
+                s.view.zoom,
+            );
+            let (px, py) = s.view.to_screen(view, q[0], q[1]);
+            side(left).inset(-LAMP_REACH).contains(px, py)
+        })
+    };
+    let over = f.value("lights/over", 0.0) > 0.5;
+    let mut left = mannequin != over;
+    if l.show && covers(left) && !covers(!left) {
+        left = !left;
+        f.set_value("lights/over", if over { 0.0 } else { 1.0 });
+    }
+    let r = side(left);
     let mut acts: Vec<String> = Vec::new();
     let act = |acts: &mut Vec<String>, a: String| acts.push(a);
     f.overlay(|f| {

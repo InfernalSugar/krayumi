@@ -4166,6 +4166,24 @@ fn light_sources_light_the_drawing_on_screen_and_build_layers() {
         &before_doc[..],
         "dragging a light doesn't paint"
     );
+    // the card never covers the light: with it dragged there, the card changes sides
+    // (#1175), and comes back when it's in the way again
+    let card = |sh: &Shell| sh.ui.rect_of("window/Light sources").expect("the card");
+    for _ in 0..2 {
+        let c = card(&sh);
+        let mid = (c.x + c.w / 2.0, c.y + c.h / 2.0);
+        let to = sh.s.view.to_doc(sh.canvas, mid.0, mid.1);
+        let from = sh.s.tooling.guides.lighting.lamps[0].at;
+        sh.canvas_drag(&[(from[0], from[1]), to, to]);
+        sh.pass();
+        let at = sh.s.tooling.guides.lighting.lamps[0].at;
+        let (x, y) = sh.screen((at[0], at[1]));
+        assert!(!card(&sh).contains(x, y), "the light's clear of the card");
+        assert_ne!(card(&sh).x, c.x, "it changed sides");
+    }
+    let at = sh.s.tooling.guides.lighting.lamps[0].at;
+    sh.canvas_drag(&[(at[0], at[1]), (340.0, 400.0), (340.0, 400.0)]);
+    wait_map(&mut sh);
     // Build: two layers, one undo step
     let n = sh.e.painter.layers().len();
     act(&mut sh, light_guide::BUILD);

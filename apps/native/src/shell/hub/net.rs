@@ -91,17 +91,25 @@ fn refusal(status: u16, body: &str) -> String {
 
 fn call(method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
     let token = token().ok_or_else(|| "Sign in to see this (Settings › Account).".to_string())?;
+    call_as(&format!("Bearer {token}"), method, path, body)
+}
+
+fn call_as(auth: &str, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
     let url = format!("{}{}", site(), path);
-    let agent = crate::community::agent(30);
-    let auth = format!("Bearer {token}");
+    // (a room asleep takes a while to wake)
+    let agent = crate::community::agent(if path.starts_with("/api/app/rooms") {
+        90
+    } else {
+        30
+    });
     let res = if method == "POST" {
         agent
             .post(&url)
-            .header("authorization", &auth)
+            .header("authorization", auth)
             .header("content-type", "application/json")
             .send(body.unwrap_or(Value::Null).to_string())
     } else {
-        agent.get(&url).header("authorization", &auth).call()
+        agent.get(&url).header("authorization", auth).call()
     };
     let mut r =
         res.map_err(|_| "Couldn’t reach krayumi.com. Check your connection.".to_string())?;
@@ -166,6 +174,17 @@ impl Net {
     pub fn post(&mut self, key: &str, path: &str, body: Value) {
         let path = path.to_string();
         self.start(key, move || Answer::Json(call("POST", &path, Some(body))));
+    }
+
+    /// [`Net::post`] for what needs no account (opening a room with its code).
+    pub fn post_open(&mut self, key: &str, path: &str, body: Value) {
+        let path = path.to_string();
+        self.start(key, move || {
+            if cfg!(test) {
+                return Answer::Json(Err("no network in tests".into()));
+            }
+            Answer::Json(call_as("", "POST", &path, Some(body)))
+        });
     }
 
     /// Whether a request under `key` is under way.

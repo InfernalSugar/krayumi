@@ -164,7 +164,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         if kit::pill(
             f,
             "shake/start-here",
-            Rect::new(x + 340.0, y, 94.0, 32.0),
+            Rect::new(x + iw - 94.0, y, 94.0, 32.0),
             "This frame",
             Kind::Ghost,
             ui.start != s.frame,
@@ -213,16 +213,6 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             true,
         ) {
             acts.push(format!("{PREFIX}take"));
-        }
-        if kit::pill(
-            f,
-            "shake/apply",
-            Rect::new(x + 140.0, y, 96.0, 34.0),
-            "Apply",
-            Kind::Primary,
-            true,
-        ) {
-            acts.push(APPLY.into());
         }
         y += 44.0;
         // the keys: a graph over the cut's frames
@@ -332,7 +322,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             if kit::pill(
                 f,
                 &format!("shake/nudge-{n}"),
-                Rect::new(x + 210.0 + i as f32 * 34.0, y, 30.0, 32.0),
+                Rect::new(x + iw - 224.0 + i as f32 * 34.0, y, 30.0, 32.0),
                 l,
                 Kind::Secondary,
                 true,
@@ -343,7 +333,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         if kit::pill(
             f,
             "shake/delete",
-            Rect::new(x + 350.0, y, 84.0, 32.0),
+            Rect::new(x + iw - 84.0, y, 84.0, 32.0),
             "Delete key",
             Kind::Ghost,
             picked.is_some(),
@@ -354,12 +344,13 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         if !keys.is_empty() {
             items.push(("shake/clear", "Clear shake", Kind::Secondary));
         }
+        items.push(("shake/apply", "Apply", Kind::Primary));
         if let Some(i) = kit::footer(f, &items) {
-            if items[i].0 == "shake/clear" {
-                acts.push(format!("{PREFIX}clear"));
-            } else {
-                acts.push(CLOSE.into());
-            }
+            acts.push(match items[i].0 {
+                "shake/clear" => format!("{PREFIX}clear"),
+                "shake/apply" => APPLY.into(),
+                _ => CLOSE.into(),
+            });
         }
     });
     if card_closed {

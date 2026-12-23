@@ -384,6 +384,8 @@ pub struct Together {
     adjust_sent: HashMap<String, String>,
     look_sent: HashMap<String, Look>,
     rejoining: bool,
+    /// only keeps the project for the others (a room on a server): makes no layer of its own
+    keeper: bool,
     /// who this app asked for the project (the host): the only one whose snapshot is taken
     snap_from: Option<String>,
     groups_seen: HashSet<String>,
@@ -435,6 +437,7 @@ impl Together {
             adjust_sent: HashMap::new(),
             look_sent: HashMap::new(),
             rejoining: false,
+            keeper: false,
             snap_from: None,
             groups_seen: HashSet::new(),
             group_sent: HashMap::new(),
@@ -878,6 +881,12 @@ impl Together {
         self.rejoining = true;
         self.snap_from = Some(host.into());
         self.direct(host, js::object(vec![("k", "snap.req".into())]));
+    }
+
+    /// This member only keeps the project for the others (a room on a server): it joins
+    /// without a layer of its own.
+    pub fn keep_only(&mut self) {
+        self.keeper = true;
     }
 
     /// Joining: ask the host for the project; this app's own layers are put aside
@@ -2011,7 +2020,7 @@ impl Together {
             }
             self.rejoining = false;
             self.local_changed(c);
-        } else {
+        } else if !self.keeper {
             self.add_own_layer("", false);
         }
         self.changed();

@@ -27,6 +27,8 @@ pub mod plugins;
 pub mod priority;
 pub mod profile;
 pub mod prompts;
+pub mod room;
+pub mod rooms;
 pub mod screen_pick;
 pub mod scripts;
 pub mod settings;

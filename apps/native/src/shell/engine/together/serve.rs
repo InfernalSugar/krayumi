@@ -28,6 +28,8 @@ use crate::state::State;
 /// The window's side of the canvas the session sees.
 #[derive(Default)]
 pub struct Window {
+    /// the drawing others last drew on
+    pub last_put: Option<u32>,
     /// the session's timeline as it was last put in (all of it)
     pub full_tl: Option<Timeline>,
     /// each layer's look as the session set it
@@ -1315,6 +1317,7 @@ fn put(
         e.together.stats.deferred += 1;
         return false;
     }
+    e.together.win.last_put = Some(d);
     let n = set.len() + clear.len();
     let in_painter = e.painter.has_drawing(d);
     let kept = e.frames.store.drawings.get(&d).cloned();

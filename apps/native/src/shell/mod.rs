@@ -496,7 +496,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     walk_ui::build(f, room, s);
     fill_check_ui::build(f, room, s);
     light_ui::build(f, room, s);
-    light_guide_ui::build(f, room, s);
+    light_guide_ui::build(f, room, r.canvas, s);
     track_ui::build(f, r.canvas, s);
     shake_ui::build(f, room, s);
     camera_ui::build(f, room, s);
@@ -663,6 +663,68 @@ pub fn screen_state(name: &str) -> Option<State> {
             s
         }
         // a start page section: hub-practice, hub-library, hub-progress…
+        // (what krayumi.com would answer: a month's challenge, last time's featured)
+        "hub-challenge" => {
+            let mut s = screen_state("hub-community")?;
+            s.account.linked = true;
+            s.hub.community.tab = 3;
+            s.hub.community.challenge = serde_json::from_value(serde_json::json!({
+                "challenge": {"month": "2026-12", "title": "Rainy streets", "end": 1_798_761_600_000u64,
+                    "brief": "Wet stone, neon, umbrellas. Draw a street you know, the way it looks after dark in the rain.",
+                    "entries": 23},
+                "last": {"month": "2026-11", "title": "Small kitchens",
+                    "picks": [{"id": "a", "title": "Sunday", "by": "Mina"}, {"id": "b", "title": "Tea", "by": "Rin"},
+                        {"id": "c", "title": "The stove", "by": "Sam"}]}
+            }))
+            .ok();
+            s
+        }
+        // Live collaboration in a room, and before one (the account's rooms listed)
+        "rooms" | "room-live" => {
+            let mut s = State::demo();
+            s.settings = settings;
+            s.together.open = true;
+            s.together.name = "Mina".into();
+            s.together.rooms.list = Some(
+                [
+                    ("Our short film", vec!["Rin"]),
+                    ("Sunday sketch club", vec![]),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(i, (n, here))| crate::rooms::RoomItem {
+                    id: i.to_string(),
+                    name: n.into(),
+                    code: format!("kr-{}", "abcdefghijklmnopqrstuvwxyz"),
+                    here: here.into_iter().map(String::from).collect(),
+                })
+                .collect(),
+            );
+            if name == "room-live" {
+                let key = |b: u8| krayumi_share::SecretKey::from_bytes(&[b; 32]).public();
+                let member = |b: u8, n: &str| krayumi_share::Member {
+                    id: key(b).to_string(),
+                    name: n.into(),
+                    addr: krayumi_share::EndpointAddr::new(key(b)),
+                    badge: false,
+                };
+                let (room, me, rin) = (
+                    member(1, "Our short film"),
+                    member(2, "Mina"),
+                    member(3, "Rin"),
+                );
+                s.together.room = Some("kr-abcdefghijklmnopqrstuvwxyz".into());
+                s.together.keeper = Some(room.id.clone());
+                s.together.synced = true;
+                s.together.info = Some(engine::together::net::Info {
+                    invite: "pp1-x".into(),
+                    me: me.clone(),
+                    members: vec![room, me, rin],
+                    host: false,
+                });
+            }
+            s
+        }
         n if n.starts_with("hub-") => {
             let page = hub::Page::from_key(&n[4..])?;
             let mut s = State::start(settings);
@@ -3979,8 +4041,24 @@ fn run_window_once(
                         }
                         engine::paint3d::press_on(s, x as f32, y as f32)
                     };
+                    // a light source's handle: it's dragged whatever the tool (the Hand and
+                    // Review too, whose presses move the view elsewhere, #1175)
+                    let lamp_here = |x: f64, y: f64, s: &State, ui: &Ui| {
+                        !s.home.shown
+                            && !s.panel.commenting
+                            && !ui.over_overlay(x as f32, y as f32)
+                            && !s.canvas_ui.iter().any(|r| r.contains(x as f32, y as f32))
+                            && cr.contains(x as f32, y as f32)
+                            && engine::tools::over_lamp(
+                                s,
+                                s.view.doc_w as f32,
+                                s.view.doc_h as f32,
+                                s.view.to_doc(cr, x as f32, y as f32),
+                            )
+                    };
                     let engine_here = |x: f64, y: f64, s: &State, ui: &Ui| {
                         model_here(x, y, s, ui).is_some()
+                            || lamp_here(x, y, s, ui)
                             || (engine::Engine::takes_canvas_input(s)
                                 // (the start page over it: its clicks are its own)
                                 && !s.home.shown
@@ -4116,7 +4194,10 @@ fn run_window_once(
                             } else if pressed
                                 && view_here(x, y, &s, &ui)
                                 && !on_canvas_ui(&s, x, y)
-                                && (middle || moves_view(&s, space) || turn_key)
+                                && (middle
+                                    || turn_key
+                                    || (moves_view(&s, space)
+                                        && (space || !lamp_here(x, y, &s, &ui))))
                             {
                                 drag = if (shift && !middle) || (turn_key && !middle) {
                                     rotate_start(&s, cr, (x as f32, y as f32))
@@ -4462,7 +4543,10 @@ fn run_window_once(
                                 drag = Drag::Zoom(x as f32, y as f32, s.view.zoom);
                             } else if down
                                 && view_here(x, y, &s, &ui)
-                                && (moves_view(&s, space) || turn_key || pen_pans)
+                                && (turn_key
+                                    || pen_pans
+                                    || (moves_view(&s, space)
+                                        && (space || !lamp_here(x, y, &s, &ui))))
                                 && !on_canvas_ui(&s, x, y)
                             {
                                 // (the turn key held, or Space and Shift: the view turns)

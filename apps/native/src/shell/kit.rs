@@ -427,14 +427,35 @@ pub fn modal(
         // (roomy: the windows' rows well apart)
         let gap = t.gap * 2.25;
         let mut used = 0.0;
-        if content > room.h + 0.5 {
-            // taller than the window: it scrolls, clipped to the card
-            f.scroll_area(&format!("{name}/scrolled"), room.h, content, |f| {
+        let foot_key = format!("{name}/foot");
+        let foot = f.value_of(&foot_key).unwrap_or(0.0) > 0.5;
+        // (what a footer takes laid out in the column: its rows and the gaps round them)
+        let foot_used = 46.0 + 2.0 * gap;
+        footer_take();
+        let scrolls = content > room.h + 0.5;
+        if scrolls {
+            // taller than the window: it scrolls, clipped to the card, its buttons staying
+            // at the bottom
+            let (h, tall) = if foot {
+                pin_footer(Rect::new(
+                    room.x,
+                    room.bottom() - FOOTER_H,
+                    room.w,
+                    FOOTER_H,
+                ));
+                (room.h - FOOTER_H - 6.0, content - foot_used)
+            } else {
+                (room.h, content)
+            };
+            f.scroll_area(&format!("{name}/scrolled"), h, tall, |f| {
                 let r = f.remaining();
                 f.column_in(Rect::new(r.x, r.y, r.w - 4.0, r.h), gap, |f| {
                     let y0 = f.remaining().y;
                     build(f);
                     used = (f.remaining().y - y0 - gap).max(0.0);
+                    if foot {
+                        used += foot_used;
+                    }
                 });
             });
         } else {
@@ -443,7 +464,12 @@ pub fn modal(
             used = (f.remaining().y - y0 - gap).max(0.0);
         }
         // (the next pass fits it, at once)
-        if (f.value(&content_key, used) - used).abs() > 0.5 {
+        let has_foot = footer_take();
+        if has_foot != foot {
+            f.set_value(&foot_key, f32::from(u8::from(has_foot)));
+            f.again_at(std::time::Instant::now());
+        }
+        if (has_foot == foot || !scrolls) && (f.value(&content_key, used) - used).abs() > 0.5 {
             f.set_value(&content_key, used);
             f.again_at(std::time::Instant::now());
         }
@@ -619,13 +645,18 @@ pub fn card_room(f: &Frame) -> f32 {
 
 /// Where a card centred in `win` (`h` tall) starts: in the middle, clear of the top
 /// clusters.
-pub fn card_centre_y(_f: &Frame, win: Rect, h: f32) -> f32 {
+pub fn card_centre_y(f: &Frame, win: Rect, h: f32) -> f32 {
     let top = if crate::shell::corners::active() {
         win.y + crate::shell::corners::TOP_CLEAR
     } else {
         win.y + 16.0
     };
-    (win.y + (win.h - h) / 2.0).max(top)
+    // (never past the window's bottom: `win` may be only the room the timeline leaves)
+    let whole = f.window();
+    (win.y + (win.h - h) / 2.0)
+        .max(top)
+        .min(whole.bottom() - 8.0 - h)
+        .max(whole.y + 8.0)
 }
 
 /// Where a card pinned to the top of `room` starts: 16 px in, clear of the top clusters.
@@ -713,9 +744,20 @@ pub fn card(
         let room = (r.bottom() - 24.0 - top).max(40.0);
         let content_key = format!("{name}/content");
         let content = f.value_of(&content_key).unwrap_or(0.0);
+        let foot_key = format!("{name}/foot");
+        let foot = f.value_of(&foot_key).unwrap_or(0.0) > 0.5;
         let mut used = 0.0;
-        if content > room + 0.5 {
-            // taller than the window lets it be: its content scrolls, inside the card
+        footer_take();
+        let scrolls = content > room + 0.5;
+        if scrolls {
+            // taller than the window lets it be: its content scrolls, inside the card, its
+            // buttons staying at the bottom
+            let (room, content) = if foot {
+                pin_footer(Rect::new(inner.x, top + room - FOOTER_H, inner.w, FOOTER_H));
+                (room - FOOTER_H - 6.0, content - FOOTER_H - 14.0)
+            } else {
+                (room, content)
+            };
             f.column_in(Rect::new(inner.x, top, inner.w, room), 0.0, |f| {
                 f.scroll_area(&format!("{name}/scroll"), room, content, |f| {
                     let rr = f.remaining();
@@ -723,6 +765,9 @@ pub fn card(
                         let y0 = f.remaining().y;
                         build(f);
                         used = (f.remaining().y - y0 - 14.0).max(0.0);
+                        if foot {
+                            used += FOOTER_H + 14.0;
+                        }
                     });
                     let _ = f.alloc(0.0, content);
                 });
@@ -734,7 +779,14 @@ pub fn card(
                 used = (f.remaining().y - y0 - 14.0).max(0.0);
             });
         }
-        if (content - used).abs() > 0.5 {
+        let has_foot = footer_take();
+        if has_foot != foot {
+            f.set_value(&foot_key, f32::from(u8::from(has_foot)));
+            f.again_at(std::time::Instant::now());
+        }
+        // (scrolling, and its last pass's footer wasn't pinned as this one's will be: measured
+        // again then)
+        if (has_foot == foot || !scrolls) && (content - used).abs() > 0.5 {
             f.set_value(&content_key, used);
             f.again_at(std::time::Instant::now());
         }
@@ -752,7 +804,46 @@ pub fn card(
 /// buttons in one row of equal widths, 44 tall. Call it last inside [`modal`]'s build.
 /// `items` are (name, words, kind); a button that takes something away is outlined in red
 /// on its own. Returns the index of the one pressed.
+///
+/// In a window whose content scrolls, it stays at the window's bottom ([`pin_footer`]).
 pub fn footer(f: &mut Frame, items: &[(&str, &str, Kind)]) -> Option<usize> {
+    let pin = FOOTER.with(|c| {
+        let (pin, _) = c.get();
+        c.set((None, true));
+        pin
+    });
+    match pin {
+        Some(r) => {
+            let mut picked = None;
+            f.pinned(r, |f| {
+                f.column_in(r, 14.0, |f| picked = footer_rows(f, items));
+            });
+            picked
+        }
+        None => footer_rows(f, items),
+    }
+}
+
+/// A footer's height: its line, a gap and its buttons.
+const FOOTER_H: f32 = 2.0 + 14.0 + 44.0;
+
+thread_local! {
+    /// Where the window being drawn wants its footer (when its content scrolls), and
+    /// whether it drew one.
+    static FOOTER: std::cell::Cell<(Option<Rect>, bool)> = const { std::cell::Cell::new((None, false)) };
+}
+
+/// The next [`footer`] goes at `r`, whatever scrolls around it.
+fn pin_footer(r: Rect) {
+    FOOTER.with(|c| c.set((Some(r), false)));
+}
+
+/// Whether a footer was drawn since the last call; forgets where it was wanted.
+fn footer_take() -> bool {
+    FOOTER.with(|c| c.replace((None, false)).1)
+}
+
+fn footer_rows(f: &mut Frame, items: &[(&str, &str, Kind)]) -> Option<usize> {
     let t = f.theme();
     // (the line runs out through the card's 28 px padding to both its edges)
     let gap_above = f.alloc(0.0, 2.0);

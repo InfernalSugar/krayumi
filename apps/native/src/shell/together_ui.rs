@@ -32,6 +32,11 @@ const CHAT_LINES: usize = 8;
 
 /// The dialog, the chat and the note. Drawn above everything.
 pub fn build(f: &mut Frame, s: &mut State) {
+    // (a room being opened or made: the website's answers)
+    if s.together.open || s.together.rooms.busy.is_some() {
+        crate::shell::hub::net::poll(f, s);
+        crate::rooms::tick(s);
+    }
     dialog(f, s);
     note(f, s);
 }
@@ -107,27 +112,75 @@ fn height(f: &mut Frame, s: &State) -> f32 {
             rows.push(QR_SIZE);
         }
         rows.push(18.0); // here now
-        rows.push(members_h(info.members.len()));
+        rows.push(members_h(people(s, info).len()));
         if !x.synced {
             rows.push(16.0);
         } else if !x.rows.is_empty() {
             rows.push(18.0);
             rows.push(layers_h(&x.rows, f.theme().gap));
         }
-        rows.push(lines_h(f, LIVE_NOTE, inner));
+        rows.push(lines_h(f, live_note(s), inner));
+        if can_keep(s) || in_room(s) {
+            rows.push(44.0);
+        }
         rows.push(44.0);
     } else {
         rows.extend([16.0, 44.0, 18.0, 16.0, 44.0, 18.0, 44.0]);
+        let n = rooms_shown(s).len();
+        if n > 0 {
+            rows.push(18.0);
+            rows.push(n as f32 * ROOM_ROW);
+        }
         rows.push(lines_h(f, START_NOTE, inner));
         rows.push(44.0);
     }
-    if x.busy {
+    if x.busy || x.rooms.busy.is_some() {
         rows.push(16.0);
     }
     if !x.error.is_empty() {
         rows.push(lines_h(f, &x.error, inner));
     }
     rows.iter().sum::<f32>() + GAP * 1.5 * (rows.len() as f32 - 1.0) + 2.0 * PAD + 2.0
+}
+
+const ROOM_NOTE: &str = "This drawing lives in a room on krayumi.com: it's here any day, whoever is online. Anyone with the code can come in. Sessions are recorded for 30 days.";
+
+/// A room's row in the list.
+const ROOM_ROW: f32 = 48.0;
+
+/// The rooms listed: the account's, while no session's on.
+fn rooms_shown(s: &State) -> &[crate::rooms::RoomItem] {
+    s.together.rooms.list.as_deref().unwrap_or(&[])
+}
+
+/// In a room on Krayumi's server.
+fn in_room(s: &State) -> bool {
+    s.together.live() && s.together.room.is_some()
+}
+
+/// The session hosted here can be kept online: a subscriber's, with rooms on the website.
+fn can_keep(s: &State) -> bool {
+    s.together.synced
+        && s.together.room.is_none()
+        && s.together.rooms.on
+        && s.together.info.as_ref().is_some_and(|i| i.host)
+        && crate::subscription::current().is_some()
+}
+
+fn live_note(s: &State) -> &'static str {
+    if in_room(s) { ROOM_NOTE } else { LIVE_NOTE }
+}
+
+/// Who's here: people, not the room's own member.
+fn people(
+    s: &State,
+    info: &crate::shell::engine::together::net::Info,
+) -> Vec<krayumi_share::Member> {
+    info.members
+        .iter()
+        .filter(|m| s.together.room.is_none() || s.together.keeper.as_ref() != Some(&m.id))
+        .cloned()
+        .collect()
 }
 
 /// The QR code's side.
@@ -202,7 +255,7 @@ fn start(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     }
     small(f, "Start a session", t.ink, 18.0);
     small(f, "You host; friends join with your code.", subtle(), 16.0);
-    let busy = s.together.busy;
+    let busy = s.together.busy || s.together.rooms.busy.is_some();
     f.row(44.0, |f| {
         let kind = if busy { Kind::Secondary } else { Kind::Primary };
         if f.button("together/host", "Host", kind).clicked && !busy {
@@ -217,15 +270,52 @@ fn start(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             actions.push(Action::Other(ops::JOIN.into()));
         }
         let fw = f.remaining().w;
-        if f.text_field("together/code", &mut code, "Paste a pp1-… code", fw)
-            .changed
+        if f.text_field(
+            "together/code",
+            &mut code,
+            "Paste a code: pp1-… or kr-…",
+            fw,
+        )
+        .changed
         {
             s.together.code = code.clone();
         }
     });
+    // the account's rooms: each a click away
+    let rooms = rooms_shown(s).to_vec();
+    if !rooms.is_empty() {
+        small(f, "Your rooms", t.ink, 18.0);
+        let r = f.alloc(0.0, rooms.len() as f32 * ROOM_ROW);
+        for (i, m) in rooms.iter().enumerate() {
+            let row = Rect::new(r.x, r.y + i as f32 * ROOM_ROW, r.w, ROOM_ROW - 4.0);
+            let w = 84.0;
+            let name = crate::shell::strips::ellipsize(&m.name, 34);
+            let l = f.lay_out(&name, &Style::body(14.0, t.ink).weight(650), None);
+            f.put_text(&l, row.x, row.y + 4.0);
+            let here = if m.here.is_empty() {
+                "nobody's here now".to_string()
+            } else {
+                crate::shell::strips::ellipsize(&format!("here now: {}", m.here.join(", ")), 48)
+            };
+            let l = f.lay_out(&here, &Style::body(12.0, subtle()), None);
+            f.put_text(&l, row.x, row.y + 24.0);
+            if crate::shell::kit::pill(
+                f,
+                &format!("together/room/{}", m.id),
+                Rect::new(row.right() - w, row.y, w, 40.0),
+                "Open",
+                Kind::Secondary,
+                !busy,
+            ) {
+                s.together.rooms.open = Some(m.code.clone());
+                s.together.rooms.back = false;
+            }
+        }
+    }
     small(f, START_NOTE, subtle(), 16.0);
     if busy {
-        small(f, "Connecting…", t.ink, 16.0);
+        let what = s.together.rooms.busy.unwrap_or("Connecting…");
+        small(f, what, t.ink, 16.0);
     }
     if !s.together.error.is_empty() {
         let e = s.together.error.clone();
@@ -248,7 +338,9 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     title(f, "Live collaboration");
     small(
         f,
-        if info.host {
+        if s.together.room.is_some() {
+            "You’re in a room. Its code works any day:"
+        } else if info.host {
             "You’re hosting. Send this code to the people you want to draw with:"
         } else {
             "You’re in. Anyone with this code can join too:"
@@ -257,6 +349,12 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         16.0,
     );
     let copied = s.together.copied;
+    let code = s
+        .together
+        .room
+        .clone()
+        .unwrap_or_else(|| info.invite.clone());
+    let here = people(s, &info);
     f.row(44.0, |f| {
         f.then_right();
         let label = if copied { "Copied" } else { "Copy" };
@@ -280,7 +378,7 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
                 .radius(t.control_radius)
                 .border(1.5, t.line),
         );
-        let l = f.lay_out(&info.invite, &Style::body(13.0, t.ink), None);
+        let l = f.lay_out(&code, &Style::body(13.0, t.ink), None);
         let start = f.here();
         f.put_text(&l, r.x + 12.0, r.y + (r.h - l.height) / 2.0);
         f.clip_from(start, Rect::new(r.x + 6.0, r.y, r.w - 12.0, r.h));
@@ -290,18 +388,13 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         let r = f.alloc(0.0, QR_SIZE);
         qr(
             f,
-            &info.invite,
+            &code,
             Rect::new(r.x + (r.w - QR_SIZE) / 2.0, r.y, QR_SIZE, QR_SIZE),
         );
     }
-    small(
-        f,
-        &format!("Here now ({})", info.members.len()),
-        t.ink,
-        18.0,
-    );
-    let r = f.alloc(0.0, members_h(info.members.len()));
-    for (i, m) in info.members.iter().take(8).enumerate() {
+    small(f, &format!("Here now ({})", here.len()), t.ink, 18.0);
+    let r = f.alloc(0.0, members_h(here.len()));
+    for (i, m) in here.iter().take(8).enumerate() {
         let y = r.y + i as f32 * 22.0;
         f.put(Quad::rect(r.x, y + 5.0, 12.0, 12.0, member_colour(&m.id)).radius(6.0));
         let name = if m.name.trim().is_empty() {
@@ -333,7 +426,36 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             }
         });
     }
-    small(f, LIVE_NOTE, subtle(), 16.0);
+    small(f, live_note(s), subtle(), 16.0);
+    let waiting = s.together.rooms.busy;
+    if let Some(what) = waiting {
+        small(f, what, t.ink, 16.0);
+    }
+    if can_keep(s) {
+        f.row(44.0, |f| {
+            if f.button("together/keep", "Keep it online", Kind::Secondary)
+                .clicked
+                && waiting.is_none()
+            {
+                s.together.rooms.keep = true;
+            }
+        });
+    } else if in_room(s) {
+        f.row(44.0, |f| {
+            if f.button(
+                "together/recordings",
+                "Rooms and recordings",
+                Kind::Secondary,
+            )
+            .clicked
+            {
+                crate::shell::account_ui::open_in_browser(&format!(
+                    "{}/rooms",
+                    crate::community::site()
+                ));
+            }
+        });
+    }
     if !s.together.error.is_empty() {
         let e = s.together.error.clone();
         small(f, &e, t.coral, 16.0);

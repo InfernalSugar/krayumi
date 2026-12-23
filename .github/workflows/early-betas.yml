@@ -1,0 +1,38 @@
+name: Early betas to everyone
+
+# Subscribers get a beta first (S17-T09): the Native release workflow, with "early" ticked,
+# offers it on the native-early-channel release, which only their apps read. Seven days later
+# this offers the same version to everyone, by itself: its manifest (latest.json) goes on the
+# native-beta-channel release, as releasing it to everyone would. When it does and doesn't:
+# tools/release/early-to-everyone.mjs.
+
+on:
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: native-release
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Offer the early beta to everyone, once its week is up
+        run: |
+          mkdir -p early beta
+          gh release download native-early-channel -p latest.json -D early || true
+          gh release download native-beta-channel -p latest.json -D beta || true
+          answer=$(node tools/release/early-to-everyone.mjs early/latest.json beta/latest.json)
+          echo "$answer" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$answer" = "yes" ]; then
+            gh release upload native-beta-channel early/latest.json --clobber
+          fi
