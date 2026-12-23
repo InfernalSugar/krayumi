@@ -548,7 +548,9 @@ fn shade(i: Out) -> vec4<f32> {
         // (#1167: what shows through is mostly the panel's own colour, the drawing a hint
         // in it: over white paper a dark menu stays dark and readable)
         let own = tint.rgb / max(tint.a, 0.0001);
-        let seen = vec4<f32>(mix(own * under.a, under.rgb, FROST_SHOW), under.a);
+        // (where there's no drawing under it, round the canvas, it's its own colour: what
+        // else is there, a slider or a label, never shows through its words)
+        let seen = vec4<f32>(own * (1.0 - FROST_SHOW * under.a) + under.rgb * FROST_SHOW, 1.0);
         return (tint + seen * max(i.params.z - i.fill.a, 0.0)) * cover;
     }
     if (kind == 9.0) {

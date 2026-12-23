@@ -37,6 +37,10 @@ screens built from them). A new or changed screen is checked against this page.
   in brightness); the light theme is the mirror (the top level white, greyer below).
 - Grouped rows inside a surface are one step lighter than that surface.
 - Every level has a hairline border and a real dark shadow (never a glow, #1152).
+- **Everything that floats is frosted glass**, painted by `kit::glass` (windows and cards 28 px
+  corners, popovers and small cards 20) or by the shared popover, menu and window in
+  `crates/ui`. Never a solid rectangle of your own. The drawing shows through it, blurred; the
+  interface under it never does. Settings' Reduce transparency makes all of it solid at once.
 - One accent: coral, for what's picked and the main action. Red only for what destroys.
 
 ## 7. Motion

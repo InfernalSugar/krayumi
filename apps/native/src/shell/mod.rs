@@ -2172,6 +2172,8 @@ pub fn render_png(
     let gpu = Gpu::new()?;
     let mut r = Renderer2d::new(&gpu)?;
     let mut ui = Ui::new(scale);
+    // (glass, as in the window)
+    ui.frosted = !s.settings.reduce_transparency && !s.settings.high_contrast;
     let dark = dark_theme(&s.settings, None);
     krayumi_ui::theme::set_dark(dark);
     krayumi_ui::theme::set_high_contrast(s.settings.high_contrast);

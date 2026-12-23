@@ -684,6 +684,24 @@ pub fn cards_seen_take() -> Vec<Rect> {
     CARDS_SEEN.with(|c| std::mem::take(&mut *c.borrow_mut()))
 }
 
+/// Corners of windows and cards, and of popovers and small floating cards (the guidelines,
+/// section 5).
+pub const WINDOW_RADIUS: f32 = 28.0;
+pub const POPOVER_RADIUS: f32 = 20.0;
+
+/// The back of everything that floats: its shadow, the frosted glass (solid with Reduce
+/// transparency) and its hairline. The only way a pop-up, card, menu or bar is painted
+/// (docs/design/GUIDELINES.md, section 6): `every_pop_up_is_glass` checks they are.
+pub fn glass(f: &mut Frame, r: Rect, radius: f32) {
+    let t = f.theme();
+    f.put(
+        Quad::rect(r.x, r.y + 10.0, r.w, r.h, t.shadow(0.3))
+            .radius(radius)
+            .shadow(26.0),
+    );
+    f.panel(r, radius, t.card, Some((1.0, t.line)));
+}
+
 /// A hand-laid card's title at (`x`, `y`): the design's display face (#1161).
 pub fn card_title(f: &mut Frame, text: &str, x: f32, y: f32) {
     let t = f.theme();
@@ -717,16 +735,7 @@ pub fn card(
         f.block(r);
         f.name_rect(name, r);
         card_seen(r);
-        f.put(
-            Quad::rect(r.x, r.y + 10.0, r.w, r.h, t.shadow(0.3))
-                .radius(28.0)
-                .shadow(26.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(28.0)
-                .border(1.0, t.line),
-        );
+        glass(f, r, WINDOW_RADIUS);
         let inner = Rect::new(r.x + 28.0, r.y + 24.0, r.w - 56.0, r.h - 48.0);
         let l = f.lay_out(
             title,
