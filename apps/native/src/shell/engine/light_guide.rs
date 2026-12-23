@@ -1005,7 +1005,7 @@ fn start_read(e: &mut Engine, s: &mut State, key: Key, l: &Lighting) {
 }
 
 /// The card opened (and the preview shown, with a light if there's none).
-fn open(s: &mut State) {
+pub fn open(s: &mut State) {
     let (w, h) = s.tooling.guides_for;
     let l = &mut s.tooling.guides.lighting;
     l.show = true;

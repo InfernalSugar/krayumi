@@ -1970,6 +1970,79 @@ fn a_flick_with_the_pens_side_button_picks_from_the_quick_ring() {
     assert!(!sh.ui.overlay_open());
 }
 
+/// The rainbow circle beside the light's colours: its page opens beside the card, dragging
+/// in it changes the light and never the colour painted with, and it goes away by its own
+/// circle, by a press outside and by Escape.
+#[test]
+fn the_rainbow_circle_picks_any_colour_for_the_light() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.actions.push(Action::Other(
+        crate::shell::engine::light_guide::OPEN.into(),
+    ));
+    sh.pass();
+    sh.s.settings.colour_wheel = false;
+    sh.s.settings.colour_values = false;
+    let mid = |r: Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let paint = sh.s.colour;
+    let any = sh.settled("lights/colour/any");
+    let light = |sh: &Shell| sh.s.tooling.guides.lighting.lamps[0].colour.clone();
+    let was = light(&sh);
+    let page = "window/Any colour";
+    sh.click(mid(any));
+    let r = sh.settled(page);
+    let card = sh.ui.rect_of("window/Light sources").unwrap();
+    assert!(
+        r.right() <= card.x || r.x >= card.right(),
+        "beside its card: {r:?} and {card:?}"
+    );
+    // a drag across the square: the light follows, the painting colour doesn't
+    let field = sh.ui.rect_of("panel/field").expect("the square");
+    sh.ui
+        .pointer_moved(field.x + field.w * 0.9, field.y + field.h * 0.2);
+    sh.pass();
+    sh.ui.pointer_button(true);
+    for _ in 0..3 {
+        sh.pass();
+    }
+    let one = light(&sh);
+    assert_ne!(one, was, "the light takes the colour while it's dragged");
+    sh.ui
+        .pointer_moved(field.x + field.w * 0.3, field.y + field.h * 0.6);
+    for _ in 0..3 {
+        sh.pass();
+    }
+    sh.ui.pointer_button(false);
+    for _ in 0..3 {
+        sh.pass();
+    }
+    assert_ne!(light(&sh), one, "and goes on following");
+    assert_eq!(sh.s.colour, paint, "the colour painted with stays");
+    assert!(sh.ui.rect_of(page).is_some(), "still open");
+    // its own circle puts it away
+    sh.click(mid(any));
+    sh.pass();
+    assert!(sh.ui.rect_of(page).is_none(), "the circle closes it");
+    // a press outside, and Escape (which leaves the light card itself open)
+    sh.click(mid(any));
+    sh.settled(page);
+    let c = sh.canvas;
+    let out = (c.x + 60.0, c.y + c.h * 0.3);
+    let r = sh.ui.rect_of(page).unwrap();
+    assert!(!r.contains(out.0, out.1), "{r:?} {out:?} {c:?}");
+    sh.click(out);
+    sh.pass();
+    assert!(sh.ui.rect_of(page).is_none(), "a press outside closes it");
+    sh.click(mid(any));
+    sh.settled(page);
+    // (the pointer still on the circle, as it is just after opening it)
+    sh.key("Escape", None, false, false);
+    sh.pass();
+    assert!(sh.ui.rect_of(page).is_none(), "Escape closes it");
+    assert!(sh.s.light_guide.is_some(), "the light card stays");
+}
+
 /// Every pop-up is the same frosted glass (`kit::glass`, docs/design/GUIDELINES.md section
 /// 6): on every screen `--render` knows, in both themes, each floating `window/…` has glass
 /// for its back and nothing solid laid over most of it.
@@ -2007,6 +2080,7 @@ fn every_pop_up_is_glass() {
     let (mut bad, mut seen) = (Vec::new(), std::collections::BTreeSet::new());
     let mut screens = 0;
     for name in names {
+        crate::shell::corner_cards::close();
         let Some(s) = crate::shell::screen_state(name) else {
             continue;
         };

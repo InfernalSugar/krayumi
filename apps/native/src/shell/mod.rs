@@ -169,6 +169,8 @@ pub mod vkeys;
 pub mod voice_ui;
 pub mod walk_ui;
 pub mod webtoon_ui;
+#[cfg(test)]
+mod wired_tests;
 pub mod workspaces;
 pub mod xp_ui;
 
@@ -752,6 +754,29 @@ pub fn screen_state(name: &str) -> Option<State> {
             for w in &mut s.settings.workspaces {
                 w.layout = moved;
             }
+            s
+        }
+        // the light sources' card, and the colour page of its rainbow circle
+        "light-sources" | "any-colour" => {
+            let mut s = State::demo();
+            s.settings = settings;
+            engine::light_guide::open(&mut s);
+            if name == "any-colour" {
+                corner_cards::pick_for("lights/colour/any");
+            }
+            s
+        }
+        // the corner cards
+        "card-tools" | "card-brushes" | "card-colour" | "card-layers" => {
+            let mut s = State::demo();
+            s.settings = settings;
+            s.settings.interface = crate::settings::CORNERS.into();
+            corner_cards::show(match name {
+                "card-tools" => corner_cards::Card::Tools,
+                "card-brushes" => corner_cards::Card::Brushes,
+                "card-colour" => corner_cards::Card::Colour,
+                _ => corner_cards::Card::Layers,
+            });
             s
         }
         // a sketchbook with sketches far apart (made on the engine in `render_png`)

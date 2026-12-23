@@ -319,6 +319,27 @@ pub fn any_colour(
     })
 }
 
+/// Opens the colour page of the circle called `key` (for a screenshot: as if pressed).
+pub fn pick_for(key: &str) {
+    let colour = [1.0, 0.72, 0.42, 1.0];
+    PICK.with(|p| {
+        *p.borrow_mut() = Some(Pick {
+            key: key.to_string(),
+            at: Rect::default(),
+            card: Rect::default(),
+            colour,
+            hue: rgb_to_hsv(colour)[0],
+            changed: false,
+            seen: true,
+        });
+    });
+}
+
+/// Whether a colour page is open beside a card (its Escape and its presses come first).
+pub fn picking() -> bool {
+    PICK.with(|p| p.borrow().is_some())
+}
+
 /// The page itself, while a colour's being picked (drawn after the cards it's opened from).
 pub fn pick_window(f: &mut Frame, win: Rect, s: &mut State) {
     let Some(mut p) = PICK.with(|p| p.borrow_mut().take()) else {
@@ -331,7 +352,8 @@ pub fn pick_window(f: &mut Frame, win: Rect, s: &mut State) {
         static H: Cell<f32> = const { Cell::new(520.0) };
     }
     let w = COLOUR_W.min(win.w - 32.0);
-    let h = H.with(|c| c.get()).min(win.h - 32.0);
+    let whole = H.with(|c| c.get());
+    let h = whole.min(win.h - 32.0);
     let (x, y) = beside(p.card, p.at, w, win);
     // (level with its circle, kept in the window)
     let y = (y - 60.0).min(win.bottom() - 16.0 - h).max(win.y + 16.0);
@@ -346,9 +368,11 @@ pub fn pick_window(f: &mut Frame, win: Rect, s: &mut State) {
         f.block(r);
         f.name_rect("window/Any colour", r);
         crate::shell::kit::glass(f, r, crate::shell::kit::POPOVER_RADIUS);
-        used = colour_page(f, r, h, s);
+        used = colour_sheet(f, r, whole, s);
         let at = f.pointer();
-        close = !p.at.contains(at.x, at.y) && put_away(f, r);
+        // (a press on its own circle is the circle's, which puts it away)
+        let own = at.pressed && p.at.contains(at.x, at.y);
+        close = !own && put_away(f, r);
     });
     panel::menus(f, s);
     H.with(|c| {
@@ -1193,12 +1217,14 @@ const COLOUR_TAB_ICONS: [&str; 5] = [
 
 fn colour(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut State) {
     let w = COLOUR_W.min(win.w - 32.0);
-    let room = (bottom - top).max(300.0);
+    // (down over the timeline when the canvas is short: never cut with its rows spilling out)
+    let room = (win.bottom() - 8.0 - top).max(bottom - top).max(300.0);
     // (its height: measured as it's drawn, kept for the next pass)
     thread_local! {
         static H: Cell<f32> = const { Cell::new(560.0) };
     }
-    let h = H.with(|c| c.get()).min(room);
+    let whole = H.with(|c| c.get());
+    let h = whole.min(room);
     let r = Rect::new((right - w).max(win.x + 16.0), top, w, h);
     let mut close = false;
     let mut used = h;
@@ -1211,13 +1237,31 @@ fn colour(f: &mut Frame, win: Rect, right: f32, top: f32, bottom: f32, s: &mut S
         // (it slides its own way)
         f.own_motion();
         card_back(f, r);
-        used = colour_page(f, r, h, s);
+        // (the zoom and Help keep out from under it)
+        crate::shell::kit::card_seen(r);
+        used = colour_sheet(f, r, whole, s);
         close = put_away(f, r);
     });
     H.with(|c| c.set(used));
     if close {
         OPEN.with(|o| o.set(None));
     }
+}
+
+/// The Colour card's page in the card `r`, `whole` tall as last measured: scrolling inside
+/// when the window is too short for it. How tall it is.
+fn colour_sheet(f: &mut Frame, r: Rect, whole: f32, s: &mut State) -> f32 {
+    if whole <= r.h + 0.5 {
+        return colour_page(f, r, r.h, s);
+    }
+    let mut used = whole;
+    f.column_in(r, 0.0, |f| {
+        f.scroll_area("corners/colour-page", r.h, whole, |f| {
+            let l = f.alloc(0.0, whole);
+            used = colour_page(f, Rect::new(l.x, l.y, r.w, whole), whole, s);
+        })
+    });
+    used
 }
 
 /// What the Colour card holds, in `r` (`h` tall now): how tall it needs to be.

@@ -532,11 +532,16 @@ fn shade(i: Out) -> vec4<f32> {
                 i.map.x * i.px.x + i.map.y * i.px.y + i.map_t.x,
                 i.map.z * i.px.x + i.map.w * i.px.y + i.map_t.y,
             );
-            if (c.x >= 0.0 && c.y >= 0.0 && c.x < size.x && c.y < size.y) {
-                // (frame pixels to canvas pixels: the map's scale)
-                let k = length(vec2<f32>(i.map.x, i.map.z));
-                let t = squinted(canvas, c, size, max(i.params.y, 1.0) * k, 0u);
-                under = vec4<f32>(t.rgb * t.a, t.a);
+            // (frame pixels to canvas pixels: the map's scale)
+            let k = length(vec2<f32>(i.map.x, i.map.z));
+            let reach = max(i.params.y, 1.0) * k;
+            // the canvas's own edge is blurred as the drawing is: it fades out across it
+            let side = smoothstep(vec2<f32>(-reach), vec2<f32>(reach), min(c, size - c));
+            let shows = side.x * side.y;
+            if (shows > 0.0) {
+                let at = clamp(c, vec2<f32>(0.5), size - vec2<f32>(0.5));
+                let t = squinted(canvas, at, size, reach, 0u);
+                under = vec4<f32>(t.rgb * t.a, t.a) * shows;
             }
         }
         // (params.z: how much of the panel shows, its fade; the tint is faded already. On

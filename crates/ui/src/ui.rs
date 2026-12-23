@@ -4306,7 +4306,7 @@ pub const ARROW_H: f32 = 8.0;
 /// The room between a popover's arrow tip and its button.
 pub const POPOVER_GAP: f32 = 4.0;
 /// A popover's corners and inside padding, as the guidelines' (#1126).
-pub const POPOVER_RADIUS: f32 = 18.0;
+pub const POPOVER_RADIUS: f32 = 20.0;
 pub const POPOVER_PAD: f32 = 14.0;
 /// How far a popover keeps from the window's edges.
 const POPOVER_EDGE: f32 = 8.0;

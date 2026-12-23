@@ -49,9 +49,11 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
         .iter()
         .map(|p| p.name.clone())
         .collect();
-    // (as tall as what it holds, as the last pass measured it, within the canvas)
+    // (as tall as what it holds, as the last pass measured it; down over the timeline when
+    // the canvas is short, and scrolling inside when the window is too)
     let need = f.value("lights/need", H);
-    let h = need.min(canvas.h - 16.0).max(420.0f32.min(canvas.h - 16.0));
+    let top = kit::card_top(f, canvas);
+    let h = need.min(f.window().bottom() - 8.0 - top);
     // (on the canvas's right, so the drawing and the light's handle stay in view; on its
     // left while the pose mannequin's card is open there)
     let w = W.min(canvas.w - 32.0);
@@ -65,7 +67,7 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
         } else {
             canvas.right() - w - 16.0
         };
-        Rect::new(x, canvas.y + 16.0, w, h)
+        Rect::new(x, top, w, h)
     };
     let covers = |left: bool| {
         l.lamps.first().is_some_and(|lamp| {
@@ -93,10 +95,16 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
         f.block(r);
         f.name_rect("window/Light sources", r);
         kit::glass(f, r, kit::WINDOW_RADIUS);
+        kit::card_seen(r);
         let x = r.x + 22.0;
         let iw = r.w - 44.0;
         let mut y = r.y + 20.0;
-        put(f, "Light sources", 22.0, t.ink, 800, x, y, iw);
+        let title = f.lay_out(
+            "Light sources",
+            &Style::display(22.0, t.ink).weight(800),
+            None,
+        );
+        f.put_text(&title, x, y);
         // the preview on or off
         let mut show = l.show;
         put(
@@ -129,22 +137,36 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
             act(&mut acts, format!("{PREFIX}tab {tab}"));
         }
         y += 36.0 + 18.0;
-        match tab {
-            0 => y = light_tab(f, &l, &ui, &mine, x, y, iw, &mut acts),
-            1 => y = shadows_tab(f, &l, &ui, x, y, iw, &mut acts),
-            _ => y = more_tab(f, &l, x, y, iw, &mut acts),
-        }
-        y += 8.0;
-        let note = if ui.note.is_empty() {
-            "A guide: only on screen until you Build it into layers to paint over."
-        } else {
-            &ui.note
-        };
         let by = r.bottom() - 20.0 - 36.0;
+        // what the tab holds, between the tabs and the buttons
+        let area = Rect::new(x, y, iw, (by - 12.0 - y).max(0.0));
+        let tall = f.value("lights/body", H - 200.0);
+        let mut used = tall;
+        crate::shell::panel::list(
+            f,
+            "lights/list",
+            area,
+            |_, _| tall,
+            |f, lr| {
+                let (x, iw) = (lr.x, lr.w);
+                let end = match tab {
+                    0 => light_tab(f, &l, &ui, &mine, x, lr.y, iw, &mut acts),
+                    1 => shadows_tab(f, &l, &ui, x, lr.y, iw, &mut acts),
+                    _ => more_tab(f, &l, x, lr.y, iw, &mut acts),
+                } + 8.0;
+                let note = if ui.note.is_empty() {
+                    "A guide: only on screen until you Build it into layers to paint over."
+                } else {
+                    &ui.note
+                };
+                used = end + put(f, note, 11.5, kit::subtle(), 500, x, end, iw) - lr.y;
+            },
+        );
         // (what it needs: the rows, the note and the buttons)
-        f.set_value("lights/need", (y - r.y) + 44.0 + 36.0 + 24.0);
-        if y + 30.0 < by - 6.0 {
-            put(f, note, 11.5, kit::subtle(), 500, x, y, iw);
+        f.set_value("lights/need", (y - r.y) + used + 12.0 + 36.0 + 20.0);
+        if (used - tall).abs() > 0.5 {
+            f.set_value("lights/body", used);
+            f.again_at(std::time::Instant::now());
         }
         if kit::pill(
             f,
@@ -167,7 +189,8 @@ pub fn build(f: &mut Frame, canvas: Rect, view: Rect, s: &mut State) {
             act(&mut acts, CLOSE.into());
         }
     });
-    if f.escape_pressed() {
+    // (Escape puts the colour page beside it away first)
+    if f.escape_pressed() && !crate::shell::corner_cards::picking() {
         acts.push(CLOSE.into());
     }
     for a in acts {
