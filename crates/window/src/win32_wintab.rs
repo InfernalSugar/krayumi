@@ -14,7 +14,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
     ScreenToClient,
 };
-use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows_sys::Win32::System::LibraryLoader::{
+    GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
 
 use crate::input::*;
@@ -167,7 +169,14 @@ impl Wintab {
         let dll: Vec<u16> = "wintab32.dll\0".encode_utf16().collect();
         // SAFETY: a NUL-terminated wide name; the module stays loaded for the process
         unsafe {
-            let lib = LoadLibraryW(dll.as_ptr());
+            // (from Windows' own system folder only, where tablet drivers install it: a
+            // wintab32.dll left beside a drawing or in the folder the app was started from
+            // is never the one loaded)
+            let lib = LoadLibraryExW(
+                dll.as_ptr(),
+                std::ptr::null_mut(),
+                LOAD_LIBRARY_SEARCH_SYSTEM32,
+            );
             if lib.is_null() {
                 return None;
             }

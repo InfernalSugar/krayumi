@@ -41,8 +41,10 @@ jobs:
       - uses: actions/checkout@v4
       # (sound goes through ALSA; dpkg-deb and file for the packages)
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev dpkg-dev file
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: native-release
       - run: cargo build --release --locked -p krayumi-native ${{ inputs.devtools && '--features devtools' || '' }}
@@ -58,7 +60,10 @@ jobs:
           if-no-files-found: ignore
       - name: appimagetool
         run: |
-          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          # (a fixed release, checked against its known checksum before it runs: the
+          # "continuous" one changes under the same address)
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool" | sha256sum -c -
           chmod +x appimagetool
           echo "APPIMAGETOOL=$PWD/appimagetool" >> "$GITHUB_ENV"
           # (no FUSE on the runners)
@@ -71,9 +76,11 @@ jobs:
       # FFmpeg (LGPL) beside the app, for video export and the pencil test (docs/app/LICENCES.md)
       - run: apps/native/packaging/fetch-ffmpeg.sh
       - name: Package
+        # (the release key only for builds of dev itself and ones started by hand: a pull
+        # request's build runs that branch's scripts, and is never one that's released)
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name != 'pull_request' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: apps/native/packaging/linux/package.sh out
       # the packages run: the AppImage and the installed .deb say their version (no window:
       # the runners have no display)
@@ -128,8 +135,10 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: native-release-windows
       - run: cargo build --release --locked -p krayumi-native

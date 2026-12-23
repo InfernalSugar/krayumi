@@ -245,10 +245,26 @@ fn start_unlink(a: &mut AccountUi) {
     });
 }
 
+/// A web address that's safe to hand to the system: `http(s)://…`, plain printable characters
+/// only. Some addresses come from other people (a post's support link): one made to look like
+/// a command or an option is never passed on.
+pub(crate) fn web_address(url: &str) -> Option<&str> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let plain = |c: char| c.is_ascii_graphic() && !"\"'`<>|^\\{}".contains(c);
+    (!rest.is_empty() && url.len() <= 2048 && url.chars().all(plain)).then_some(url)
+}
+
 pub(crate) fn open_in_browser(url: &str) {
+    let Some(url) = web_address(url) else {
+        return;
+    };
+    // (no command shell on the way: `cmd /C start` would read `&`, `|` and the like in an
+    // address as commands of its own)
     #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("cmd")
-        .args(["/C", "start", "", url])
+    let _ = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", url])
         .spawn();
     #[cfg(target_os = "macos")]
     let _ = std::process::Command::new("open").arg(url).spawn();
@@ -580,5 +596,35 @@ fn subscription_part(f: &mut Frame, a: &mut AccountUi, st: &mut crate::settings:
     }
     if !a.content_note.is_empty() {
         kit::text(f, &a.content_note, 13.0, f.theme().ink, 500);
+    }
+}
+
+#[cfg(test)]
+mod web_address_tests {
+    use super::web_address;
+
+    #[test]
+    fn only_plain_web_addresses_are_opened() {
+        for ok in [
+            "https://krayumi.com/subscribe",
+            "http://127.0.0.1:5173/account#subscription",
+            "https://www.paypal.com/donate/?hosted_button_id=ABC123&x=1%20y",
+        ] {
+            assert_eq!(web_address(ok), Some(ok));
+        }
+        for bad in [
+            "",
+            "https://",
+            "file:///etc/passwd",
+            "calc.exe",
+            "--help",
+            "https://a.example/ & calc.exe",
+            "https://a.example/\"&calc\"",
+            "https://a.example/|calc",
+            "https://a.example/\ncalc",
+            "javascript:alert(1)",
+        ] {
+            assert_eq!(web_address(bad), None, "{bad:?}");
+        }
     }
 }

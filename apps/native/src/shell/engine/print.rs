@@ -511,7 +511,7 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 Err(why) => format!("Couldn't save the PDF: {why}"),
             }
         } else {
-            let file = std::env::temp_dir().join(format!("{title}-print.pdf"));
+            let file = crate::paths::scratch_dir().join(format!("{title}-print.pdf"));
             match std::fs::write(&file, &bytes) {
                 Ok(()) => {
                     let (pw, ph) = job.page_px();

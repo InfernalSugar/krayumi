@@ -533,6 +533,14 @@ fn inside(dir: &Path, rel: &str) -> Result<PathBuf, String> {
     if !full.is_file() {
         return Err(format!("{rel}: missing"));
     }
+    // (really inside: a link in a pack someone shared can't stand for a file elsewhere)
+    let within = dir
+        .canonicalize()
+        .and_then(|d| full.canonicalize().map(|f| f.starts_with(d)))
+        .unwrap_or(false);
+    if !within {
+        return Err(format!("{rel:?}: a file in the pack's folder"));
+    }
     Ok(full)
 }
 

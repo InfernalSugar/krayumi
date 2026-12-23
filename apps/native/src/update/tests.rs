@@ -1,14 +1,15 @@
 //! The updater's rules, against the website's (`store.ts`) and the current app's
 //! (`updates.svelte.ts`); the signature check against a package signed as the Release
-//! workflow signs one (a test key, made with `tauri signer`).
+//! workflow signs one (a throwaway test key; the signed note names the file and its version,
+//! as `tauri signer` writes it).
 
 use std::cmp::Ordering::*;
 
 use super::*;
 
 /// a test key's public half and a package signed with it (`test-package.bin`)
-const TEST_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERBMTFCNzc3ODIyRUFGRTQKUldUa3J5NkNkN2NSMmdUYSs0dHBCa2RmRE5NS0FBVWR5UHNHWGxwdy9FMUdkTWt6anFTM2JCa1QK";
-const TEST_SIG: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUa3J5NkNkN2NSMmx2aUpYSkFPcURoaHNVM3p3c0d2SE1jS0FScGpjR0xXakgwN0RNMEFTNnBtSFRIdHJnYmNBR0RCYkk4Rm1jZ1hNVUVFN1VCcDFDLzFaNTQzbm8rcXdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTg0Mzc0CWZpbGU6cGtnLmJpbgo4SXo1WFVqREdVRGxvaU0xRktzdjJBU3EwcTJWS0xnNUs0U05JdmNtSTFPS3pJL1VJdXZTcWlWcUFVLzRBWEQ3eENsVERDNTAydXcwNUNvVTJjMXJEdz09Cg==";
+const TEST_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkgM0EwMDQ3MUQ3Q0U5NTY1MApSV1JRVnVsOEhVY0FPc1d6ZUtzNEJhR0hGUUk1L3JlcUxHOTNkNkwyNnAzZ0JOZUJFOTFEWHk0TQo=";
+const TEST_SIG: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIGEgdGVzdCBrZXkKUlVSUVZ1bDhIVWNBT3FPVkRjdE9lb0VXZCt0SU9rYmV6UDA2cEdiMHprN1pLKy9XTlZObW0yY3h5N1RXUldFUVRoV1BNcmdNdXE0aUxnNjk5RmZPSEU2Unk5bmNGM2ZJTVEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTg0MDAwCWZpbGU6S3JheXVtaS1iZXRhXzk5LjAuMF94ODZfNjQuQXBwSW1hZ2UKUCtRVmh4WmcrcVNQVVFXVzkxZTZzUDYvQWR1dnN0VGh2U2FGNjBHSStOYUxlMm92YjFsaFVJVnJKQjhkUWFpdDdXUTU1SXpaTzNJQ3prODEyOXhORGc9PQo=";
 const PACKAGE: &[u8] = include_bytes!("test-package.bin");
 
 #[test]
@@ -349,4 +350,18 @@ fn updates_come_from_github_releases() {
         DOWNLOAD_PAGE,
         "https://github.com/InfernalSugar/krayumi/releases"
     );
+}
+
+/// (beta.9's AppImage signature, as its release has it)
+const BETA_9_SIG: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTek9GZDhLY3lvYnAvZm1iUFQ5TWZPOG90eWVqVG1qN2Y1dXQ0ZXZZSTg1a2c1NWV2dVRWems1NnpTQXVIbWpjdUlyL3czaE0vMHZ2THQxKzM1cTBQVk9GNzVMdGtsWndZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTQ1NjU1CWZpbGU6S3JheXVtaS1iZXRhXzAuMS4xLWJldGEuOV94ODZfNjQuQXBwSW1hZ2UKME81dUlHMkNrWHhQd3JsK0lTQTg1UThEU0pJMUs4a3VFRkwvZUppSnhTdEE0R0lOWE40MWJlNThLdjIxRDRFckZvRzM3M1VwQlRmcnB0bUtZRWpyQWc9PQo=";
+
+#[test]
+fn a_signature_only_counts_for_the_version_its_file_was() {
+    assert_eq!(signed_for(BETA_9_SIG, "0.1.1-beta.9"), Ok(()));
+    // an old build offered as a newer version (or any other) isn't taken
+    assert!(signed_for(BETA_9_SIG, "0.1.1-beta.10").is_err());
+    assert!(signed_for(BETA_9_SIG, "0.1.1-beta").is_err());
+    assert!(signed_for(BETA_9_SIG, "").is_err());
+    assert!(signed_for("not a signature", "0.1.1-beta.9").is_err());
+    assert_eq!(signed_for(TEST_SIG, "99.0.0"), Ok(()));
 }
