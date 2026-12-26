@@ -269,6 +269,8 @@ pub struct Ui {
     esc_now: bool,
     /// (for all of them: the windows put away together)
     esc_all: bool,
+    /// a drop-down inside a window showed at the last pass: Escape is its, not the window's
+    drop_shown: bool,
     /// how many asked after Escape this pass so far, and in the last one: the last to ask
     /// is on top, and it's that one's
     esc_asked: usize,
@@ -415,6 +417,7 @@ impl Ui {
             escaped: false,
             esc_now: false,
             esc_all: false,
+            drop_shown: false,
             esc_asked: 0,
             esc_askers: 0,
             editing: Editing::default(),
@@ -756,8 +759,14 @@ impl Ui {
         self.esc_now = false;
         self.esc_all = false;
         self.esc_askers = std::mem::take(&mut self.esc_asked);
+        let drop_shown = std::mem::take(&mut self.drop_shown);
         if self.keys.iter().any(|k| k.name == "Escape") {
-            if self.open.take().is_some() {
+            if drop_shown {
+                // (the drop-down goes, the window it's in stays)
+                self.focus = None;
+                self.keys.retain(|k| k.name != "Escape");
+                self.escaped = true;
+            } else if self.open.take().is_some() {
                 self.keys.retain(|k| k.name != "Escape");
             } else if self.focus.take().is_some() {
                 self.keys.retain(|k| k.name != "Escape");
@@ -3893,6 +3902,24 @@ impl Frame<'_> {
             Some(ar) => self.end_top(top_from, &[rect, ar]),
             None => self.end_top(top_from, &[rect]),
         }
+        self.in_overlay = was;
+    }
+
+    /// A drop-down at `rect`, opened by a control inside a window or pop-up: over the window
+    /// and not cut off by the part of it that scrolls, its presses its own. Escape is its
+    /// too: [`Frame::escaped`] then, and the window stays. Draw it each pass it's open.
+    pub fn drop_down(&mut self, rect: Rect, build: impl FnOnce(&mut Self)) {
+        let was = std::mem::replace(&mut self.in_overlay, true);
+        let from = self.begin_top();
+        self.blocking.push(rect);
+        self.ui.drop_shown = true;
+        let inside = self.ui.pointer.inside;
+        if let Some(i) = self.inside_unscrolled {
+            self.ui.pointer.inside = i;
+        }
+        self.within(rect, Dir::Column, 0.0, build);
+        self.ui.pointer.inside = inside;
+        self.end_top(from, &[rect]);
         self.in_overlay = was;
     }
 

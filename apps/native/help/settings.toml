@@ -166,7 +166,7 @@ about = [
 how = [
   "Plug the device in. A pen tablet's pad is listed once its pen has been near it; a controller, once any button on it is pressed.",
   "Open Settings › Input devices and pick the device.",
-  "Click what a control does to choose another action, or ✕ to take it off.",
+  "Click what a control does and pick another action from the list, or type to search it (a name, or its key). ✕ takes the control off.",
   "Add a control…, then press the button, push the stick or turn the ring on the device, and choose what it does.",
   "Usual layout puts the starting layout back.",
 ]
