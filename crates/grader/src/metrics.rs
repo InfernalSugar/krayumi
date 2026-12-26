@@ -20,7 +20,7 @@ pub(crate) fn mean_distance(pts: &Mask, dt: &Plane) -> Option<f32> {
             n += 1;
         }
     }
-    (n > 0).then(|| s / n as f32)
+    (n > 0).then_some(s / n as f32)
 }
 
 /// Like [`mean_distance`], each point weighted by `weight` (e.g. edge
@@ -34,7 +34,7 @@ pub(crate) fn weighted_mean_distance(pts: &Mask, weight: &Plane, dt: &Plane) -> 
             n += k;
         }
     }
-    (n > 0.0).then(|| s / n)
+    (n > 0.0).then_some(s / n)
 }
 
 pub(crate) fn sigma_px(w: usize, h: usize) -> f32 {
