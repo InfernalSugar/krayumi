@@ -15,7 +15,7 @@ about = [
   "Everyone's copy is checked as you go: every few seconds, while you're not drawing, each app compares its copy of your layers with yours, and one that differs asks for them again and is put right by itself. If something still looks different from someone else's screen, press Resync in the Live collaboration window: every layer the others draw on comes again from them.",
 ]
 how = [
-  "Press Live collaboration at the top.",
+  "Press Live collaboration at the top: in a project to share that one, or on the start page for a new canvas.",
   "To host, start a session and share its code or QR. To join, enter someone's code.",
   "Draw: everyone sees each other's work as it happens.",
   "If a layer looks different from someone's screen, press Resync in the Live collaboration window.",
