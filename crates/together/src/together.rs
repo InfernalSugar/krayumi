@@ -436,6 +436,7 @@ pub struct Together {
     unseen: usize,
     /// big changes go a few tiles at a time ([`Together::trickle_big`])
     trickle: bool,
+    no_rough: bool,
     /// tiles of big changes still to go ("lid|did" → which, for each of [`STEPS`]): sent by
     /// [`Together::trickle`], as they are by then
     to_go: IndexMap<String, [IndexSet<TileKey>; 3]>,
@@ -489,6 +490,7 @@ impl Together {
             askers: Vec::new(),
             unseen: 0,
             trickle: false,
+            no_rough: false,
             to_go: IndexMap::new(),
         }
     }
@@ -2470,6 +2472,12 @@ impl Together {
         self.trickle = on;
     }
 
+    /// Rough copies first (on unless told otherwise): for a slow connection. A quick one
+    /// has the whole of it as soon, for a third of the work.
+    pub fn rough_first(&mut self, on: bool) {
+        self.no_rough = !on;
+    }
+
     /// Whether tiles of big changes are still to go.
     pub fn has_to_go(&self) -> bool {
         !self.to_go.is_empty()
@@ -2596,7 +2604,8 @@ impl Together {
             self.send_tiles(lid, did, d, wire);
             return;
         }
-        for v in self.to_go.entry(k).or_default() {
+        let from = if self.no_rough { STEPS.len() - 1 } else { 0 };
+        for v in &mut self.to_go.entry(k).or_default()[from..] {
             v.extend(d.set.iter().map(|t| (t.0, t.1)));
         }
         if !d.clear.is_empty() {

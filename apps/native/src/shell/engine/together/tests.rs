@@ -1688,7 +1688,11 @@ fn a_copy_that_differs_is_put_right_by_the_checks() {
     settle(&mut [&mut host, &mut guest], 300);
     let w = host.e.painter.width() as usize;
     let (a, b) = (host.picture(), guest.picture());
-    assert!(differ(&a, &b, w).0 > 0, "the guest's copy is lost");
+    // (on a busy machine a check may have put it right already)
+    assert!(
+        differ(&a, &b, w).0 > 0 || guest.e.together.stats.mended > 0,
+        "the guest's copy is lost"
+    );
     until(
         &mut [&mut host, &mut guest],
         20,

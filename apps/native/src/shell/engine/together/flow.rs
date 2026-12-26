@@ -10,11 +10,13 @@
 use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
-/// How much goes at once (of a piece), and is on its way at least and at most.
-pub const PIECE: usize = 8 << 10;
+/// How much goes at once (of a piece) at least, and is on its way at least and at most.
+const PIECE: usize = 8 << 10;
 const LEAST: usize = 16 << 10;
 /// What fits at once before anything's known of the connection (a picture's first look).
 const START: usize = 32 << 10;
+/// What fits at once when the others are reached straight.
+const QUICK: usize = 1 << 20;
 /// How long a piece may wait behind others on its way.
 const QUEUE: Duration = Duration::from_millis(200);
 /// The number that answers nothing: "I answer".
@@ -57,6 +59,21 @@ impl Default for Flow {
 }
 
 impl Flow {
+    /// The others are reached straight (`quick`), or by a relay: how much to begin with.
+    pub fn quick(&mut self, quick: bool) {
+        self.window = if quick {
+            self.window.max(QUICK)
+        } else {
+            self.window.min(START)
+        };
+    }
+
+    /// How big a piece may be: half of what may be on its way (each piece that comes is
+    /// work there, so on a quick connection a few big ones, not many small).
+    pub fn piece(&self) -> usize {
+        (self.window / 2).max(PIECE)
+    }
+
     /// How many bytes more may go now.
     pub fn room(&self) -> usize {
         let going: usize = self.going.iter().map(|g| g.bytes).sum();

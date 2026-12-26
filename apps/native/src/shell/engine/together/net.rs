@@ -627,7 +627,7 @@ fn send_big(
             let room = if others.is_empty() {
                 usize::MAX
             } else {
-                super::flow::PIECE
+                flow.piece()
             };
             let n = t.trickle(room);
             tokio::task::block_in_place(|| pump.flush(t, s, port));
@@ -747,6 +747,8 @@ async fn run(
     // what's big goes a piece at a time ([`super::flow`]): a picture's tiles, and the
     // pieces of reference pictures (who to, the piece), some still being made smaller
     t.trickle_big(true);
+    // (roughly first only by relay)
+    t.rough_first(false);
     let mut flow = Flow::default();
     for m in s.members().iter().filter(|m| m.id != s.me().id) {
         let _ = s.direct(&m.id, json!({"k": "flowed", "n": super::flow::HELLO}));
@@ -765,6 +767,10 @@ async fn run(
                     let now = s.way();
                     if changed_way(way, now) {
                         way = now;
+                        if let Some(w) = now {
+                            t.rough_first(w.relay);
+                            flow.quick(!w.relay);
+                        }
                         out.send(In::Way(now));
                     }
                 }

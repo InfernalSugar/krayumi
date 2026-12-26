@@ -2329,6 +2329,33 @@ fn a_big_picture_is_whole_before_anyone_else_draws_on_it() {
     s.settle();
     let here = s.c(B).drawings[&d].clone();
     assert_eq!(tiles_on(&mut s, A), here);
+    // on a quick connection: whole at once, no rough copies
+    let (mut s, bo, d) = a_big_picture(6);
+    while s.t(B).has_to_go() {
+        s.with(B, |t, _| t.trickle(usize::MAX));
+    }
+    s.settle();
+    s.t(B).rough_first(false);
+    s.c(B)
+        .drawings
+        .get_mut(&d)
+        .unwrap()
+        .extend((0..12).map(|x| ((x, 9), photo_tile(900 + x as u32))));
+    assert!(!s.c(B).layer_list.iter().any(|l| l.id == bo && l.locked));
+    s.log.clear();
+    s.with(B, |t, c| t.local_changed(c));
+    while s.t(B).has_to_go() {
+        s.with(B, |t, _| t.trickle(20_000));
+    }
+    let sent: usize = s
+        .log
+        .iter()
+        .filter_map(|(_, b)| b["set"].as_array().map(Vec::len))
+        .sum();
+    assert_eq!(sent, 12, "each tile once");
+    s.settle();
+    let here = s.c(B).drawings[&d].clone();
+    assert_eq!(tiles_on(&mut s, A), here);
     // the layer gone meanwhile: nothing left to send
     let (mut s, ..) = a_big_picture(6);
     s.settle();
