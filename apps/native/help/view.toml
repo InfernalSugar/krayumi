@@ -158,6 +158,7 @@ uses = [
 ]
 notes = [
   "References never appear in the drawing or its exports.",
+  "In live collaboration everyone sees everyone's references.",
 ]
 tips = []
 practice = "Show the reference pictures beside the canvas, and add one."

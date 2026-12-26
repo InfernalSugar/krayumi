@@ -936,6 +936,305 @@ fn notes_go_round_while_drawing_together() {
     });
 }
 
+/// A picture's file, unlike any other `seed`'s.
+fn a_png(seed: u8, side: u32) -> Vec<u8> {
+    let img = image::RgbImage::from_fn(side, side, |x, y| {
+        let n = (x.wrapping_mul(7919) ^ y.wrapping_mul(104_729)) as u8;
+        image::Rgb([n, n.wrapping_add(seed), seed])
+    });
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+fn ref_names(a: &App) -> Vec<String> {
+    let mut n: Vec<String> =
+        a.s.tooling
+            .refs
+            .pics
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
+    n.sort();
+    n
+}
+
+/// References are everyone's: the host's reach whoever joins, the guest's reach the host,
+/// a big one too; no one's view moves; taking back one's own takes it from all, taking
+/// away someone else's only hides it here.
+#[test]
+fn reference_pictures_are_shared_both_ways() {
+    let _one = one_at_a_time();
+    let mut host = App::new("Ana");
+    // (there before anyone joins)
+    host.s.tooling.refs.add("pose.png", a_png(1, 64)).unwrap();
+    host.e.together.auto = Some(Start::Host);
+    until(&mut [&mut host], 20, "hosting", |a| {
+        a[0].s.together.info.is_some() && a[0].e.together.synced()
+    });
+    let code = host.s.together.info.as_ref().unwrap().invite.clone();
+    let mut guest = App::new("Ben");
+    guest.e.together.auto = Some(Start::Join(code));
+    until(
+        &mut [&mut host, &mut guest],
+        30,
+        "the host's one there",
+        |a| ref_names(a[1]) == ["pose.png"],
+    );
+    // the guest adds a big one of their own: the host keeps looking at theirs
+    let big = a_png(2, 1000);
+    assert!(big.len() > 1 << 20);
+    guest.s.tooling.refs.add("sword.png", big).unwrap();
+    until(
+        &mut [&mut host, &mut guest],
+        30,
+        "the guest's one back",
+        |a| ref_names(a[0]) == ["pose.png", "sword.png"],
+    );
+    assert_eq!(host.s.tooling.refs.current().unwrap().name, "pose.png");
+    // the host takes the guest's away: only here, and it doesn't come back
+    host.s.tooling.refs.pics.retain(|p| p.name != "sword.png");
+    settle(&mut [&mut host, &mut guest], 400);
+    assert_eq!(ref_names(&host), ["pose.png"]);
+    assert_eq!(ref_names(&guest), ["pose.png", "sword.png"]);
+    // the host takes back their own: gone for both, the guest's view as it was
+    guest.s.tooling.refs.at = 1;
+    host.s.tooling.refs.pics.clear();
+    host.s.tooling.refs.at = 0;
+    until(&mut [&mut host, &mut guest], 20, "taken back", |a| {
+        ref_names(a[1]) == ["sword.png"]
+    });
+    assert_eq!(guest.s.tooling.refs.current().unwrap().name, "sword.png");
+}
+
+/// A picture of one colour, its corner another (so a turned or shifted copy shows).
+fn a_picture(w: u32, h: u32, red: u8) -> Vec<u8> {
+    let mut px = [red, 90, 200, 255].repeat((w * h) as usize);
+    for y in 0..h / 4 {
+        for x in 0..w / 4 {
+            let i = ((y * w + x) * 4) as usize;
+            px[i..i + 4].copy_from_slice(&[220, 40, 40, 255]);
+        }
+    }
+    px
+}
+
+/// A picture pasted by either of them shows on the other's canvas: at once, before it's
+/// kept where it was moved to, and where it was put after.
+#[test]
+fn a_pasted_picture_goes_round_while_drawing_together() {
+    let _one = one_at_a_time();
+    use crate::shell::engine::tools;
+    let (mut host, mut guest) = host_and_guest();
+    for from_guest in [true, false] {
+        let who = if from_guest { "guest" } else { "host" };
+        let (a, b) = if from_guest {
+            (&mut guest, &mut host)
+        } else {
+            (&mut host, &mut guest)
+        };
+        let blank = b.picture();
+        let px = a_picture(400, 300, if from_guest { 30 } else { 160 });
+        tools::import_picture(&mut a.e, &mut a.s, "Pasted picture", 400, 300, px);
+        a.tick();
+        // (not kept yet: whoever pasted it is still placing it)
+        let t = Instant::now();
+        while b.picture() == blank {
+            assert!(
+                t.elapsed() < Duration::from_secs(SAME_WITHIN),
+                "the {who}'s picture never showed before Enter{}",
+                state_of(&[&*a, &*b])
+            );
+            a.tick();
+            b.tick();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        a.s.actions.push(Action::Other("Transform: commit".into()));
+        a.tick();
+        same(a, b, "the picture kept");
+        assert!(b.picture() != blank, "the {who}'s picture is there");
+    }
+}
+
+/// Through iroh's public relays with no direct way (needs the internet; not run in CI):
+/// how soon a pasted photo shows on the other's screen, and is whole, and how long strokes
+/// drawn meanwhile take to get there.
+///
+/// ```sh
+/// KRAYUMI_RELAY_ONLY=1 cargo test -p krayumi-native a_photo_by_relay -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "uses the internet and iroh's public relays"]
+fn a_photo_by_relay() {
+    let _one = one_at_a_time();
+    let mut host = App::new("Ana");
+    host.e.together.offline = false;
+    host.e.together.auto = Some(Start::Host);
+    until(&mut [&mut host], 20, "hosting", |a| {
+        a[0].s.together.info.is_some() && a[0].e.together.synced()
+    });
+    let code = host.s.together.info.as_ref().unwrap().invite.clone();
+    let mut guest = App::new("Ben");
+    guest.e.together.offline = false;
+    guest.e.together.auto = Some(Start::Join(code));
+    until(&mut [&mut host, &mut guest], 60, "joining", |a| {
+        a[1].e.together.synced() && a[0].shared() == 5 && a[1].shared() == 5
+    });
+    settle(&mut [&mut host, &mut guest], 3000);
+    eprintln!("reached: {:?}", guest.s.together.way);
+    // a photo's worth of detail: smooth shading with grain
+    let (w, h) = (560u32, 480u32);
+    let px: Vec<u8> = (0..w * h)
+        .flat_map(|i| {
+            let (x, y) = (i % w, i / w);
+            let g = (i.wrapping_mul(2_654_435_761) >> 29) as u8;
+            [(x / 3) as u8 + g, (y / 3) as u8 + g, 120 + g, 255]
+        })
+        .collect();
+    let blank = host.picture();
+    let t = Instant::now();
+    crate::shell::engine::tools::import_picture(&mut guest.e, &mut guest.s, "Photo", w, h, px);
+    guest.tick();
+    let there = guest.picture();
+    let iw = guest.e.painter.width() as usize;
+    let all = differ(&there, &blank, iw).0;
+    let (mut shown, mut whole) = (None, None);
+    let mut said = 0;
+    let sent0 = guest.e.together.net.as_ref().map_or(0, |n| {
+        n.bytes.sent.load(std::sync::atomic::Ordering::Relaxed)
+    });
+    let got0 = host.e.together.received();
+    let (mut sent_at, mut waits): (Option<Instant>, Vec<u128>) = (None, Vec::new());
+    let mut last = Instant::now();
+    while t.elapsed() < Duration::from_secs(40) && whole.is_none() {
+        guest.tick();
+        host.tick();
+        // (a pointer's news each way takes the strokes' way: how long it's under way)
+        if sent_at.is_none() && last.elapsed() > Duration::from_millis(400) {
+            last = Instant::now();
+            let n = waits.len() as f32;
+            guest.s.together.pointer = Some((n + 1.0, 7.0));
+            sent_at = Some(Instant::now());
+        }
+        let n = waits.len() as f32;
+        if let Some(at) = sent_at
+            && host.s.together.cursors.iter().any(|c| c.x == n + 1.0)
+        {
+            waits.push(at.elapsed().as_millis());
+            sent_at = None;
+        }
+        // (a look twice a second: making the whole picture here holds the app's answers up)
+        if t.elapsed().as_millis() / 500 != said {
+            said = t.elapsed().as_millis() / 500;
+            let p = host.picture();
+            if said.is_multiple_of(4) {
+                let sent = guest.e.together.net.as_ref().map_or(0, |n| {
+                    n.bytes.sent.load(std::sync::atomic::Ordering::Relaxed)
+                });
+                eprintln!(
+                    "{:.1?}: {} of {all} px show, {} still rough; {} KB queued, {} KB came",
+                    t.elapsed(),
+                    differ(&p, &blank, iw).0,
+                    differ(&p, &there, iw).0,
+                    (sent - sent0) >> 10,
+                    (host.e.together.received() - got0) >> 10
+                );
+            }
+            if shown.is_none() && differ(&p, &blank, iw).0 * 100 >= all * 95 {
+                shown = Some(t.elapsed());
+            }
+            if differ(&p, &there, iw).0 == 0 {
+                whole = Some(t.elapsed());
+            }
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    waits.sort();
+    eprintln!(
+        "shows after {shown:?}, whole after {whole:?}; strokes meanwhile: usually {:?} ms, at worst {:?} ms ({} looked at)",
+        waits.get(waits.len() / 2),
+        waits.last(),
+        waits.len()
+    );
+    assert!(shown.is_some() && whole.is_some());
+}
+
+/// A stroke held into a circle and moved about, then its handle dragged: the other sees
+/// the shape at most a few times, not once a move, and ends with the same picture.
+#[test]
+fn a_snapped_shape_isnt_drawn_over_and_over_there() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    host.s.tool = Tool::Brush;
+    host.s.settings.quick_shape = true;
+    host.s.settings.shape_hold_ms = 300;
+    // (on a layer of the host's own that takes paint)
+    host.s.actions.push(Action::NewLayer);
+    until(&mut [&mut host, &mut guest], 20, "a layer", |a| {
+        a[0].shared() == 6 && a[1].shared() == 6
+    });
+    settle(&mut [&mut host, &mut guest], 200);
+    let at = |x: f32, y: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    let round = |i: i32| {
+        let a = i as f32 / 60.0 * std::f32::consts::TAU;
+        (600.0 + 150.0 * a.cos(), 400.0 + 150.0 * a.sin())
+    };
+    let (x, y) = round(0);
+    host.e.pointer(&mut host.s, Phase::Down, at(x, y, 0));
+    for i in 1..=60 {
+        let (x, y) = round(i);
+        host.e
+            .pointer(&mut host.s, Phase::Move, at(x, y, i as u32 * 8));
+        host.tick();
+    }
+    let t = Instant::now();
+    while !host.e.shape.snapped {
+        assert!(t.elapsed() < Duration::from_secs(10), "it snaps");
+        host.tick();
+        guest.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // held, and moved about a little for a second and a half
+    let before = host.e.together.stats.live_sent;
+    for i in 0..150u32 {
+        let (x, y) = (750.0 + (i % 30) as f32, 400.0 + (i % 7) as f32);
+        host.e
+            .pointer(&mut host.s, Phase::Move, at(x, y, 2000 + i * 10));
+        host.tick();
+        guest.tick();
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    let sent = host.e.together.stats.live_sent - before;
+    assert!(sent < 60, "{sent} messages for one held shape");
+    host.e
+        .pointer(&mut host.s, Phase::Up, at(770.0, 403.0, 4000));
+    same(&mut host, &mut guest, "the circle there");
+    // a handle dragged: the pixels go once it's let go
+    let h = host.e.shape_edit.as_ref().map(super::super::edit_handles);
+    let h = h.expect("its handles")[0];
+    settle(&mut [&mut host, &mut guest], 300);
+    let tiles = guest.e.together.stats.edits.len();
+    host.e.pointer(&mut host.s, Phase::Down, at(h.0, h.1, 5000));
+    for i in 1..60u32 {
+        let d = i as f32;
+        host.e
+            .pointer(&mut host.s, Phase::Move, at(h.0 + d, h.1 + d, 5000 + i * 8));
+        host.tick();
+        guest.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(guest.e.together.stats.edits.len(), tiles, "nothing yet");
+    host.e
+        .pointer(&mut host.s, Phase::Up, at(h.0 + 60.0, h.1 + 60.0, 6000));
+    same(&mut host, &mut guest, "the reshaped circle there");
+}
+
 /// Focus lines made by the host reach the guest as the same picture, and so does a drag of
 /// their handle (the lines drawn again there, kept as one step).
 #[test]

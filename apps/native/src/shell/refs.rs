@@ -570,9 +570,12 @@ const FLOAT_MIN: (f32, f32) = (320.0, 410.0);
 
 /// The reference in a window of its own over everything: its title bar moves it, its corner
 /// sizes it.
-pub fn float_window(f: &mut Frame, win: Rect, s: &mut State) {
+///
+/// Its place the corner too where no side panel shows (`panel`: one does; the canvas-first
+/// interface has none): it would show nowhere otherwise, "Pop out" with it.
+pub fn float_window(f: &mut Frame, win: Rect, panel: bool, s: &mut State) {
     let l = &s.settings.reference;
-    if l.place != "float" || !l.shown {
+    if !l.shown || !(l.place == "float" || (l.place == "corner" && !panel)) {
         return;
     }
     let fl = l.float;

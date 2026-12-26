@@ -86,6 +86,10 @@ pub enum Frame {
         /// the joiner shows the supporter badge (S17-T12)
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         badge: bool,
+        /// the joiner takes [`Frame::Numbered`] for its own edits (versions before it get
+        /// them back whole)
+        #[serde(default)]
+        receipts: bool,
     },
     /// host → joiner: you're in; who is here (in the order they came); the last edit's
     /// number; what the host has seen of each author; edits the joiner missed
@@ -109,6 +113,12 @@ pub enum Frame {
     },
     /// host → everyone: edit number `seq`
     Ordered(Ordered),
+    /// host → an edit's author, instead of the edit itself (they have it: sent back whole, a
+    /// pasted picture took a slow connection twice): their edit `n` is number `seq`
+    Numbered {
+        seq: u64,
+        n: u64,
+    },
     /// one member to another, through the host (which sets `from`): e.g. the project for
     /// someone who just joined. Not numbered, not kept.
     Direct {
@@ -198,9 +208,22 @@ mod tests {
             addr: EndpointAddr::new(key.public()),
             resume: None,
             badge: true,
+            receipts: true,
         };
         let back: Frame = serde_json::from_str(&serde_json::to_string(&hello).unwrap()).unwrap();
         assert!(matches!(back, Frame::Hello { badge: true, .. }));
+        // (a version from before receipts: it gets its edits back whole)
+        let old = r#"{"t":"hello","project":"p","proof":"x","name":"Bo","addr":ADDR}"#;
+        let addr = serde_json::to_string(&EndpointAddr::new(SecretKey::generate().public()));
+        let old = old.replace("ADDR", &addr.unwrap());
+        let back: Frame = serde_json::from_str(&old).unwrap();
+        assert!(matches!(
+            back,
+            Frame::Hello {
+                receipts: false,
+                ..
+            }
+        ));
         assert!(crate::Identity::generate().with_badge(true).badge());
     }
 

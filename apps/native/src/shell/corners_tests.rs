@@ -595,6 +595,34 @@ fn the_colour_cards_mixer_is_a_page_of_the_card() {
     assert!(sh.rect("mixer/pad").is_none(), "the square's page");
 }
 
+/// The Reference with its usual place, the corner of a side panel this interface doesn't
+/// have: it shows all the same (in its own window), with no picture yet too, and says where
+/// else it can go.
+#[test]
+fn the_reference_shows_without_a_side_panel() {
+    let mut sh = Shot::new(demo(Workspace::Draw), 1440.0, 900.0);
+    assert_eq!(sh.s.settings.reference.place, "corner");
+    sh.s.tooling.refs.pics.clear();
+    crate::shell::refs::toggle(&mut sh.s);
+    assert!(sh.s.settings.reference.shown);
+    sh.pass();
+    let hit = |sh: &Shot, n: &str| {
+        let n = format!("refs/float/{n}");
+        sh.s.panel.hits.iter().find(|h| h.0 == n).map(|h| h.1)
+    };
+    let add = hit(&sh, "add").expect("Add…, in its window");
+    assert!(sh.win().contains(add.x, add.y), "{add:?}");
+    sh.click("refs/float/add");
+    let asked = crate::shell::engine::files::REF_ADD;
+    assert!(
+        sh.others.iter().any(|a| a == asked),
+        "a picture can be added"
+    );
+    // put away with its ×
+    sh.click("refs/float/hide");
+    assert!(!sh.s.settings.reference.shown);
+}
+
 /// #1115, #1116, #1167: the Layers card's + adds a layer at once; ▾ beside it opens the
 /// other kinds from the button, as a popover comes: under it, its right edge on the
 /// button's (the owner's choice, 2026-12-20, over #1115's beside-the-card).

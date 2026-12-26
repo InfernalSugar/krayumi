@@ -620,6 +620,12 @@ fn reshape_preview(e: &mut Engine, layer: u32, id: &str, next: Vec<LineStroke>) 
 }
 
 /// Edit Shape: the reshaped stroke kept, one undo step.
+/// Strokes are being dragged or reshaped: what's on the layer changes with every move, and
+/// counts once they're let go.
+pub fn dragging(e: &Engine) -> bool {
+    e.tools.lines.live.is_some()
+}
+
 pub fn reshape_end(e: &mut Engine) {
     finish(e);
 }
