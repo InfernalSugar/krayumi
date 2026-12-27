@@ -161,6 +161,8 @@ pub struct Row {
 #[derive(Debug, Clone, Default)]
 pub struct TogetherUi {
     pub open: bool,
+    /// the start page's window: Host or Join
+    pub start: crate::shell::together_start::Start,
     /// the dialog was up at the last pass (a click elsewhere puts it away)
     was_open: bool,
     /// this person's name, as others see it
@@ -757,6 +759,19 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     {
         start(e, s, how);
     }
+    // (hosting or joining asked for on the start page: its canvas is there now)
+    if !s.home.shown
+        && s.project.asking.is_none()
+        && let Some(next) = s.together.start.next.take()
+    {
+        use crate::shell::together_start::Next;
+        s.together.open = true;
+        let op = match next {
+            Next::Host => ops::HOST,
+            Next::Join => ops::JOIN,
+        };
+        apply(e, s, &Action::Other(op.into()));
+    }
     if !e.together.live() {
         e.together.notes_sent = None;
         return false;
@@ -1024,6 +1039,9 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             s.together.busy = false;
             s.together.error.clear();
             s.together.can_rejoin = false;
+            // (joined from the start page: the shared canvas in its place)
+            s.together.start.open = false;
+            s.home.hide();
             if e.together.print_invite && info.host {
                 use std::io::Write;
                 let mut o = std::io::stdout();

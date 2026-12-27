@@ -90,6 +90,17 @@ fn screens() -> Vec<(String, State)> {
             s.dialogs.new_project.show(&s.settings.clone());
             s.dialogs.new_project.custom = true;
         }),
+        ("live collaboration: host", |s| {
+            s.home.shown = true;
+            crate::shell::together_start::show(s);
+            s.together.start.step = crate::shell::together_start::Step::Host;
+            s.together.start.canvas = usize::MAX;
+        }),
+        ("live collaboration: join", |s| {
+            s.home.shown = true;
+            crate::shell::together_start::show(s);
+            s.together.start.step = crate::shell::together_start::Step::Join;
+        }),
         ("about", |s| s.dialogs.about.open = true),
         (
             "project settings",

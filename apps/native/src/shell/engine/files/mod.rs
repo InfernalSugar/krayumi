@@ -1249,6 +1249,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             // canvas, and there isn't one)
             if s.home.shown {
                 s.together.open = false;
+                s.together.start.next = None;
             }
             e.files.then = None;
         }

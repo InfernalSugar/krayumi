@@ -1861,6 +1861,17 @@ pub fn wants_cursor(s: &State, card: Rect, at: Option<(f32, f32)>) -> bool {
         && !s.home.shown
 }
 
+/// Whether (x, y) on screen is over the paper, however it's moved, turned or flipped (true
+/// while its size isn't known yet).
+pub fn on_paper(s: &State, card: Rect, x: f32, y: f32) -> bool {
+    let (w, h) = s.tooling.guides_for;
+    if w == 0 || h == 0 {
+        return true;
+    }
+    let (px, py) = s.view.to_doc(card, x, y);
+    (0.0..w as f32).contains(&px) && (0.0..h as f32).contains(&py)
+}
+
 /// Where the brush's outline may show: the paper as it is on screen (its corners' box,
 /// turned or not), inside the canvas's card. A big brush's ring held near the paper's edge
 /// no longer spreads over the interface round it (#1169: an eraser's ring over the brush
@@ -2839,5 +2850,26 @@ mod cursor_tests {
         assert_eq!(tool_cursor(Tool::Brush), ToolCursor::Outline);
         assert_eq!(tool_cursor(Tool::Fill), ToolCursor::Crosshair);
         assert_eq!(tool_cursor(Tool::Hand), ToolCursor::Hand);
+    }
+
+    /// Off the paper the system's arrow shows; on it, moved, zoomed and turned, the brush's.
+    #[test]
+    fn the_paper_is_known_however_its_turned() {
+        let mut s = State::demo();
+        let card = Rect::new(0.0, 0.0, 1000.0, 800.0);
+        s.tooling.guides_for = (400, 200);
+        for angle in [0.0f32, 0.6, 3.0] {
+            for flip in [false, true] {
+                (s.view.angle, s.view.flip, s.view.zoom) = (angle, flip, 0.8);
+                let on = |x: f32, y: f32| {
+                    let (sx, sy) = s.view.to_screen(card, x, y);
+                    on_paper(&s, card, sx, sy)
+                };
+                assert!(on(200.0, 100.0) && on(4.0, 4.0) && on(396.0, 196.0));
+                assert!(!on(-6.0, 100.0) && !on(200.0, 206.0) && !on(410.0, -9.0));
+            }
+        }
+        s.tooling.guides_for = (0, 0);
+        assert!(on_paper(&s, card, 1.0, 1.0), "its size not known yet");
     }
 }

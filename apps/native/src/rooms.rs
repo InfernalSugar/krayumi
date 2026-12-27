@@ -74,7 +74,11 @@ pub fn clean_code(text: &str) -> Option<String> {
 pub fn tick(s: &mut State) {
     let net = &mut s.hub.net;
     let r = &mut s.together.rooms;
-    if s.together.open && s.account.linked && r.list.is_none() && !net.busy(LIST) {
+    if (s.together.open || s.together.start.open)
+        && s.account.linked
+        && r.list.is_none()
+        && !net.busy(LIST)
+    {
         net.get(LIST, "/api/app/rooms");
     }
     if let Some(a) = net.take(LIST) {

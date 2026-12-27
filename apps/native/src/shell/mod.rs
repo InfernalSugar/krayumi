@@ -155,6 +155,7 @@ pub mod style_ui;
 pub mod tabs_ui;
 pub mod timesheet_ui;
 pub mod titles_ui;
+pub mod together_start;
 pub mod together_ui;
 pub mod tone_ui;
 pub mod tools;
@@ -316,6 +317,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         drills_ui::build(f, win, win, s);
         tabs_ui::confirm(f, win, s);
         dialogs::build(f, win, s);
+        together_start::window(f, win, s);
         // (the first time: the tour offered over the start page)
         tour::build(f, win, s);
         crash_ui::window(f, win, s);
@@ -613,6 +615,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     redraw_ui::build(f, win, s);
     beats_ui::build(f, win, s);
     film_ui::build(f, win, s);
+    together_start::away(f, s);
     together_ui::build(f, s);
     tabs_ui::confirm(f, win, s);
     dialogs::build(f, win, s);
@@ -5523,12 +5526,16 @@ fn run_window_once(
             ui.over_overlay(x, y)
                 || (drag != Drag::Engine && s.canvas_ui.iter().any(|r| r.contains(x, y)))
         });
+        // (off the paper, on the background round it: the system's arrow too, so it's never
+        // lost; what's being dragged keeps its own)
+        let off_paper = drag == Drag::None
+            && cursor_at.is_some_and(|(x, y)| !canvas::on_paper(&s, canvas_rect, x, y));
         let mut outline_quads = canvas::cursor_quads(
             &s,
             canvas_rect,
             outline_at,
             drag == Drag::Engine,
-            space || over_ui || zoom_key,
+            space || over_ui || zoom_key || off_paper,
             ui.scale,
         );
         // (a steadied stroke: where its line is heading, under the outline)
@@ -5563,7 +5570,9 @@ fn run_window_once(
         );
         // each other tool's own pointer: a crosshair and its icon, or the hand while Space
         // is held
-        if !over_ui {
+        // (the hand moves the view from anywhere: it stays a hand off the paper)
+        let hand = space || turn_key || zoom_key || s.tool == crate::state::Tool::Hand;
+        if !over_ui && (!off_paper || hand) {
             outline_quads.extend(canvas::tool_cursor_quads(
                 &s,
                 canvas_rect,

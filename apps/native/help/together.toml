@@ -17,8 +17,9 @@ about = [
   "A picture pasted onto the canvas shows for everyone straight away. The window says how you're connected: directly, or through a relay when your networks don't let you reach each other. A relay is much slower, so strokes always go first there, and a big picture shows roughly, then sharpens.",
 ]
 how = [
-  "Press Live collaboration at the top: in a project to share that one, or on the start page for a new canvas.",
-  "To host, start a session and share its code or QR. To join, enter someone's code.",
+  "On the start page, press Live collaboration and pick Host or Join. To host, pick a canvas and its size, then press Start hosting. To join, paste the code you were sent.",
+  "In a project, press Live collaboration at the top to share that project.",
+  "Send your code or its QR to the people you draw with.",
   "Draw: everyone sees each other's work as it happens.",
   "If a layer looks different from someone's screen, press Resync in the Live collaboration window.",
   "Press Leave when you're done.",
