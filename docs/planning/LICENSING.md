@@ -53,7 +53,7 @@ brush with new settings. Every picture it uses is either drawn from maths in its
 or one of the credited picture textures above. No letters, logos, characters or brand names.
 - The **Studio sets** (58 brushes in 7 sets, `packs/studio.ts`, pictures in
   `assets/brushes/gen/`) are free and open source like the rest of the app.
-- The **brush packs** (1,449 brushes in 39 packs) are Krayumi's own and **not open source**:
+- The **brush packs** (1,449 brushes in 68 packs) are Krayumi's own and **not open source**:
   their recipes live in a private repo (`krayumi-brush-packs`, all rights reserved), cloned
   into `tools/brush-pack/library/private/`, and build into `assets/brushes/packs/`;
   both folders are git-ignored. Builds without them simply have no packs.

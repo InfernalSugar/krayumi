@@ -6,9 +6,11 @@ files, and `qa.mjs` draws every brush with the real paint engine and checks it a
 budgets.
 
 - **Free:** the seven Studio sets, `packs/studio.ts` (58 brushes), open source with the app.
-- **Private:** the brush packs (1,449 brushes in 39 packs), part of the subscription. They
-  live in their own private repo, cloned here as `private/` (git-ignored); each pack is
-  `private/packs/<id>.ts` and `private/packs/index.ts` gives their order. They build into
+- **Private:** the brush packs (1,449 brushes in 68 packs of 20 to 25), part of the subscription. They
+  live in their own private repo, cloned here as `private/` (git-ignored). The brushes are
+  written a family a file, `private/packs/<id>.ts`; `private/sets.ts` regroups them by theme
+  into the packs people get, in order, each brush in exactly one (the tools check it and the
+  20 to 25, and give each brush and picture its pack's name). They build into
   `assets/brushes/packs/` (git-ignored, with its own `manifest.json` and `gen/`
   pictures), which the website and both apps add on when it is there. Without `private/`
   the tools build the free sets only. A free brush may not use a private pack's picture.
@@ -30,7 +32,8 @@ budgets.
 - **Names** are short, plain English, and unique across the whole library and the free
   brushes. Descriptions are one plain sentence saying what it is for.
 - **Ids**: pack ids and brush slugs use `a-z 0-9 -`. A brush's id is `<pack>-<slug>`, and
-  a picture's id starts with `<pack>-`.
+  a picture's id starts with `<pack>-`: in a private file, the family's id there, which
+  becomes the pack's in the build (`botanical-tulip` is built as `flowers-tulip`).
 
 ## A pack file
 

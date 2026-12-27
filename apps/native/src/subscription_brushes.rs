@@ -1,4 +1,4 @@
-//! Krayumi's own brush packs for subscribers (S17-T02): the private brush library (39 packs,
+//! Krayumi's own brush packs for subscribers (S17-T02): the private brush library (68 packs,
 //! 1,449 brushes), never part of the open-source app, downloaded from krayumi.com for a
 //! subscriber and shown in Brushes like the built-in ones, each pack its own category.
 //!
