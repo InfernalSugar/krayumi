@@ -1015,6 +1015,18 @@ pub(crate) fn edge_feedback(m: &drills::edges::EdgeMetrics) -> (Vec<Tip>, Option
             ),
         ));
     }
+    if m.doubled > 0.2 {
+        tips.push((
+            m.doubled,
+            tip(
+                "Drawn more than once",
+                "You went over some lines again. One line, even a wrong one, teaches your arm \
+                 more than three beside each other: ghost it, draw it once, leave it."
+                    .into(),
+                "one-confident-stroke",
+            ),
+        ));
+    }
     if m.steadiness < 0.75 {
         tips.push((
             1.0 - m.steadiness,

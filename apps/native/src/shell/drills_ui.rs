@@ -620,7 +620,7 @@ fn pictures_tab(
         x,
         y,
         rw,
-        "A run of pictures, a short time each, like a life-drawing class: catch the pose and the big shapes, then the next one comes by itself. Scored as quick sketches, with a summary at the end.",
+        "A run of pictures, a short time each, like a life-drawing class: catch the pose and the big shapes, then press Next for the next one. Scored as quick sketches, with a summary at the end.",
         12.0,
         kit::subtle(),
         500,

@@ -9,7 +9,7 @@
 use crate::svg::{Pt, pt};
 
 /// Darker than this is ink (a light pencil line counts, a smudge doesn't).
-const INK: u8 = 205;
+const INK: u8 = 232;
 /// A turn sharper than this between two pieces of an outline is a corner: two edges.
 const CORNER_DEG: f64 = 28.0;
 
@@ -35,6 +35,8 @@ pub struct EdgeMetrics {
     pub coverage: f64,
     /// ink that belongs to no line, 0 (none) to 1
     pub extra: f64,
+    /// how much of the lines was gone over more than once, 0 to 1 (searching for the line)
+    pub doubled: f64,
     /// the average gap from the lines, px
     pub off_px: f64,
     pub score: f64,
@@ -244,7 +246,7 @@ fn along(l: &[Pt], step: f64) -> Vec<(Pt, Pt)> {
 
 /// Scores a grey drawing (`w` × `h`, white paper) against the lines it should have. `marked`:
 /// the canvas shows where they go (their corners, points on them), so where they are counts
-/// in full; otherwise the drawing is by eye, and twice as far off is as good.
+/// in full; otherwise the drawing is by eye, and half as far again off is as good.
 pub fn measure(
     drawing: &[u8],
     w: usize,
@@ -255,7 +257,7 @@ pub fn measure(
     if lines.is_empty() || drawing.len() != w * h {
         return None;
     }
-    let loose = if marked { 1.0 } else { 2.0 };
+    let loose = if marked { 1.0 } else { 1.5 };
     let ink = |x: f64, y: f64| {
         let (x, y) = (x.round(), y.round());
         x >= 0.0
@@ -269,16 +271,32 @@ pub fn measure(
     let mut weight = 0.0;
     // (which ink belongs to a line: everything within reach of one)
     let mut near = vec![false; w * h];
-    for l in lines {
+    // (where each line itself runs: another one's ink isn't this one drawn twice)
+    let mut owner = vec![0u64; w * h];
+    for (k, l) in lines.iter().enumerate() {
+        let r = 7i64;
+        for (p, _) in along(l, STEP) {
+            let (cx, cy) = (p.x.round() as i64, p.y.round() as i64);
+            for y in (cy - r).max(0)..=(cy + r).min(h as i64 - 1) {
+                for x in (cx - r).max(0)..=(cx + r).min(w as i64 - 1) {
+                    owner[y as usize * w + x as usize] |= 1 << (k % 64);
+                }
+            }
+        }
+    }
+    for (k, l) in lines.iter().enumerate() {
+        let mine = 1u64 << (k % 64);
         let pts = along(l, STEP);
         let len: f64 = l.windows(2).map(|p| dist(p[0], p[1])).sum();
         let closed = dist(l[0], l[l.len() - 1]) < 1.0;
         let reach = (len * 0.12).clamp(14.0, 34.0) * loose;
         // the ink nearest each point, straight across the line: its middle's distance
         let mut off: Vec<Option<f64>> = Vec::with_capacity(pts.len());
+        let mut twice: Vec<bool> = Vec::with_capacity(pts.len());
         for &(p, d) in &pts {
             let n = pt(-d.y, d.x);
             let mut best: Option<f64> = None;
+            let mut runs = 0;
             let mut run: Option<f64> = None;
             let mut s = -reach;
             while s <= reach + 0.5 {
@@ -287,6 +305,11 @@ pub fn measure(
                     (true, None) => run = Some(s),
                     (false, Some(from)) => {
                         let mid = (from + s - 0.5) / 2.0;
+                        let (x, y) = (p.x + n.x * mid, p.y + n.y * mid);
+                        let i = y.round().max(0.0) as usize * w + x.round().max(0.0) as usize;
+                        if owner.get(i).is_none_or(|o| o & !mine == 0) {
+                            runs += 1;
+                        }
                         if best.is_none_or(|b| mid.abs() < b.abs()) {
                             best = Some(mid);
                         }
@@ -297,6 +320,7 @@ pub fn measure(
                 s += 0.5;
             }
             off.push(best);
+            twice.push(runs > 1);
             let r = reach.min(18.0 * loose) as i64;
             let (cx, cy) = (p.x.round() as i64, p.y.round() as i64);
             for y in (cy - r).max(0)..=(cy + r).min(h as i64 - 1) {
@@ -314,6 +338,9 @@ pub fn measure(
             ((10.0f64.max(len * 0.06)) / STEP) as usize
         };
         let inner = &off[skip.min(off.len() / 3)..off.len() - skip.min(off.len() / 3)];
+        let cut = skip.min(off.len() / 3);
+        let doubled = twice[cut..twice.len() - cut].iter().filter(|v| **v).count() as f64
+            / inner.len().max(1) as f64;
         let found: Vec<f64> = inner.iter().flatten().copied().collect();
         let coverage = found.len() as f64 / inner.len().max(1) as f64;
         let off_px = if found.is_empty() {
@@ -370,8 +397,16 @@ pub fn measure(
         sum.steadiness += len * steadiness;
         sum.ends += len * ends;
         sum.coverage += len * coverage;
+        sum.doubled += len * doubled;
         sum.off_px += len * off_px;
-        sum.score += len * coverage.powf(1.5) * (0.45 * accuracy + 0.35 * steadiness + 0.2 * ends);
+        let once = 1.0 - 0.45 * fade(1.0 - doubled, 0.1, 0.9);
+        // (a closed curve has no ends to reach: nothing given for them)
+        let drawn = if closed {
+            0.55 * accuracy + 0.45 * steadiness
+        } else {
+            0.45 * accuracy + 0.35 * steadiness + 0.2 * ends
+        };
+        sum.score += len * coverage.powf(1.5) * drawn * once;
     }
     let (mut all, mut stray) = (0usize, 0usize);
     for (v, n) in drawing.iter().zip(&near) {
@@ -387,6 +422,7 @@ pub fn measure(
         ends: sum.ends / weight,
         coverage: sum.coverage / weight,
         off_px: sum.off_px / weight,
+        doubled: sum.doubled / weight,
         extra,
         // (a little stray ink is a slip; half the drawing somewhere else isn't the drawing)
         score: sum.score / weight * fade(extra, 0.05, 0.6),

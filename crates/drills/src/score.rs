@@ -475,7 +475,7 @@ pub fn grade_round(
         Some(m) => {
             // (drawn by eye, with nothing on the canvas to aim for: how much it looks like the
             // target counts too)
-            let share = if target.guide.is_some() { 1.0 } else { 0.5 };
+            let share = if target.guide.is_some() { 1.0 } else { 0.8 };
             let s = share * (1.0 + 9.0 * m.score) + (1.0 - share) * grader_score;
             crate::js::round(s.clamp(1.0, 10.0) * 10.0) / 10.0
         }

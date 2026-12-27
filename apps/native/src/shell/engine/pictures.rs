@@ -176,7 +176,7 @@ impl Plan {
                 time_label(*secs)
             ),
             Plan::Gesture { secs, .. } => format!(
-                "Catch the pose or the big shapes in {}: the next picture comes by itself.",
+                "Catch the pose or the big shapes in {}, then on to the next picture.",
                 time_label(*secs)
             ),
         }
@@ -187,7 +187,7 @@ impl Plan {
             Plan::Gesture { .. } => &[
                 "Find the line of action first: one long curve through the whole subject.",
                 "Hang the big shapes on it with a few quick lines.",
-                "No details: when the time's up, the next picture comes.",
+                "No details: when the time's up it's scored, and Next brings the next picture.",
             ],
             _ => &[
                 "Block in the big shapes and where they sit on the page first.",
@@ -537,7 +537,8 @@ pub fn grade(
     sketch: bool,
     seed: u32,
 ) -> Option<(f64, feedback::Feedback)> {
-    if !strokes.iter().any(|s| !s.eraser) {
+    // (ink on the paper, whatever made it: Fill leaves no strokes)
+    if drawing.iter().filter(|v| **v < 240).count() < 12 {
         return None;
     }
     let (category, cat_name) = grade_category(&pic.found.category);

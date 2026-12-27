@@ -65,6 +65,7 @@ fn clean_lines_score_high_shaky_ones_low() {
         "warm-circles",
         "warm-flow-curves",
         "two-point-boxes",
+        "ellipse-pages",
     ] {
         for seed in [3, 11, 42, 77, 105] {
             let t = drills::target(id, seed, W as f64, H as f64).unwrap();
@@ -83,8 +84,14 @@ fn clean_lines_score_high_shaky_ones_low() {
     for (what, perfect, good, shaky, bad) in seen {
         assert!(perfect >= 9.3, "{what}: perfect {perfect}");
         assert!(good >= 6.5 && good <= perfect, "{what}: good {good}");
-        assert!((2.0..=6.5).contains(&shaky), "{what}: shaky {shaky}");
-        assert!(bad <= 4.5 && bad < shaky, "{what}: bad {bad}");
+        // (by eye, with nothing marked to aim for: a little kinder)
+        let kind = if what.starts_with("ellipse") {
+            1.6
+        } else {
+            0.0
+        };
+        assert!((2.0..=6.5 + kind).contains(&shaky), "{what}: shaky {shaky}");
+        assert!(bad <= 4.5 + kind && bad < shaky, "{what}: bad {bad}");
     }
 }
 
@@ -212,6 +219,32 @@ fn missing_and_stray_lines_count_against_it() {
     }
     assert!(of(&more) < of(&lines) - 3.0, "scribbles beside it");
     assert_eq!(score("warm-squares-angles", 42, &grey("")), 1.0, "nothing");
+}
+
+/// Light pencil counts as much as black pen; going over every line again costs, one line
+/// beside another of the target's doesn't.
+#[test]
+fn light_pencil_counts_and_searching_for_the_line_costs() {
+    for id in ["warm-squares-angles", "two-point-boxes"] {
+        let t = drills::target(id, 42, W as f64, H as f64).unwrap();
+        let lines = lines_of(&t.answer);
+        let once = by_hand(&lines, 0.4, 0.0, 0.0);
+        let light: Vec<u8> = once.iter().map(|v| 255 - (255 - v) / 6).collect();
+        let l = score(id, 42, &light);
+        assert!(l > 8.5, "{id}: {l}");
+        let mut again = lines.clone();
+        for l in &lines {
+            let d = ((l[1].x - l[0].x).hypot(l[1].y - l[0].y)).max(1.0);
+            let n = pt(-(l[1].y - l[0].y) / d * 11.0, (l[1].x - l[0].x) / d * 11.0);
+            again.push(l.iter().map(|p| pt(p.x + n.x, p.y + n.y)).collect());
+        }
+        let (one, two) = (
+            score(id, 42, &once),
+            score(id, 42, &by_hand(&again, 0.4, 0.0, 0.0)),
+        );
+        println!("{id}: light {l} once {one} twice {two}");
+        assert!(two < one - 2.0, "{id}: once {one}, twice {two}");
+    }
 }
 
 /// The cells filled with the Fill tool: no strokes at all, scored on their greys.
