@@ -734,6 +734,9 @@ mod tests {
         )
         .unwrap();
         assert!(g > b, "{g} vs {b}");
-        assert!(grade(&bad, &pic, Vec::new(), false, 1).is_none());
+        // (no strokes: Fill leaves none, and it's a drawing; blank paper is nothing)
+        assert!(grade(&bad, &pic, Vec::new(), false, 1).is_some());
+        let paper = vec![255; bad.len()];
+        assert!(grade(&paper, &pic, Vec::new(), false, 1).is_none());
     }
 }
