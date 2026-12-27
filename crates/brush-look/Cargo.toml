@@ -12,3 +12,7 @@ krayumi-brush-import = { path = "../brush-import" }
 hokusai = { version = "0.3", default-features = false, features = ["myb-json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+rayon = "1"

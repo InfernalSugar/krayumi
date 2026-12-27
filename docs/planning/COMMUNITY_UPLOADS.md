@@ -49,7 +49,7 @@ Limits are counted in **packs** and **MB**, not single brushes.
 If a subscription ends, nothing is deleted: the person can't upload again until they're back
 under the free limits.
 
-**What fits.** Krayumi's own 1,449 library brushes are 39 packs of 29–52 brushes (median 35),
+**What fits.** Krayumi's own 1,449 library brushes are 68 packs of 20–25 brushes,
 7.4 MB in all: about 5 KB a brush, because most are drawn from maths. Brushes brought in from
 Procreate or Photoshop carry real pictures. After conversion (grey, ≤ 1024 px) they're an
 estimated 50–300 KB a brush.

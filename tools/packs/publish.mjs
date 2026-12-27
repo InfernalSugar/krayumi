@@ -12,7 +12,8 @@
 //
 // The packs page on krayumi.com shows anyone what's in each pack; for papers, hoses and poses it
 // shows small pictures, which go with the pack when they're there: thumbs/<pack id>/<n>.png
-// (one per item, in order) beside the packs folder (`--thumbs <dir>` for another place).
+// (one per item, in order) beside the packs folder (`--thumbs <dir>` for another place), and
+// each pack's cover: covers/<pack id>.jpg (or .png) beside it (`--covers <dir>`).
 //
 // The site checks the pack, stores its files privately and signs it.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -31,6 +32,7 @@ if (dry) args.splice(args.indexOf("--dry"), 1);
 const remove = flag("--remove");
 const position = Number(flag("--position") ?? 0);
 const thumbsDir = flag("--thumbs");
+const coversDir = flag("--covers");
 const site = (process.env.KRAYUMI_SITE ?? "https://krayumi.com").replace(/\/+$/, "");
 const token = process.env.OFFICIAL_PACKS_TOKEN ?? "";
 if (!dry && !token) {
@@ -91,10 +93,21 @@ for (const dir of args) {
   const thumbs = [];
   for (let n = 0; existsSync(join(tdir, `${n}.png`)); n++)
     thumbs.push(readFileSync(join(tdir, `${n}.png`)).toString("base64"));
+  const cover = coverOf(coversDir ?? join(dirname(resolve(dir)), "..", "covers"), pack.id);
   const done = await send("POST", "/api/content-packs", {
     position,
     files: Object.fromEntries([...files].map(([k, v]) => [k, v.toString("base64")])),
     thumbs,
+    ...(cover ? { cover } : {}),
   });
   console.log(`${done.id} ${done.version}: ${what}`);
+}
+
+/** A pack's cover (base64), when there's one: <dir>/<id>.jpg or .png. */
+function coverOf(dir, id) {
+  for (const ext of ["jpg", "png"]) {
+    const f = join(dir, `${id}.${ext}`);
+    if (existsSync(f)) return readFileSync(f).toString("base64");
+  }
+  return undefined;
 }

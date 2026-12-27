@@ -3221,8 +3221,10 @@ name = "krayumi-brush-look"
 version = "0.1.0"
 dependencies = [
  "hokusai",
+ "image",
  "krayumi-brush",
  "krayumi-brush-import",
+ "rayon",
  "serde",
  "serde_json",
 ]

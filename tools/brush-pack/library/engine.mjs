@@ -21,26 +21,103 @@ export const HAS_PRIVATE = existsSync(PRIVATE_DIR);
 /** where the private packs' files go: a folder of their own, git-ignored */
 export const PACKS_OUT = join(ROOT, 'assets/brushes/packs');
 const { ORDER } = HAS_PRIVATE ? await import(join(PRIVATE_DIR, 'index.ts')) : { ORDER: [] };
+const SETS_FILE = join(PRIVATE_DIR, '..', 'sets.ts');
+/** the packs people get, each made of brushes from the families in `private/packs` (`null`: each family is a pack) */
+const SETS = HAS_PRIVATE && existsSync(SETS_FILE) ? (await import(SETS_FILE)).SETS : null;
+
+/** The fewest and the most brushes in a pack. */
+export const PACK_SIZE = [20, 25];
+
+/**
+ * The families regrouped into the packs of `sets`: each brush, and each picture it uses, takes
+ * its pack's name (`botanical-tulip` in `flowers` is `flowers-tulip`). A picture two packs use
+ * goes in both, so each pack has all it needs. Checked: every brush is in exactly one pack, and
+ * every pack has 20 to 25. `families`: packs as their files have them; `whole`: all of them are here.
+ */
+export function regroup(families, sets, whole = true) {
+	const family = new Map(families.map((f) => [f.id, f]));
+	const ownPics = new Map(
+		families.flatMap((f) => (f.textures ?? []).map((t) => [t.id, { t, slug: t.id.slice(f.id.length + 1), from: f.id }]))
+	);
+	const placed = new Map(); // a brush's old id → its pack
+	const drawnIn = new Map(); // a picture's old id → the pack that has it under its own name
+	const out = sets.map((set) => {
+		const taken = new Set();
+		// (two families can use one slug: the second says whose it is)
+		const name = (slug, from) => {
+			const id = taken.has(`${set.id}-${slug}`) ? `${set.id}-${from}-${slug}` : `${set.id}-${slug}`;
+			if (taken.has(id)) throw new Error(`${id} twice`);
+			taken.add(id);
+			return id;
+		};
+		const brushes = [];
+		for (const [from, list] of Object.entries(set.take)) {
+			const f = family.get(from);
+			if (!f) throw new Error(`pack ${set.id}: no family ${from}`);
+			for (const slug of list.trim().split(/\s+/)) {
+				const b = f.brushes.find((x) => x.id === `${from}-${slug}`);
+				if (!b) throw new Error(`pack ${set.id}: no brush ${from}-${slug}`);
+				if (placed.has(b.id)) throw new Error(`${b.id} is in ${placed.get(b.id)} and ${set.id}`);
+				placed.set(b.id, set.id);
+				brushes.push({ ...b, id: name(slug, from) });
+			}
+		}
+		if (brushes.length < PACK_SIZE[0] || brushes.length > PACK_SIZE[1])
+			throw new Error(`pack ${set.id}: ${brushes.length} brushes (${PACK_SIZE.join(' to ')})`);
+		taken.clear();
+		const textures = [];
+		const renamed = new Map();
+		for (const b of brushes) {
+			for (const k of ['grain', 'tip', 'dual']) {
+				const old = b.texture?.[k];
+				const pic = ownPics.get(old);
+				if (!pic) continue;
+				if (!renamed.has(old)) {
+					renamed.set(old, name(pic.slug, pic.from));
+					const again = drawnIn.has(old);
+					drawnIn.set(old, set.id);
+					textures.push({
+						...pic.t,
+						id: renamed.get(old),
+						name: again ? `${pic.t.name} (${set.name})` : pic.t.name
+					});
+				}
+				b.texture = { ...b.texture, [k]: renamed.get(old) };
+			}
+		}
+		return { id: set.id, name: set.name, description: set.description, brushes, textures, private: true };
+	});
+	const left = whole ? families.flatMap((f) => f.brushes).filter((b) => !placed.has(b.id)) : [];
+	if (left.length) throw new Error(`in no pack (sets.ts): ${left.map((b) => b.id).join(', ')}`);
+	return out;
+}
 
 /**
  * The packs, from their files (packs/studio.ts has the six free Studio sets; each private
- * pack is private/packs/<id>.ts). `only`: just the files of those packs (one pack's
- * mistakes don't stop another's runs). Private packs are marked `private: true`.
+ * family is private/packs/<id>.ts, regrouped into the packs of private/sets.ts). `only`: just
+ * the files those packs are made of (one's mistakes don't stop another's runs). Private packs
+ * are marked `private: true`.
  */
 async function loadPacks(only) {
+	const sets = SETS?.filter((s) => !only || only.includes(s.id));
+	const needed = sets ? new Set(sets.flatMap((s) => Object.keys(s.take))) : only && new Set(only);
 	const dirs = [[PACK_DIR, false], ...(HAS_PRIVATE ? [[PRIVATE_DIR, true]] : [])];
 	const out = [];
 	for (const [dir, priv] of dirs) {
 		for (const f of readdirSync(dir).filter((f) => f.endsWith('.ts') && f !== 'index.ts')) {
 			const id = f.slice(0, -3);
 			if (!priv && f !== 'studio.ts') throw new Error(`packs/${f}: a pack of the library goes in the private repo`);
-			if (only && priv && !only.includes(id)) continue;
+			if (only && priv && !needed.has(id)) continue;
 			const { PACKS } = await import(join(dir, f));
 			if (!Array.isArray(PACKS)) throw new Error(`${f}: export PACKS (an array of packs)`);
 			if (priv && (PACKS.length !== 1 || PACKS[0].id !== id))
 				throw new Error(`${f}: one pack, with the id "${id}"`);
 			out.push(...PACKS.map((p) => ({ ...p, private: priv })));
 		}
+	}
+	if (sets) {
+		const free = out.filter((p) => !p.private);
+		return [...free, ...regroup(out.filter((p) => p.private), sets, !only)];
 	}
 	const rank = (p) => (p.id.startsWith('studio-') ? -1 : ORDER.includes(p.id) ? ORDER.indexOf(p.id) : ORDER.length);
 	return out.sort((a, b) => rank(a) - rank(b) || (rank(a) === ORDER.length ? a.id.localeCompare(b.id) : 0));

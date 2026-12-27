@@ -293,7 +293,7 @@ pub fn tick(f: &mut Frame, s: &mut State) {
         a.started = Some(Instant::now());
         a.sub = if a.linked { sub::current() } else { None };
         // the subscription's brush packs: shown only while it's confirmed (read off the
-        // window's thread: 39 packs)
+        // window's thread: 68 packs)
         // (without it, the monthly packs kept from an earlier subscription still show)
         let on = a.sub.is_some();
         std::thread::spawn(move || sub_brushes::show(on));
