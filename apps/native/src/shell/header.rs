@@ -1,5 +1,5 @@
 //! The header: the mark and the project's title, the File and View menus, the workspace
-//! tabs, Undo and Redo, Draw together and Export (the design's FullApp header), and the bug
+//! tabs, Undo and Redo, Live collaboration and Export (the design's FullApp header), and the bug
 //! button in the top-right corner (Report a bug, `shell/bug_ui.rs`).
 
 use krayumi_gpu::Quad;
@@ -227,6 +227,8 @@ pub struct HeaderLayout {
     pub tabs: [Rect; crate::settings::MAX_WORKSPACES],
     /// the Simple | Studio switch, left of Undo
     pub mode: Rect,
+    /// the level bar (S17-T22), left of the switch (none: hidden in Settings)
+    pub xp: Rect,
     pub undo: Rect,
     pub redo: Rect,
     pub together: Rect,
@@ -303,7 +305,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             + 8.0;
         let together = match &s.together.info {
             Some(i) => format!("Together · {}", i.members.len()),
-            None => "Draw together".to_string(),
+            None => "Live collaboration".to_string(),
         };
         let right = 2.0 * (44.0 + 8.0)
             + w(f, &together)
@@ -313,6 +315,11 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
             + 36.0
             + if r.w >= MODE_MIN_W {
                 crate::shell::mode::switch_width(f) + 12.0
+            } else {
+                0.0
+            }
+            + if s.settings.show_xp && r.w >= MODE_MIN_W {
+                crate::shell::xp_ui::BAR_W + 8.0
             } else {
                 0.0
             };
@@ -386,12 +393,12 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     menu_button(f, s, VIEW_MENU, l.view, &view_text);
     menu_button(f, s, HELP_MENU, l.help, &help_text);
 
-    // ---- right: Undo, Redo, Draw together, Export, and the bug in the corner ----
+    // ---- right: Undo, Redo, Live collaboration, Export, and the bug in the corner ----
     let export_text = f.lay_out("Export", &label(t.on_coral), None);
     // (in a session: how many are here)
     let together = match &s.together.info {
         Some(i) => format!("Together · {}", i.members.len()),
-        None => "Draw together".to_string(),
+        None => "Live collaboration".to_string(),
     };
     let together_text = f.lay_out(&together, &label(t.ink), None);
     l.bug = Rect::new(r.right() - 44.0, cy - 22.0, 44.0, 44.0);
@@ -423,6 +430,17 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     if mw > 0.0 {
         crate::shell::mode::switch(f, l.mode, s);
     }
+    // the level bar (S17-T22): left of the switch (a narrow window: no room for it, as for
+    // the switch)
+    l.xp = if s.settings.show_xp && r.w >= MODE_MIN_W {
+        let w = crate::shell::xp_ui::BAR_W;
+        Rect::new(l.mode.x - 8.0 - w, cy - 22.0, w, 44.0)
+    } else {
+        Rect::new(l.mode.x, cy - 22.0, 0.0, 44.0)
+    };
+    if l.xp.w > 0.0 {
+        crate::shell::xp_ui::bar(f, l.xp, s);
+    }
     if icon_button(f, "header/undo", l.undo, UNDO, "Undo (Ctrl+Z)", s.can_undo) {
         s.actions.push(Action::Undo);
     }
@@ -431,7 +449,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         s.actions.push(Action::Redo);
     }
     if show_together && text_button(f, "header/together", l.together, &together_text, lilac()) {
-        s.actions.push(Action::Other("Draw together".into()));
+        s.actions.push(Action::Other("Live collaboration".into()));
     }
     if text_button(f, "header/export", l.export, &export_text, t.coral) {
         s.actions.push(Action::File("Export…".into()));
@@ -447,8 +465,8 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
         .take(crate::settings::MAX_WORKSPACES)
         .map(|w| (w.id.clone(), w.name.clone()))
         .collect();
-    // (between Help, the last menu, and Undo)
-    let room = (l.mode.x - l.help.right() - 24.0).max(120.0);
+    // (between Help, the last menu, and the level bar or Undo)
+    let room = (l.xp.x - l.help.right() - 24.0).max(120.0);
     let natural: Vec<f32> = defs
         .iter()
         .map(|(_, n)| f.lay_out(n, &label(t.ink), None).width + 32.0)
@@ -456,7 +474,7 @@ pub fn build(f: &mut Frame, r: Rect, s: &mut State) {
     let gaps = (defs.len().saturating_sub(1)) as f32 * 4.0 + 8.0;
     let widths = fit_widths(&natural, room - gaps);
     let total = widths.iter().sum::<f32>() + gaps;
-    let free = (l.mode.x - l.help.right() - total).max(0.0);
+    let free = (l.xp.x - l.help.right() - total).max(0.0);
     l.tablist = Rect::new(l.help.right() + free / 2.0, cy - 24.0, total, 48.0);
     let tl = l.tablist;
     f.put(Quad::rect(tl.x, tl.y, tl.w, tl.h, tablist()).radius(16.0));
@@ -570,6 +588,7 @@ pub(crate) fn menus(f: &mut Frame, s: &mut State) {
     let mut recent_picked = Vec::new();
     // (Versions… only for a project with a file)
     let has_file = s.project.path.is_some();
+    let always_saved = s.settings.always_save;
     // the scripts (#404), after Actions… (none while every plugin is off)
     // (and the action plugins switched on)
     let scripts = if s.settings.plugins_all_off {
@@ -581,10 +600,15 @@ pub(crate) fn menus(f: &mut Frame, s: &mut State) {
     };
     let mut script_picked = Vec::new();
     let picked = f.menu(FILE_MENU, |m| {
+        // (a long list: a sensible height, the rest scrolls)
+        m.max_height(crate::shell::corners::MENU_MAX_H);
         for (text, hint) in FILE_ITEMS {
             if text.is_empty() {
                 m.separator();
             } else if *text == files::VERSIONS && !has_file {
+                continue;
+            } else if *text == files::SAVE && always_saved {
+                // (always saved, #1144: nothing to save by hand; Ctrl+S still saves now)
                 continue;
             } else {
                 m.item(text, hint);
@@ -675,8 +699,13 @@ pub(crate) fn menus(f: &mut Frame, s: &mut State) {
     if let Some(item) = picked {
         view_item(s, &item);
     }
+    // (Suggest a feature is the subscribers': shown only to them)
+    let subscriber = crate::looks::subscriber();
     let picked = f.menu(HELP_MENU, |m| {
         for (text, hint) in HELP_ITEMS {
+            if *text == SUGGEST && !subscriber {
+                continue;
+            }
             if text.is_empty() {
                 m.separator();
             } else {
@@ -709,6 +738,8 @@ pub(crate) fn file_item(s: &mut State, item: String) {
         crate::shell::engine::colours::TO_P3
         | crate::shell::engine::colours::TO_SRGB
         | crate::shell::engine::colours::READ_AS_OTHER => s.actions.push(Action::Other(item)),
+        // (drawing together: asked first, as going to another project is)
+        START_PAGE if s.together.info.is_some() => s.actions.push(Action::File(item)),
         START_PAGE => s.home.show_from_studio(),
         "Actions…" => s.actions_ui = true,
         _ => s.actions.push(Action::File(item)),
@@ -724,7 +755,11 @@ pub(crate) fn view_item(s: &mut State, item: &str) {
         crate::shell::mixer_ui::ITEM => crate::shell::mixer_ui::toggle(s),
         crate::shell::views_ui::ITEM => {
             s.facing = false;
-            crate::shell::views_ui::toggle(s)
+            crate::shell::views_ui::toggle(s);
+            // (made: its window, to say how it shows, #1161)
+            if let Some(sp) = s.split.as_mut() {
+                sp.panel = true;
+            }
         }
         crate::shell::views_ui::FACING => crate::shell::views_ui::toggle_facing(s),
         TRIM_SHOWN => s.settings.trim_guides = !s.settings.trim_guides,
@@ -767,6 +802,7 @@ pub(crate) fn help_item(s: &mut State, item: &str) {
             s.dialogs.settings.section = 3;
         }
         ABOUT => s.dialogs.about.open = true,
+        SUGGEST if !crate::looks::subscriber() => {}
         SUGGEST => crate::shell::account_ui::open_in_browser(&format!(
             "{}/ideas",
             crate::community::site()
@@ -826,7 +862,7 @@ fn icon_button(
     enabled && res.clicked
 }
 
-/// A 44-tall filled button with text (Draw together, Export): true when clicked.
+/// A 44-tall filled button with text (Live collaboration, Export): true when clicked.
 fn text_button(f: &mut Frame, name: &str, rect: Rect, text: &Laid, fill: [f32; 4]) -> bool {
     let t = f.theme();
     let res = f.interact(id(name), rect);
@@ -889,12 +925,12 @@ pub(crate) mod harness {
             let r = Renderer2d::new(&gpu).unwrap();
             let mut ui = Ui::new(1.0);
             ui.text.wait_for_fonts();
-            Some(Harness {
-                r,
-                ui,
-                s: State::demo(),
-                gpu,
-            })
+            let mut s = State::demo();
+            // (no motion: a menu is where it ends up at once, whatever the time between
+            // passes)
+            s.settings.reduce_motion = true;
+            ui.reduce_motion = true;
+            Some(Harness { r, ui, s, gpu })
         }
 
         /// One pass of the header and the tool column (where the workspace has one).
@@ -961,10 +997,16 @@ pub(crate) mod harness {
             });
         }
 
-        /// Settled: a pass with no input draws nothing.
+        /// Settled: once what's moving (a menu fading away) has finished, a pass with no
+        /// input draws nothing (never redrawing for ever).
         pub fn idle(&mut self) -> bool {
-            self.pass();
-            self.pass().is_none()
+            for _ in 0..60 {
+                if self.pass().is_none() {
+                    return true;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            false
         }
 
         /// What's on screen, as PNG in the `PP_SAVE` folder (if set).
@@ -1021,6 +1063,8 @@ mod tests {
         assert!(l.file.right() < l.view.x && l.view.right() < l.tablist.x);
         assert!(l.tablist.right() < l.undo.x && l.undo.right() < l.redo.x);
         assert!(l.tablist.right() <= l.mode.x && l.mode.right() < l.undo.x);
+        // the level bar (S17-T22) between the tabs and the switch
+        assert!(l.xp.w > 0.0 && l.tablist.right() <= l.xp.x && l.xp.right() < l.mode.x);
         assert!(l.redo.right() < l.together.x && l.together.right() < l.export.x);
         assert!(l.export.right() < l.bug.x && (l.bug.w, l.bug.h) == (44.0, 44.0));
         assert!(
@@ -1317,10 +1361,10 @@ mod tests {
         let onion = h.s.onion;
         h.click_in(view);
         h.pass();
-        h.click(
-            view.x + 60.0,
-            item_y(view.bottom() + 6.0, VIEW_ITEMS, "Onion skin"),
-        );
+        let item =
+            h.ui.rect_of(&format!("{VIEW_MENU}/text/Onion skin"))
+                .expect("Onion skin in the View menu");
+        h.click(item.x + 40.0, item.y + item.h / 2.0);
         assert_eq!(h.s.onion, !onion);
         assert!(h.idle());
     }

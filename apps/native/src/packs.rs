@@ -45,6 +45,8 @@ fn read() -> Library {
     dirs.push((paths::packs_dir(), Source::User));
     // Krayumi's own, downloaded for a subscriber (S17-T04)
     dirs.push((paths::subscription_packs_dir(), Source::User));
+    // got from the community in the Hub
+    dirs.push((paths::hub_packs_dir(), Source::User));
     let lib = packs::load(&dirs);
     for (p, why) in &lib.problems {
         eprintln!("krayumi: pack {} left out: {why}", p.display());

@@ -113,7 +113,7 @@ how = [
   "Press U, or pick Shape on the tool rail (it's on the Everything workspace's rail).",
   "Click the chip at the canvas's foot and choose Line, Rectangle, Ellipse or Polygon (− / + for the sides).",
   "Turn Shape layer on or off on the chip.",
-  "Drag on the canvas to draw the shape. Hold Shift for a square, circle or 45° line.",
+  "Drag on the canvas to draw the shape. Hold Shift for a square, a circle or a line in 15° steps.",
   "For a shape layer, right-click it › Change the shape… to adjust its fill, outline, corners and size later.",
 ]
 uses = [
@@ -125,7 +125,7 @@ notes = [
   "Painting directly on a shape layer turns it into pixels.",
 ]
 tips = [
-  "The Pen path's settings make a shape layer from any path you draw, for custom shapes.",
+  "The Pen tool's settings make a shape layer from any path you draw, for custom shapes.",
   "Hold the pen still at the end of a Brush stroke for a hand-drawn shape that snaps clean (QuickShape).",
 ]
 demo = "shape"
@@ -209,7 +209,7 @@ about = [
 how = [
   "Pick the Text tool, click on the canvas and type.",
   "Open the Text settings (the gear on the pill) and drag Arc.",
-  "Or draw a shape layer first (Shape tool with Shape layer on, or a closed Pen path), then press Along a shape.",
+  "Or draw a shape layer first (Shape tool with Shape layer on, or a closed Pen tool), then press Along a shape.",
   "Press Straight to make it a straight line again.",
 ]
 uses = [

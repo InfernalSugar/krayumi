@@ -366,7 +366,8 @@ pub fn sync_with(
     let check = |dir: &Path, l: &Listed| load_pack(dir, l).map(|_| ());
     sync_from(
         &PackSource {
-            list: "/api/subscription/brushes",
+            // (only the packs chosen with Get, on the hub's Resources page)
+            list: "/api/subscription/brushes?chosen=1",
             file: "/api/subscription/brushes/file",
             header: HEADER,
             limits: (MAX_FILE_BYTES, MAX_PACK_BYTES),
@@ -705,7 +706,7 @@ mod tests {
                 let path = first.split(' ').nth(1).unwrap_or("").to_string();
                 let (code, body) = if !auth {
                     (401, b"{}".to_vec())
-                } else if path == "/api/subscription/brushes" {
+                } else if path.split('?').next() == Some("/api/subscription/brushes") {
                     (status, list.clone())
                 } else if let Some(h) = path.strip_prefix("/api/subscription/brushes/file/") {
                     seen.lock().unwrap().push(h.to_string());

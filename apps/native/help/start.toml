@@ -127,7 +127,7 @@ where = [
 demo = "change-the-past"
 about = [
   "In most apps, changing a stroke you drew a while ago means undoing everything since. Here every stroke is kept with its points and brush, so the layer can be drawn again with one stroke changed and every later stroke exactly as you drew it.",
-  "The Strokes side of the History tab lists the active layer's strokes, newest at the top, each with a small picture, its brush, size and opacity. Click one to pick it: the canvas marks it, and its card opens. A stroke picked on the canvas with Select line (Shift+V) opens the same card.",
+  "The Strokes side of the History tab lists the active layer's strokes, newest at the top, each with a small picture, its brush, size and opacity. Click one to pick it: the canvas marks it, and its card opens. A stroke picked on the canvas with Vector select (Shift+V) opens the same card.",
   "Each change is one undo step; dragging a slider is one step too. Pressure makes the whole stroke lighter or firmer, always from the pressure it was drawn with, so you can go back to As drawn.",
   "When other paint goes over strokes (a filter, a distort or warp, liquify…), those strokes become plain pixels: they can't be drawn again exactly any more. The tab says how many. The rest stay editable, and undoing that paint makes them editable again.",
 ]
@@ -209,6 +209,7 @@ where = [
 ]
 about = [
   "The start page is where Krayumi opens. It shows your recent projects, so you can pick up where you left off, and ways to start a new project: common sizes and templates, or Custom for any size, frame rate, colour space (sRGB or Display P3) and colour depth (8 or 16 bits a channel). Pen test checks your pen's pressure and tilt.",
+  "Below your projects are two more rows. Drawn with friends lists the projects you drew in together with other people; Live collaboration, beside it and at the top of the page, opens a new canvas and the window where you start a session or join one with a code. In the cloud lists the projects you saved to your Krayumi account: click one to open it (from this computer if it's here, or from the Cloud window). Signed out, the row has a card to sign in.",
 ]
 how = [
   "Click the coral pencil at the top left, or File › Start page.",
@@ -227,6 +228,8 @@ related = [
 keywords = [
   "home",
   "recent",
+  "cloud",
+  "friends",
 ]
 
 [[feature]]
@@ -359,38 +362,88 @@ keywords = [
 ]
 
 [[feature]]
-id = "start.command-palette"
-title = "Command palette"
+id = "start.quick-find-keyboard"
+title = "Quick find: the on-screen keyboard"
 area = "start"
-summary = "Press Ctrl+Space and type what you want to do: blur, flip, new layer, onion. Every tool, shortcut, menu item, filter, adjustment, layer action, settings page and Help card is there. Enter runs it; Alt+Enter opens its Help."
+summary = "The keyboard button in Quick find's search pill brings up a keyboard along the foot of the window, made for the pen: tap the letters to type, or draw across a word's letters in one stroke and the whole word is typed."
+where = [
+  "key:command-palette",
+]
+show = "palette/keyboard"
+way = [
+  "Ctrl+Space",
+  "The keyboard button in the pill",
+]
+about = [
+  "Drawing with a pen, the real keyboard is often out of reach. Press the keyboard button at the right of Quick find's pill and a keyboard slides up at the foot of the window, with large keys you can hit with the pen, a finger or the mouse.",
+  "Tap a key to type it. Space, ⌫ (take back a letter) and Clear (start again) are along the bottom; Done puts the keyboard away, and the button in the pill brings it back.",
+  "Or draw across the letters of a word without lifting the pen, from its first letter to its last: the keys you pass light up, and when you lift, the word is typed. The stroke is read against the words Quick find knows (its tools, brushes, menus, settings and lessons), so what it types is always something there is to find.",
+]
+how = [
+  "Press Ctrl+Space (or open Quick find another way).",
+  "Click the keyboard button at the right of the search pill.",
+  "Tap the letters, or draw across a word's letters in one stroke, such as o-n-i-o-n.",
+  "Pick a result as usual, or tap Done to put the keyboard away.",
+]
+uses = [
+  "Finding a brush, tool or feature with the pen, without reaching for the keyboard.",
+  "Tablets and touch screens.",
+]
+notes = [
+  "A stroke that fits no word Quick find knows types nothing, and says so: try again, or tap the letters.",
+  "The physical keyboard still types into the search as before.",
+]
+tips = [
+  "Swipe one word, then another: a space goes between them.",
+]
+practice = "Open Quick find, bring up the on-screen keyboard, and swipe a word (onion, blur or brush)."
+related = [
+  "start.command-palette",
+]
+keywords = [
+  "keyboard",
+  "on-screen",
+  "virtual",
+  "swipe",
+  "pen",
+  "typing",
+]
+
+[[feature]]
+id = "start.command-palette"
+title = "Quick find"
+area = "start"
+summary = "Press Ctrl+Space: a search pill slides down from the top. Type anything (a brush, a tool, a feature, a setting, a lesson, a project, a menu item) and a list grows under it. Enter opens it; Alt+Enter opens its Help."
 where = [
   "key:command-palette",
 ]
 about = [
-  "Krayumi can do a lot, and you don't have to remember where each thing lives. The command palette is a search box over everything: the tools, every action that has a key, the File, View and Help menus, the canvas, selection and layer menus, the timeline's layer menu, the adjustments and all the filters, the settings pages, the workspaces and every Help card.",
-  "Type a few letters of any word in its name, and the best matches come first. The letters don't have to be next to each other: gsn finds Gaussian blur. Each row says where the command lives and its key, so the palette also teaches you the shortcut for next time.",
-  "With nothing typed it lists what you used last, newest first, with how long ago. Something that can't run right now (a selection command with nothing selected) is still listed, greyed, saying what it needs.",
+  "Krayumi can do a lot, and you don't have to remember where each thing lives. Quick find is one search over everything: every brush, the tools, every action that has a key, the File, View and Help menus, the canvas, selection and layer menus, the timeline's layer menu, the adjustments and all the filters, the settings pages, the workspaces, the lessons, your recent projects and every Help card.",
+  "Type a few letters of any word in its name, and the best matches come first. The letters don't have to be next to each other: gsn finds Gaussian blur. Each row says what kind of thing it is, where it lives and its key, so it also teaches you the shortcut for next time.",
+  "The list shows five rows at a time and scrolls for the rest, with the arrows or the mouse wheel. Something that can't run right now (a selection command with nothing selected) is still listed, greyed, saying what it needs.",
 ]
 how = [
   "Press Ctrl+Space (change the key in Settings › Keyboard shortcuts).",
-  "Type part of what you want, such as gaus or flip.",
-  "Pick with the Up and Down arrows, or the mouse.",
-  "Press Enter to run it, or Alt+Enter to open its Help card instead.",
-  "Press Escape to close it without running anything.",
+  "Type part of what you want, such as hairline, gaus or onion.",
+  "Pick with the Up and Down arrows, the mouse, or scroll the list.",
+  "Press Enter to open it, or Alt+Enter to open its Help card instead.",
+  "Press Escape, or click anywhere else, to close it.",
 ]
 uses = [
+  "Picking a brush by name without opening Brushes.",
   "Running a filter without opening Adjust and finding its tab.",
-  "Finding a feature you know exists but not where.",
+  "Finding a feature, a setting or a lesson you know exists but not where.",
   "Learning keys: each row shows the command's shortcut.",
 ]
 notes = [
   "Menu items run through their own menus, exactly as if you'd clicked them.",
-  "Screen readers hear each row's name, where it lives and its key, and how many were found.",
+  "Screen readers hear each row's name, its kind, where it lives and its key, and how many were found.",
+  "With Settings › Reduce motion on, the pill and the list appear without sliding.",
 ]
 tips = [
-  "Press Ctrl+Space then Enter straight away to run the last thing you used again.",
+  "Whatever you used lately comes a little higher in the list.",
 ]
-practice = "Open the command palette, type gaus and run Gaussian blur."
+practice = "Open Quick find, type gaus and run Gaussian blur."
 related = [
   "start.help",
   "settings.shortcuts",
@@ -404,6 +457,9 @@ keywords = [
   "actions",
   "palette",
   "ctrl+space",
+  "quick find",
+  "brush",
+  "lesson",
 ]
 
 [[feature]]
@@ -567,6 +623,9 @@ where = [
 ]
 about = [
   "Each lesson is a few short steps with diagrams: what to look at, why, and how to draw it. It starts with what you'll learn and ends with Practise it, a Start button for the drill that trains it, and the next lesson.",
+  "Some lessons have a picture to learn from: a public-domain plate from a classic anatomy book, or a historic photograph, always with its credit. Pictures load once and then show offline too.",
+  "Study from references, near a lesson's end, opens Find references on the lesson's topic (free-to-use photos, credited), so you can draw what you just learnt from real life.",
+  "The Figure & anatomy lessons go from the line of action and the skeleton's landmarks to the muscles that shape the body, region by region, and how they bunch and stretch in action. The Anatomy courses take them in order.",
   "A drill's tips link the lesson that teaches them: Lesson › in the card opens it.",
   "Progress puts each skill on a radar: line confidence, proportions and angles, placement, outlines, big shapes, light and dark. A skill's score is the average of its drills' latest results, so it moves as you play them. Lately lists your last results.",
 ]
@@ -763,6 +822,471 @@ keywords = [
 ]
 
 [[feature]]
+id = "start.xp"
+title = "XP and levels"
+area = "start"
+summary = "Practice earns XP: drawing time, drills and practice tasks. Your level shows in a slim bar at the top of the window, and resting the pointer on it shows your XP and what earned it today. With an account, your XP is kept on krayumi.com and follows you to every computer. It's free, and you can hide it."
+where = [
+  "settings:General",
+]
+about = [
+  "Drawing earns a point a minute, up to four hours' worth a day. Anything you do in the app keeps the minutes coming: strokes, erasing, filling, panning, zooming, picking colours and brushes, layers, selections, undo. Stopping to look at a reference or think is fine: the time keeps counting for up to 3 minutes with nothing done. After that it pauses, and the next thing you do starts it again at once.",
+  "A small dot on the level bar shows whether drawing time is counting (coral) or paused (faint). With the window in the background, it pauses after a minute. A computer asleep, a changed clock, a pen resting on the tablet past 5 minutes, an animation playing by itself, or the same stroke drawn again and again don't add time.",
+  "A finished drill earns 12 to 30 points depending on how it went, and each practice task earns 10 the first time you do it.",
+  "Levels come quickly at first and more slowly later: level 2 takes 100 XP, level 3 another 283, and each level a little more than the last. There's no top level. You never go down a level, even if the way XP is counted changes.",
+  "The bar sits at the top of the window, left of Undo. It says your level and fills up towards the next one. Rest the pointer on it to see your total, how much more the next level takes, and today's XP by where it came from.",
+  "When you reach a new level a small card says so under the header for a few seconds; click it to close it sooner. There's no sound, and nothing nags you.",
+  "With your account linked (Settings › Account), XP goes to krayumi.com a little after you earn it, and your level shows on your account page and portfolio. Working offline is fine: XP waits on this computer and goes up later. Two computers on one account add up without counting anything twice.",
+  "Without an account, XP is kept on this computer, and it's added to your account once, the first time you link one.",
+  "The website checks what it's sent, so editing files on your computer can't add XP. Deleting your account deletes its XP too.",
+]
+how = [
+  "Draw, do drills, or do practice tasks (Help › Practice…): XP comes by itself.",
+  "Rest the pointer on the level bar at the top of the window to see where you are.",
+  "To hide the bar and the level-up card, turn off Show XP and levels in Settings › General. XP still counts while they're hidden.",
+]
+uses = [
+  "A small sense of progress for practising a little every day.",
+  "Seeing how much of today's practice came from drawing and how much from drills.",
+]
+notes = [
+  "Turning off Count my drawing time also stops XP from drawing time; resting on the bar says so.",
+  "In live collaboration, you earn from your own drawing only.",
+  "A practice task earns XP once, even if you do it again or on another computer.",
+  "XP is free with an account: it doesn't need the subscription.",
+]
+tips = [
+  "A quick warm-up of drills is the fastest way to a first level.",
+]
+demo = "xp"
+practice = "Rest the pointer on the level bar at the top of the window to see today's XP."
+related = [
+  "start.drawing-time",
+  "start.drills",
+  "start.practice",
+  "settings.account",
+]
+keywords = [
+  "xp",
+  "points",
+  "level",
+  "levels",
+  "level up",
+  "experience",
+  "progress",
+  "gamification",
+]
+
+[[feature]]
+id = "start.challenges"
+title = "Daily challenges"
+area = "start"
+summary = "Three small goals each day, one easy, one medium and one hard, such as drawing for 25 minutes, finishing two drills or trying a brush you've never used. Each earns XP, all three earn a bonus, and days with all three done make a streak. Click the level bar at the top of the window to see them; they're on the start page too."
+where = [
+  "settings:General",
+]
+about = [
+  "A new set comes at midnight, your computer's own. The app picks them from what you haven't done lately, so they move you around: drawing, drills, practice tasks, Drawing review, timed pictures, a new brush.",
+  "They tick off as you go: drawing minutes fill up, drills and tasks count one by one. A finished one shows a small card for a moment and its XP is added: 20 for easy, 35 for medium, 50 for hard, and 50 more when all three are done.",
+  "Days in a row with all three done make your streak. One missed day a week is a free rest day and keeps the streak going.",
+  "A challenge that can't be done, such as drawing time when Count my drawing time is off, or practice tasks when you've done them all, isn't picked, and one already picked is swapped for another.",
+  "With an account, each challenge counts once whichever computer finishes it, and your streak counts days finished on any of them. Changing time zone can't bring back a day that's already gone.",
+]
+how = [
+  "Click the level bar at the top of the window (left of Undo) to open today's challenges; click anywhere else to close them.",
+  "Or open the start page: Today's challenges is under Drawing time.",
+  "Do them in any order; they count by themselves.",
+]
+uses = [
+  "A reason to come back each day, with a small goal that's easy to meet.",
+  "Trying parts of the app you'd skip otherwise.",
+]
+notes = [
+  "Hidden with the level bar: Show XP and levels in Settings › General.",
+  "The free daily drawing challenge in Drills › Pictures stays as it is.",
+]
+tips = [
+  "The easy one is usually done by just opening a drawing and getting going.",
+]
+demo = "challenges"
+practice = "Click the level bar at the top of the window to open today's challenges."
+related = [
+  "start.xp",
+  "start.drills",
+  "start.practice",
+]
+keywords = [
+  "daily challenges",
+  "challenges",
+  "goals",
+  "streak",
+  "daily",
+  "quests",
+]
+
+[[feature]]
+id = "start.prompts"
+title = "Drawing prompts"
+area = "start"
+summary = "A drawing prompt each day: something to draw from your imagination, a time limit and a style, such as \"a fox in the rain, 15 minutes, ink only\". Draw it on a page of its own, press I'm done, and Drawing review scores it. Your streak and results are kept. With the subscription, more prompts after the day's one, as many as you like, and your whole history."
+where = [
+  "help:Drills and lessons…",
+  "window:Drills",
+]
+about = [
+  "Everyone gets the same prompt on the same day (a new one at midnight UTC, like the daily picture). It's made from the date, so it works without a connection.",
+  "Starting it opens a new tab with a blank page, and a card in the corner shows the prompt and the time left. The style is a goal to practise, not a rule the app enforces.",
+  "Press I'm done when you're happy, or keep going until the time runs out. Drawing review then looks at the page, and what it asks you to fix, weighed by how much it matters, makes your score out of 10. Its panel stays open so you can see why.",
+  "Drawing a prompt earns 30 XP, and days in a row with a prompt drawn make a streak. Drawing the same prompt again keeps the better score.",
+  "Free for everyone: the day's prompt, your streak, and your last few results. The subscription adds more prompts after the day's one, as many as you like, your whole history, and the stats: how many you've drawn, your average and your best streak.",
+  "The daily picture in the same tab stays free and works as before.",
+]
+how = [
+  "Open Help › Drills and lessons… and pick the Pictures tab.",
+  "Under Drawing prompt, press Draw today's prompt.",
+  "Draw it, then press I'm done on the card. Give up closes the card without a score.",
+  "With the subscription, press Another prompt for the next one.",
+]
+uses = [
+  "Drawing from imagination every day, with a fresh idea you didn't have to think of.",
+  "Practising one thing at a time: values, silhouettes, a big brush, a single line.",
+]
+notes = [
+  "Something must be drawn before I'm done can score it.",
+  "Results stay on this computer, in a small file next to your settings.",
+]
+tips = [
+  "Read the style first: it's the part of the prompt that teaches the most.",
+]
+demo = "prompts"
+practice = "Start today's drawing prompt from Drills and lessons › Pictures."
+related = [
+  "start.drills",
+  "start.challenges",
+  "start.xp",
+]
+keywords = [
+  "prompt",
+  "drawing prompt",
+  "daily prompt",
+  "imagination",
+  "endless",
+  "inktober",
+]
+
+[[feature]]
+id = "start.badges"
+title = "Badges"
+area = "start"
+summary = "Badges mark milestones: your first drawing, 10, 100 and 1000 hours drawn, 7, 30 and 365 days in a row, drills finished, daily challenges, drawing prompts, levels, and community work (sharing drawings, likes from others, being featured, brushes others save, an idea of yours built), and more. Each gives its XP once, a few are hidden until you find them, and you can show up to three by your name."
+where = [
+  "settings:General",
+]
+about = [
+  "Open them from the level bar: click it, then Badges at the top right of the card. Earned badges show in their colour (bronze, silver, gold, or purple for the special ones) with their mark; the others are faded, and hidden ones show as ??? until you earn them.",
+  "Each badge gives its XP once. With your account linked, krayumi.com checks your badges from your XP, so they can't be faked, and gives their XP when the app next syncs; a badge earned offline is given then. A badge you've earned is never taken away, even if its rule changes later.",
+  "Without an account, the app shows the badges your drawing on this computer has earned; they're kept, and their XP added, when you link one.",
+  "Community badges are counted by krayumi.com from the community itself: drawings you share (still up), likes from other people (not your own), weeks your drawing was featured, brush packs you share and how many others save them, likes you give, and an idea of yours that was built. They show here once the app next syncs.",
+  "Click an earned badge to show it by your name (up to three) on the community pages and your portfolio. Gold and special badges also unlock an icon: press Icon on one to show its mark by your name.",
+]
+how = [
+  "Click the level bar at the top of the window, then Badges.",
+  "Click an earned badge to show it by your name, or again to stop.",
+  "Press Icon on a gold or special badge to show its icon by your name.",
+]
+uses = [
+  "Milestones to aim for, and a quiet record of how far you've come.",
+  "Showing a streak or a thousand hours by your name in the community.",
+]
+notes = [
+  "Pins and icons need your account linked (Settings › Account).",
+  "Hidden with the level bar: Show XP and levels in Settings › General.",
+]
+tips = [
+  "The hidden ones are small surprises: there's one for a very long day of drawing.",
+]
+demo = "badges"
+practice = "Open your badges from the level bar's card."
+related = [
+  "start.xp",
+  "start.challenges",
+  "start.prompts",
+  "settings.account",
+]
+keywords = [
+  "badges",
+  "achievements",
+  "milestones",
+  "medals",
+  "trophies",
+  "icon",
+]
+
+[[feature]]
+id = "start.titles"
+title = "Titles"
+area = "start"
+summary = "A few words under your name, such as Sketcher, Line Master or Daily Drawer, unlocked by levels, badges and the subscription. Choose one in the Badges window, and it shows to others on krayumi.com."
+where = [
+  "settings:General",
+]
+about = [
+  "Titles come from a fixed list, so they're always friendly. Everyone starts with Beginner; Sketcher, Illustrator and Master Artist come with levels 5, 15 and 30, and others with badges (Line Master for 100 drills, Daily Drawer for 30 days in a row, Community Favourite for 100 likes from others, Featured Artist, Brush Maker, and more). A few are hidden, like the badges they come from.",
+  "Open the Badges window (click the level bar, then Badges): the Title row lists the ones you've unlocked. Click one to show it under your name on your portfolio and in the community; click it again to show none. The website lists the locked ones and how to unlock them on your account page.",
+  "Krayumi Supporter shows only while you subscribe: it goes when the subscription ends, and comes back with a new one.",
+  "If a title is renamed, the new name shows everywhere by itself.",
+]
+how = [
+  "Click the level bar at the top of the window, then Badges.",
+  "In the Title row, click the title to show.",
+]
+uses = [
+  "Showing others what you've worked at, in a word or two.",
+]
+notes = [
+  "Choosing a title needs your account linked (Settings › Account).",
+]
+tips = [
+  "Your account page on krayumi.com says how to unlock each title you don't have yet.",
+]
+demo = "badges"
+practice = "Choose a title in the Badges window."
+related = [
+  "start.badges",
+  "start.xp",
+  "settings.account",
+]
+keywords = [
+  "title",
+  "titles",
+  "rank",
+  "name",
+]
+
+[[feature]]
+id = "start.profile"
+title = "Profile picture and border"
+area = "start"
+summary = "Your picture shows by your name on krayumi.com: one of your drawings from the app, a picture you upload on the website, a preset, or your initials. A border round it shows what you've done: one unlocks every 10 levels, others with badges, and some move."
+where = [
+  "settings:General",
+]
+about = [
+  "From the app: open a drawing, then the Badges window (click the level bar, then Badges) and press Use the open drawing. The middle square of the drawing is made 256 × 256 and sent. Like every picture on krayumi.com it's checked first; if it's refused, the window says why.",
+  "On your account page on krayumi.com you can also upload a picture (it's cropped to a square), pick one of 12 presets, or choose no picture to show your initials.",
+  "Borders: Bronze, Silver, Gold and Rose gold rings at levels 10, 20, 30 and 40, Aurora at 50; Ink ring, Drill grid, Daily flame, Eternal flame, Night sky and Spotlight (five featured weeks) come with badges; Supporter coral while you subscribe. Pick one in the Badges window's Border row, or None. The ones marked as moving turn slowly (not when reduced motion is on).",
+  "A subscriber's border goes back to none when the subscription ends, and comes back with a new one. Everything earned by drawing stays yours.",
+]
+how = [
+  "Open the drawing you want, then click the level bar › Badges › Use the open drawing.",
+  "In the same window, click a border in the Border row.",
+]
+uses = [
+  "Making your portfolio and your posts in the community yours.",
+]
+notes = [
+  "Needs your account linked (Settings › Account).",
+  "Others see your picture and border by your name in the community and on your portfolio.",
+]
+tips = [
+  "A drawing with its subject in the middle makes the best picture: the edges are cut to a circle.",
+]
+demo = "badges"
+practice = "Make the open drawing your profile picture from the Badges window."
+related = [
+  "start.badges",
+  "start.titles",
+  "settings.account",
+]
+keywords = [
+  "profile picture",
+  "avatar",
+  "picture",
+  "border",
+  "frame",
+]
+
+[[feature]]
+id = "start.courses"
+title = "Courses"
+area = "start"
+summary = "A course is a path from start to finish over a few weeks, such as perspective or anime faces: the lessons and drills in order, a checkpoint at the end of each week, and a final project scored by Drawing review. Finish one for a certificate. Courses come with the subscription; the lessons and drills stay free."
+where = [
+  "help:Drills and lessons…",
+  "window:Drills",
+]
+about = [
+  "Open Help › Drills and lessons… and pick the Courses tab. Each course says how many weeks it has; Start begins it, and Open shows where you are.",
+  "Inside a course, each week lists its steps: lessons to read and drills to finish. The next step has its own button (Read or Start); steps count in order, so a drill you do early is simply practice. The week ends with a checkpoint: a drill to finish at a score, as many tries as you like.",
+  "After the last week comes the final project: a drawing from the course's prompt, in a page of its own with a timer, like a drawing prompt. Press I'm done and Drawing review scores it; reach the course's bar to finish. You can try again as often as you need.",
+  "Each step earns XP, and each checkpoint more. Finishing a course gives a certificate (see Certificates), a badge and a title.",
+  "If a course is updated after you start it, you keep the version you started: what you need doesn't change under you. Your progress is kept with your account, so you can carry on on another computer.",
+]
+how = [
+  "Help › Drills and lessons… › Courses, then Start on a course.",
+  "Press the button on the next step; come back to the tab to see what's next.",
+  "When the weeks are done, press Start on the final project.",
+]
+uses = [
+  "Learning one subject properly, in order, instead of picking drills at random.",
+]
+notes = [
+  "Courses come with the subscription. A course you started and the certificates you earned stay yours if it ends.",
+  "Progress goes to your account while it's linked (Settings › Account).",
+]
+tips = [
+  "One week of a course takes about as long as a few short sessions: steady beats fast.",
+]
+demo = "courses"
+practice = "Start a course from Drills and lessons › Courses."
+related = [
+  "start.drills",
+  "start.certificates",
+  "start.prompts",
+]
+keywords = [
+  "course",
+  "courses",
+  "learning path",
+  "curriculum",
+  "weeks",
+  "checkpoint",
+  "final project",
+]
+
+[[feature]]
+id = "start.certificates"
+title = "Certificates"
+area = "start"
+summary = "Finishing a course gives a certificate: your name, the course, the date, and your final project's picture and score, with its own page on krayumi.com where anyone can check it's real. Save it as a PDF to share or print."
+where = [
+  "help:Drills and lessons…",
+  "window:Drills",
+]
+about = [
+  "When your final project passes, the app asks krayumi.com for your certificate while your account is linked. It gets a unique id and a public page (krayumi.com/certificates/…) showing the course, the name on it, the date and the final project.",
+  "Open the finished course (Drills and lessons › Courses) and press Save as PDF: the certificate is saved as a one-page PDF in a Certificates folder beside your projects.",
+  "A certificate also earns XP, a badge and a title, and shows on your profile. It stays yours after the subscription ends.",
+  "If a certificate is ever withdrawn (for cheating), its page says so.",
+]
+how = [
+  "Finish a course's final project.",
+  "Open the course and press Save as PDF.",
+]
+uses = [
+  "Proof of finishing a course, to share or print.",
+]
+notes = [
+  "The certificate is issued while your account is linked (Settings › Account); a course finished offline gets it at the next sync.",
+]
+tips = [
+  "Send the certificate's page rather than the PDF: anyone can check it there.",
+]
+demo = "courses"
+practice = "Save a finished course's certificate as a PDF."
+related = [
+  "start.courses",
+  "start.badges",
+  "settings.account",
+]
+keywords = [
+  "certificate",
+  "diploma",
+  "proof",
+  "pdf",
+]
+
+[[feature]]
+id = "start.reports"
+title = "Monthly progress report"
+area = "start"
+summary = "Your month summed up: how long you drew, your drill scores against last month, what Drawing review finds more or less often, and three drills to focus on next. It's made only from what your app synced with your account. With the subscription."
+where = [
+  "help:Drills and lessons…",
+  "window:Drills",
+]
+about = [
+  "Open Help › Drills and lessons…, pick Progress, and press This month (or The month before) under Monthly report.",
+  "Drawing time and drills come from your XP, which the app already keeps with your account. When Drawing review looks at a drawing, the app also sends which checks found something and how much it mattered: never the drawing itself.",
+  "The report compares the month with the one before: more or less drawing, each drill's average, and each check (wobbly lines, values, tangents…) coming up more often, less often, or new.",
+  "Focus on next suggests three drills, each with its Start button: the drill for what Drawing review keeps finding, then your weakest drills.",
+  "The same report is on your account page on krayumi.com.",
+]
+how = [
+  "Help › Drills and lessons… › Progress, then This month.",
+  "Press Start on a drill under Focus on next.",
+]
+uses = [
+  "Seeing whether practice is working, and what to practise next.",
+]
+notes = [
+  "Needs your account linked (Settings › Account) and the subscription.",
+  "Nothing is sent without a linked account.",
+]
+tips = [
+  "Use Drawing review on your own drawings as you go: the report learns most from it.",
+]
+demo = "drawing-time"
+practice = "Open your monthly report from Drills and lessons › Progress."
+related = [
+  "start.drills",
+  "start.drawing-time",
+  "settings.account",
+]
+keywords = [
+  "report",
+  "progress",
+  "monthly",
+  "trends",
+  "statistics",
+]
+
+[[feature]]
+id = "start.profile-page"
+title = "Your profile"
+area = "start"
+summary = "One page that shows who you are and how far you've come: your picture and border, name, title, level, pinned badges, your practice (drawing time, streaks, drills, skills), all your badges, certificates and courses in progress, and your portfolio. You choose what others see; at first it's only your name, picture and level."
+where = [
+  "settings:General",
+]
+about = [
+  "Open it from the level bar: click the bar at the top of the window, then Profile. The same page is on krayumi.com (your portfolio address), where others can see it.",
+  "Others always see your name and picture. Your level, title and pinned badges show too, unless you make the profile private. Everything else (about you, your practice and skills, all your badges, certificates, courses in progress) is off until you switch it on, here or on your account page.",
+  "A private profile shows only your name and picture. Portfolio pieces show as they always have (you put each one there), unless the profile is private.",
+  "Write a few words about yourself under A few words about you and press Save; it follows the community's rules, like everything people can read. Links (up to three) are added on your account page.",
+]
+how = [
+  "Click the level bar, then Profile.",
+  "Switch on the parts others may see.",
+  "Write a few words about you and press Save.",
+]
+uses = [
+  "Showing others your progress and what you've earned, as much as you like.",
+]
+notes = [
+  "Needs your account linked (Settings › Account): the profile lives on krayumi.com.",
+  "Deleting your account deletes the page.",
+]
+tips = [
+  "Show your practice if you like to keep yourself honest: streaks are easier to keep when someone can see them.",
+]
+demo = "badges"
+practice = "Open your profile from the level bar's card."
+related = [
+  "start.badges",
+  "start.profile",
+  "start.titles",
+  "start.certificates",
+]
+keywords = [
+  "profile",
+  "privacy",
+  "bio",
+  "public",
+  "stats",
+]
+
+[[feature]]
 id = "start.coach"
 title = "Coach mode"
 area = "start"
@@ -827,10 +1351,11 @@ where = [
 about = [
   "Practice sets are short lists of tasks, like Clip a layer to the one below. A card in the corner gives you one task at a time; when you do it on the canvas, the app notices and ticks it off. Show me opens the task's Help card with its preview, Hint says more, and Skip and Stop are there too. Your progress is kept, so you can continue later.",
   "Practice runs in a new project of its own, so nothing of yours changes. Help cards with a Practice button start the set at their task.",
+  "The list starts with one set to do next (Start here), then the sets in groups: Basics, Your tools and Going further, each saying what you'll be able to do after it and about how long it takes. If you said you're here to draw (the first-run setup, or Settings › Features › I'm here to), the animation, timeline, review and 3D sets wait behind More practice.",
 ]
 how = [
   "Open Help › Practice… to see the sets and how many tasks you've done.",
-  "Press Start (or Continue).",
+  "Press Start on the Start here set, or Start (or Continue) on any other.",
   "Do the task on the canvas: it's ticked when done.",
   "Use Show me or Hint if you're stuck.",
 ]
@@ -850,4 +1375,341 @@ keywords = [
   "learn",
   "practice",
   "tasks",
+]
+
+[[feature]]
+id = "start.hub"
+title = "The start page"
+area = "start"
+summary = "The start page is a hub for everything outside the canvas: a side menu on the left, the page it picks on the right, and the bell in the top right corner."
+about = [
+  "The side menu has Home, Projects, Practice, Resources, My Library, Learn, Progress and Community, with Settings, your level and Sign in at its foot. Each page shows a few things with room round them; the rest is one click away.",
+  "Home shows where you left off (your last project, large, with Open), today's challenge, the warm-up and the course you're on, and a line for your monthly report and newest badges.",
+  "Projects has everything that was on the old start page: unsaved work found, New, starter projects, Recent and the gallery of your projects folder. Practice has the warm-up, today's picture, today's idea, timed and gesture sessions and drills. Learn has your courses and lessons. Progress has your level, challenges, drawing time and monthly report.",
+  "On a narrow window the side menu becomes a bar at the bottom: Home, Projects, Library, Community and More.",
+]
+how = [
+  "Click the coral mark (top left of the studio) to come back to the start page.",
+  "Pick a page in the side menu.",
+  "Back to your project is at the top of the side menu while one is open.",
+]
+uses = [
+  "Picking up where you left off.",
+  "Finding practice, lessons and your progress in one place.",
+]
+notes = [
+  "Settings › Reduce motion stops pages, panels and the bell's panel easing in.",
+]
+tips = [
+  "Ctrl+N makes a new project and Ctrl+O opens one from any page.",
+]
+show = "hub/menu/home"
+way = [
+  "The coral mark",
+  "Start page",
+  "Practice",
+]
+practice = "Open the start page and visit each page in the side menu."
+related = [
+  "start.resources",
+  "start.library",
+  "start.community",
+  "start.bell",
+]
+keywords = [
+  "home",
+  "hub",
+  "start",
+  "menu",
+  "dashboard",
+]
+
+[[feature]]
+id = "start.resources"
+title = "Resources"
+area = "start"
+summary = "Resources has the packs the Krayumi team makes for subscribers. One Get button on each, whatever it holds, puts it in your library."
+about = [
+  "Packs of brushes, palettes, poses, masks, templates and textures, made by the Krayumi team and included with the subscription. A new one comes each month.",
+  "Get puts a pack into your library and the app brings it at once; it then shows where it belongs (palettes in Colour, poses beside the mannequin, templates under New…). In library means you have it.",
+  "Search and Filter (newest, most popular, A to Z; this week or this month; only what's not in your library) narrow the list, and the chips pick a kind.",
+]
+how = [
+  "Open Resources in the side menu.",
+  "Pick a kind, or search.",
+  "Press Get on a pack. Click its picture to see what's inside first.",
+]
+uses = [
+  "Adding Krayumi's packs one by one, only the ones you want.",
+]
+notes = [
+  "Without the subscription the Get buttons are greyed and a bar offers it. Monthly packs you received stay yours.",
+]
+tips = []
+show = "hub/menu/resources"
+way = [
+  "Start page",
+  "Resources",
+  "Get",
+]
+practice = "Open Resources and look inside a pack."
+related = [
+  "start.library",
+  "start.pack",
+]
+keywords = [
+  "packs",
+  "subscription",
+  "get",
+  "download",
+  "official",
+]
+
+[[feature]]
+id = "start.library"
+title = "My Library"
+area = "start"
+summary = "My Library has everything you got from Resources (Official) and the Hub (the community's), in one place, each with its maker."
+about = [
+  "Official packs are Krayumi's own; the community's show who made them, and their name opens the maker's profile.",
+  "The bin takes an item out of your library (and off this computer); Undo puts it back for a few seconds after.",
+  "If a maker takes something down, or Krayumi removes it for a rule, it leaves your library and the bell says why.",
+]
+how = [
+  "Open My Library in the side menu.",
+  "Pick All, Official or From the community, and a kind, or search.",
+  "Click an item to see what's inside, or the bin to remove it.",
+]
+uses = [
+  "Seeing everything you've added, and tidying it.",
+]
+notes = []
+tips = []
+show = "hub/menu/library"
+way = [
+  "Start page",
+  "My Library",
+  "Official",
+]
+practice = "Open My Library and filter it to Official."
+related = [
+  "start.resources",
+  "start.community",
+  "start.bell",
+]
+keywords = [
+  "library",
+  "my packs",
+  "remove",
+  "official",
+  "community",
+]
+
+[[feature]]
+id = "start.pack"
+title = "A pack's page"
+area = "start"
+summary = "A pack's own page shows what's inside it and who made it, with Get, or In library and Remove."
+about = [
+  "Open one by clicking a pack in Resources, My Library or the Hub. It lists every item inside (once it's on this computer), and the Made by card: the Krayumi team, or the maker with View profile, Follow and their support links.",
+]
+how = [
+  "Click a pack's picture.",
+  "Read what's inside; press Get, or Remove from my library.",
+  "Back (top left) goes to where you came from.",
+]
+uses = [
+  "Checking a pack before getting it.",
+  "Following someone whose packs you like.",
+]
+notes = []
+tips = []
+show = "hub/menu/resources"
+way = [
+  "Resources",
+  "A pack's picture",
+  "What's inside",
+]
+practice = "Open a pack from Resources and go back."
+related = [
+  "start.resources",
+  "start.library",
+]
+keywords = [
+  "pack",
+  "contents",
+  "maker",
+  "credit",
+]
+
+[[feature]]
+id = "start.community"
+title = "Community"
+area = "start"
+summary = "Community has Featured, Following and the Hub: pictures and animations people made in Krayumi, and the brushes, palettes, templates, masks, textures and poses they share."
+about = [
+  "Featured is ranked: newer posts and those with more cheers, saves and notes come first, this week's picks a little higher, and newer artists get seen; never more than two from one person on a page. Following shows the people you follow, newest first.",
+  "A post shows large, at its own shape. Cheers, notes, saved and the Playbook sit on it in a column down its right edge. Up and Down, or dragging the post up or down, go to the next one. An animation plays with one smooth line under it.",
+  "The Playbook slides in from the right (the post makes room, never covered): who made it, its palette (Add to my palettes), the brushes it used, and the artist's support links. Krayumi takes nothing.",
+  "The Hub tab lists what people share, with one Get button each, like Resources. If its maker takes it down it leaves your library too.",
+]
+how = [
+  "Open Community in the side menu.",
+  "Featured, Following or Hub along the top.",
+  "Press Up or Down for the next post; press the Playbook on the post to see how it was made.",
+]
+uses = [
+  "Finding work you like, and how it was made.",
+  "Getting brushes and palettes other artists made.",
+]
+notes = [
+  "Posting is only from Krayumi: + Post your work picks one of your projects.",
+]
+tips = [
+  "Follow someone from their post or their pack's page to see their new work under Following.",
+]
+show = "hub/menu/community"
+way = [
+  "Start page",
+  "Community",
+  "Playbook",
+]
+practice = "Open Community, go to the next post with Down, and open its Playbook."
+related = [
+  "start.post",
+  "start.library",
+  "start.bell",
+]
+keywords = [
+  "community",
+  "feed",
+  "featured",
+  "following",
+  "hub",
+  "playbook",
+  "cheer",
+]
+
+[[feature]]
+id = "start.post"
+title = "Post your work"
+area = "start"
+summary = "Post your work, on the Community page, posts one of your Krayumi projects: a picture, or an animation with its frames."
+about = [
+  "Only work made in Krayumi can be posted. Pick one of your projects (the open one first); it opens and the post window fills in from it: a title, its palette and brushes. An animation goes with its frames and plays in Community.",
+]
+how = [
+  "On Community, press + Post your work.",
+  "Pick a project.",
+  "Give it a title and press Post.",
+]
+uses = [
+  "Sharing a finished picture or animation.",
+]
+notes = [
+  "An animation's frames take a moment to get ready before Post can send them.",
+]
+tips = []
+show = "hub/community/post"
+way = [
+  "Community",
+  "+ Post your work",
+  "Your projects",
+]
+practice = "Open Post your work and pick a project."
+related = [
+  "file.post",
+  "start.community",
+]
+keywords = [
+  "post",
+  "share",
+  "upload",
+  "animation",
+]
+
+[[feature]]
+id = "start.challenge"
+title = "Monthly challenge"
+area = "start"
+summary = "A theme each month: draw it, enter it as you post it, see what the checks found, and cheer the others. The best are featured on krayumi.com."
+show = "hub/community/tab/3"
+way = [
+  "Community",
+  "Challenge",
+]
+demo = "challenge"
+about = [
+  "Community › Challenge shows this month's theme, how long it's open and last time's featured drawings.",
+  "Entering is a switch in Post to the community. Krayumi checks the drawing with its maths checks as it's entered and shows what they found; only you see that. Check drawing goes further, and with your own ChatGPT, Claude or API key it adds an AI critique.",
+  "People cheer the entries on krayumi.com. When the month is over, the most cheered make a shortlist, and the featured ones are picked from it.",
+]
+how = [
+  "Open Community on the start page, then Challenge.",
+  "Press Enter a drawing and pick your project.",
+  "Leave Enter it in this month's challenge on, give it a title and press Post.",
+  "Read what the checks found. Fix it and enter again if you like: the new one takes the old one's place.",
+]
+uses = [
+  "A reason to draw something you wouldn't have picked.",
+  "Feedback on a finished piece.",
+]
+notes = [
+  "Entering is part of the subscription. Anyone can look and cheer.",
+  "One picture each a month, posted that month. Animations can't be entered yet.",
+]
+tips = []
+practice = "Open Community › Challenge."
+related = [
+  "file.post",
+  "start.community",
+]
+keywords = [
+  "contest",
+  "theme",
+  "monthly",
+  "competition",
+  "feedback",
+  "featured",
+]
+
+[[feature]]
+id = "start.bell"
+title = "Notifications"
+area = "start"
+summary = "The bell in the top right corner of every start page says what happened: new followers, cheers, notes, new posts from people you follow, packs updated or new, and anything you kept that was removed, and why."
+about = [
+  "The red number is how many are new. Click the bell and its panel slides in from the right; click a line to go there.",
+  "A removal always says who removed it (its maker, or the Krayumi team) and why; it has already left your library.",
+]
+how = [
+  "Click the bell (top right).",
+  "Mark all read, or click a line.",
+  "Close it with the arrow, Escape, or a click beside it.",
+]
+uses = [
+  "Knowing who followed or cheered you.",
+  "Finding out why a pack you kept is gone.",
+]
+notes = [
+  "It needs your krayumi.com account (Sign in).",
+]
+tips = []
+show = "hub/bell"
+way = [
+  "Start page",
+  "The bell",
+  "Mark all read",
+]
+practice = "Open the bell and close it again."
+related = [
+  "start.community",
+  "start.library",
+]
+keywords = [
+  "notifications",
+  "bell",
+  "alerts",
+  "followers",
+  "removed",
 ]

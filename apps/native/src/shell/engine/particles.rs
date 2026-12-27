@@ -9,7 +9,7 @@
 //! - **Collisions:** with the lines on the layer you had picked: particles stop there and
 //!   settle (snow piling up), bounce off (sparks), or vanish (rain).
 //! - **Made, not simulated live:** Make puts them on a new cel layer, one drawing per frame
-//!   from the playhead, so playback, every export and Draw together show exactly the same
+//!   from the playhead, so playback, every export and Live collaboration show exactly the same
 //!   frames, and the layer can be moved, retimed or painted on like any other. The same
 //!   settings and take always make the same particles (they're seeded); Another take gives
 //!   another. One undo step.

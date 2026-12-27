@@ -41,8 +41,14 @@ pub const PACK_KEYS: &[(&str, &str)] = &[(
 pub const MAX_PACK_BYTES: u64 = 60_000_000;
 
 pub fn site() -> String {
+    // (a unit test never reaches the real one: nothing answers here)
+    let usual = if cfg!(test) {
+        "http://127.0.0.1:9"
+    } else {
+        SITE
+    };
     std::env::var("KRAYUMI_SITE")
-        .unwrap_or_else(|_| SITE.into())
+        .unwrap_or_else(|_| usual.into())
         .trim_end_matches('/')
         .to_string()
 }

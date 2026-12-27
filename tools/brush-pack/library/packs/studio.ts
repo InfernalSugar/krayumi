@@ -97,7 +97,7 @@ function MANGA_BRUSHES(): StudioBrush[] {
 		category: P
 	});
 	return [
-		pic('Eye shine oval', 'eye-oval', 'The big tilted highlight in an anime eye: tap it on in white over the iris.'),
+		pic('Eye shine oval', 'eye-oval', 'The big oval highlight in an anime eye: tap it on in white over the iris, or drag to lean it.'),
 		pic(
 			'Eye shine crescent',
 			'eye-crescent',

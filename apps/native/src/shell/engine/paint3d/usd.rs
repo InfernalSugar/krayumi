@@ -286,8 +286,11 @@ fn add_mesh(prim: &usd::Prim, out: &mut Mesh) -> R<()> {
 /// file beside the model.
 fn picture_bytes(model: &Path, a: &openusd::sdf::AssetPath) -> Option<Vec<u8>> {
     let r = a.resolved_path().unwrap_or(a.asset_path());
+    // (only files in the model's own folder: see [`super::mesh::beside`])
+    let dir = model.parent()?;
     if let Some((pkg, inner)) = r.strip_suffix(']').and_then(|r| r.split_once('[')) {
-        let mut ar = openusd::usdz::Archive::open(pkg).ok()?;
+        let pkg = super::mesh::beside(dir, pkg)?;
+        let mut ar = openusd::usdz::Archive::open(pkg.to_str()?).ok()?;
         return ar.entry(inner).ok().map(|b| b.to_vec());
     }
     if model
@@ -300,11 +303,10 @@ fn picture_bytes(model: &Path, a: &openusd::sdf::AssetPath) -> Option<Vec<u8>> {
             return Some(b.to_vec());
         }
     }
-    let p = Path::new(r);
-    let p = if p.is_absolute() {
-        p.to_path_buf()
+    let p = if Path::new(r).is_absolute() {
+        super::mesh::beside(dir, r)?
     } else {
-        model.parent()?.join(a.asset_path())
+        super::mesh::beside(dir, a.asset_path())?
     };
     std::fs::read(p).ok()
 }
@@ -343,8 +345,7 @@ pub fn read(path: &Path) -> R<Loaded> {
     mesh.fill_normals();
     pictures.sort_by_key(|p| !p.0);
     let texture = pictures.iter().find_map(|(_, a)| {
-        let img = image::load_from_memory(&picture_bytes(path, a)?)
-            .ok()?
+        let img = super::mesh::picture(&picture_bytes(path, a)?, super::mesh::TEXTURE_SIDE_MOST)?
             .to_rgba8();
         Some((img.width(), img.height(), img.into_raw()))
     });

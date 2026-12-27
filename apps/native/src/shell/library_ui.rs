@@ -14,7 +14,7 @@ use crate::shell::engine::library::{self, ADD, CLOSE, DELETE, EXPORT, IMPORT, RE
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 400.0;
+const W: f32 = 420.0;
 const CELL: f32 = 64.0;
 
 pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
@@ -22,12 +22,9 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         return;
     }
     let sets = library::sets(s);
-    let r = Rect::new(
-        card.right() - W - 16.0,
-        card.y + 16.0,
-        W,
-        (card.h - 32.0).clamp(300.0, 820.0),
-    );
+    let h = kit::card_room(f).min(820.0);
+    let y = kit::card_top(f, card).min(f.window().bottom() - 8.0 - h);
+    let r = Rect::new(card.right() - W - 16.0, y, W, h);
     let mut acts: Vec<String> = Vec::new();
     let mut name = s.library_ui.name.clone();
     let mut pick = s.library_ui.set;
@@ -35,17 +32,15 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/Drawing library", r);
-        f.put(Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14)).radius(22.0).shadow(18.0));
-        f.put(Quad::rect(r.x, r.y, r.w, r.h, t.card).radius(22.0).border(1.0, t.line));
-        let inner = r.inset(18.0);
-        let l = f.lay_out("Drawing library", &Style::display(18.0, t.ink).weight(800), None);
-        f.put_text(&l, inner.x, inner.y + 4.0);
-        let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "library/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {
+        crate::shell::kit::card_seen(r);
+        kit::glass(f, r, kit::WINDOW_RADIUS);
+        let (inner, shut) =
+            crate::shell::panel::window_head(f, r, "Drawing library", "library/close");
+        if shut || kit::esc(f) {
             acts.push(CLOSE.into());
         }
         f.describe("library/close", Role::Button, "Close the drawing library");
-        let mut y = inner.y + 44.0;
+        let mut y = inner.y;
         // add this frame's drawing: to the set picked, or a new one
         let into = pick.filter(|i| *i < s.library.len());
         let label = match into {

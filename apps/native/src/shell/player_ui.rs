@@ -190,25 +190,27 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         return;
     };
     let mut save = false;
+    let mut close = false;
     kit::modal(
         f,
         "dialog/timelapse",
         &mut p.open,
         &mut p.was,
         win,
-        (820.0, 680.0),
+        // (the design's width, as tall as it needs, #1161)
+        (640.0, 0.0),
         "Timelapse",
         |f| {
             let t = f.theme();
-            let area = f.alloc(0.0, 440.0);
-            f.put(Quad::rect(area.x, area.y, area.w, area.h, alpha(t.ink, 0.05)).radius(12.0));
+            let area = f.alloc(0.0, 340.0);
+            f.put(Quad::rect(area.x, area.y, area.w, area.h, alpha(t.ink, 0.05)).radius(16.0));
             if p.count == 0 {
                 let l = f.lay_out(
-                "Draw something first: every change you make is a frame (Record timelapse in the canvas's menu).",
-                &Style::body(14.0, alpha(t.ink, 0.6)),
-                Some(area.w - 40.0),
-            );
-                f.put_text(&l, area.x + 20.0, area.y + 20.0);
+                    "Draw something first: every change you make is a frame (Record timelapse in the canvas's menu).",
+                    &Style::body(15.0, kit::subtle()).weight(500),
+                    Some(area.w - 48.0),
+                );
+                f.put_text(&l, area.x + 24.0, area.y + 24.0);
             } else if let Some((i, w, h, px)) = &p.frame {
                 let k = ((area.w - 16.0) / *w as f32).min((area.h - 16.0) / *h as f32);
                 let (dw, dh) = (*w as f32 * k, *h as f32 * k);
@@ -221,47 +223,61 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                 f.put(Quad::rect(at.x, at.y, at.w, at.h, [1.0; 4]));
                 f.picture_kept(&format!("timelapse/{i}"), *w, *h, px, at);
             }
-            f.alloc(0.0, 8.0);
-            f.row(36.0, |f| {
-                let label = if p.playing { "Pause" } else { "Play" };
-                if f.button("timelapse/play", label, Kind::Secondary).clicked {
-                    p.playing = !p.playing;
-                    p.stepped = None;
-                }
-                let mut v = p.at as f32;
-                let top = p.count.saturating_sub(1).max(1) as f32;
-                if f.slider("timelapse/scrub", &mut v, 0.0, top, 320.0).changed {
-                    p.at = (v.round() as usize).min(p.count.saturating_sub(1));
-                    p.playing = false;
-                }
-                let n = format!("{} / {}", (p.at + 1).min(p.count), p.count);
-                let l = f.lay_out(&n, &Style::body(13.0, t.ink).weight(600), None);
-                let r = f.alloc(l.width + 8.0, 36.0);
-                f.put_text(&l, r.x + 4.0, r.y + (36.0 - l.height) / 2.0);
-            });
+            // where it's at, as time at its speed
+            let secs = |n: usize| n as f32 / p.fps.max(1) as f32;
+            let clock = |v: f32| format!("{:02}:{:02}", (v / 60.0) as u32, (v % 60.0) as u32);
+            let now = clock(secs(p.at));
+            let all = clock(secs(p.count));
+            let mut v = p.at as f32;
+            let top = p.count.saturating_sub(1).max(1) as f32;
+            if kit::labelled_slider(
+                f,
+                "timelapse/scrub",
+                "Where",
+                &format!("{now} of {all}"),
+                &mut v,
+                0.0,
+                top,
+            ) {
+                p.at = (v.round() as usize).min(p.count.saturating_sub(1));
+                p.playing = false;
+            }
             let names: Vec<String> = SPEEDS.iter().map(|s| format!("{s} fps")).collect();
             let refs: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
             let mut si = SPEEDS
                 .iter()
                 .position(|v| *v >= p.fps)
                 .unwrap_or(SPEEDS.len() - 1);
-            f.row(44.0, |f| {
-                if f.tabs("timelapse/speed", &refs, &mut si).changed {
-                    p.fps = SPEEDS[si];
-                }
-                f.then_right();
-                if f.button("timelapse/save", "Save video…", Kind::Primary)
-                    .clicked
-                    && p.count > 0
-                {
-                    save = true;
-                }
-            });
+            if kit::labelled_choices(f, "timelapse/speed", "Speed", &refs, &mut si) {
+                p.fps = SPEEDS[si];
+            }
             if !p.note.is_empty() {
-                kit::text(f, &p.note, 12.0, alpha(t.ink, 0.6), 500);
+                kit::text(f, &p.note, 13.0, kit::subtle(), 500);
+            }
+            let label = if p.playing { "Pause" } else { "Play" };
+            match kit::footer(
+                f,
+                &[
+                    ("timelapse/play", label, Kind::Secondary),
+                    ("timelapse/save", "Save video…", Kind::Secondary),
+                    ("timelapse/close", "Close", Kind::Primary),
+                ],
+            ) {
+                Some(0) => {
+                    p.playing = !p.playing;
+                    p.stepped = None;
+                }
+                Some(1) if p.count > 0 => save = true,
+                Some(2) => close = true,
+                _ => {}
             }
         },
     );
+    if close {
+        p.open = false;
+        p.was = false;
+        f.close();
+    }
     if save {
         // (the Film of the drawing, its timelapse: the app's own encoder)
         p.open = false;

@@ -18,7 +18,7 @@ use crate::state::{Action, State};
 
 /// A line of text laid out in `w` at (`x`, `y`): its height.
 #[allow(clippy::too_many_arguments)]
-fn para(
+pub(crate) fn para(
     f: &mut Frame,
     x: f32,
     y: f32,
@@ -42,18 +42,9 @@ pub fn lesson_title(id: &str) -> String {
 }
 
 fn card(f: &mut Frame, r: Rect) {
-    let t = f.theme();
     f.block(r);
-    f.put(
-        Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
-            .radius(22.0)
-            .shadow(18.0),
-    );
-    f.put(
-        Quad::rect(r.x, r.y, r.w, r.h, t.card)
-            .radius(22.0)
-            .border(1.0, t.line),
-    );
+    kit::card_seen(r);
+    kit::glass(f, r, kit::WINDOW_RADIUS);
 }
 
 /// The groups, in the website's order: each skill, then Anime.
@@ -143,6 +134,8 @@ enum Body {
         Vec<dr::DrillResult>,
     ),
     Pictures(PicsTab),
+    /// courses (S17-T13): drawn from the state itself
+    Courses,
 }
 
 /// The Pictures tab's: today's score (if done) and the daily streak, the choices.
@@ -156,11 +149,21 @@ struct PicsTab {
 }
 
 /// The tabs as shown: their index (`drills::TAB`'s) and name.
-const TABS: [(usize, &str); 4] = [
+const TABS: [(usize, &str); 5] = [
     (0, "Drills"),
     (3, "Pictures"),
     (1, "Lessons"),
+    (4, "Courses"),
     (2, "Progress"),
+];
+
+/// The tabs' icons, in [`TABS`]'s order.
+const TAB_ICONS: [&str; 5] = [
+    "M4 12h14 M12 5l7 7-7 7",
+    "M4 4h16v16H4z M4 15l5-5 5 5 3-3 3 3",
+    "M6 4h12v16H6z M9 8h6 M9 12h6",
+    "M3 7l9-4 9 4-9 4z M7 9v5c3 3 7 3 10 0V9",
+    "M4 19v-9 M9 19V5 M14 19v-6 M19 19V8",
 ];
 
 /// A result's name in lists.
@@ -175,8 +178,13 @@ fn result_name(id: &str) -> String {
 
 fn list(f: &mut Frame, win: Rect, s: &mut State) {
     let w = (win.w - 64.0).clamp(420.0, 780.0);
-    let h = (win.h - 96.0).clamp(360.0, 860.0);
-    let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + (win.h - h) / 2.0, w, h);
+    let h = (win.h - 96.0).clamp(360.0, 860.0).min(kit::card_room(f));
+    let r = Rect::new(
+        win.x + (win.w - w) / 2.0,
+        kit::card_centre_y(f, win, h),
+        w,
+        h,
+    );
     let mut acts: Vec<Action> = Vec::new();
     let tab = s.drills.tab.min(dr::TABS - 1);
     let reading = (tab == 1)
@@ -219,6 +227,7 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
                 secs: s.drills.secs(),
             })
         }
+        (4, _) => Body::Courses,
         _ => Body::Progress(
             dr::skill_scores(&mut s.drills),
             dr::results(&mut s.drills).clone(),
@@ -234,33 +243,40 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
         let t = f.theme();
         card(f, r);
         f.name_rect("window/Drills", r);
-        let inner = r.inset(22.0);
-        let l = f.lay_out("Drills and lessons", &Style::display(22.0, t.ink).weight(800), None);
-        f.put_text(&l, inner.x, inner.y);
-        let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "drills/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {
+        let (inner, shut) = crate::shell::panel::window_head(f, r, "Drills and lessons", "drills/close");
+        if shut || kit::esc(f) {
             acts.push(Action::Other(CLOSE.into()));
         }
         f.describe("drills/close", krayumi_ui::a11y::Role::Button, "Close the drills");
-        // the tabs
-        let mut tx = inner.x;
-        let ty = inner.y + 40.0;
-        for &(i, name) in TABS.iter() {
-            let bw = kit::pill_width(f, name);
-            if kit::pill(
-                f,
-                &format!("drills/tab/{i}"),
-                Rect::new(tx, ty, bw, 34.0),
-                name,
-                if i == tab { Kind::Primary } else { Kind::Ghost },
-                true,
-            ) {
+        // the tabs: icon tiles in a well (the approved pop-up design)
+        let ty = inner.y;
+        let well = Rect::new(inner.x, ty, inner.w, 74.0);
+        f.put(
+            Quad::rect(well.x, well.y, well.w, well.h, kit::well()).radius(16.0),
+        );
+        let tw = (well.w - 10.0 - 6.0 * (TABS.len() as f32 - 1.0)) / TABS.len() as f32;
+        for (k, &(i, name)) in TABS.iter().enumerate() {
+            let tr = Rect::new(well.x + 5.0 + k as f32 * (tw + 6.0), well.y + 5.0, tw, 64.0);
+            let id_name = format!("drills/tab/{i}");
+            let res = f.interact(krayumi_ui::ui::id(&id_name), tr);
+            f.describe(&id_name, krayumi_ui::a11y::Role::Tab, name);
+            let on = i == tab;
+            let fg = if on { t.on_ink } else { t.label };
+            if on {
+                f.put(Quad::rect(tr.x, tr.y, tr.w, tr.h, t.ink).radius(12.0));
+            } else if res.hovered {
+                f.put(Quad::rect(tr.x, tr.y, tr.w, tr.h, alpha(t.ink, 0.06)).radius(12.0));
+            }
+            let l = f.lay_out(name, &Style::body(12.0, fg).weight(600), None);
+            let top = tr.y + (tr.h - 28.0 - l.height) / 2.0;
+            f.icon(TAB_ICONS[k], tr.x + (tr.w - 22.0) / 2.0, top, 22.0, fg);
+            f.put_text(&l, tr.x + (tr.w - l.width) / 2.0, top + 28.0);
+            if res.clicked {
                 acts.push(Action::Other(format!("{}{i}", dr::TAB)));
                 acts.push(Action::Other(dr::LESSONS_BACK.into()));
             }
-            tx += bw + 6.0;
         }
-        let y0 = ty + 48.0;
+        let y0 = ty + 74.0 + 14.0;
         let body_r = Rect::new(inner.x, y0, inner.w, inner.bottom() - y0);
         let key = format!("drills/body/{tab}/{}", matches!(body, Body::Reader(..)));
         let content = f.value(&key, body_r.h).max(body_r.h);
@@ -352,6 +368,35 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
                                         }
                                         k += 1;
                                     }
+                                    // a plate or photo to learn from, always with its credit
+                                    drills::lessons::Block::Photo { src, credit, alt, .. } => {
+                                        match crate::shell::lesson_photos::get(src) {
+                                            crate::shell::lesson_photos::Shown::Ready(p) => {
+                                                let w = (p.0 as f32).min(rw).min(520.0);
+                                                let h = w * p.1 as f32 / p.0.max(1) as f32;
+                                                let r = Rect::new(x, y, w, h);
+                                                f.put(Quad::rect(r.x - 8.0, r.y - 8.0, r.w + 16.0, r.h + 16.0, t.paper).radius(16.0));
+                                                f.picture(&format!("drills/lesson/photo/{src}"), p.0, p.1, &p.2, r);
+                                                f.describe_area(&format!("drills/lesson/photo/{src}"), krayumi_ui::a11y::Role::Image, alt, r);
+                                                y += h + 12.0;
+                                            }
+                                            crate::shell::lesson_photos::Shown::Loading => {
+                                                f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(120));
+                                                y += para(f, x, y, rw, "Loading the picture…", 13.0, kit::subtle(), 500) + 8.0;
+                                            }
+                                            crate::shell::lesson_photos::Shown::Unavailable => {
+                                                y += para(f, x, y, rw, &format!("(A picture to learn from shows here when you're online: {alt})"), 13.0, kit::subtle(), 500) + 6.0;
+                                            }
+                                        }
+                                        y += para(f, x, y, rw, credit, 11.5, kit::subtle(), 500) + 14.0;
+                                    }
+                                    // draw from references: Find references opened on the topic
+                                    drills::lessons::Block::References { query, category, text } => {
+                                        let (q, c) = (query.clone(), category.clone());
+                                        y += row(f, x, y, rw, "Study from references", text, "Find references", &format!("drills/lesson-refs/{}/{q}", l.id), &format!("Find references for {q}"), &mut || {
+                                            acts.push(Action::Other(format!("{}{c}|{q}", dr::LESSON_REFS)))
+                                        });
+                                    }
                                 }
                             }
                             y += 6.0;
@@ -382,9 +427,16 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
                             let name = result_name(&r.id);
                             y += para(f, x, y, rw, &format!("{name}: {:.1}", r.avg), 13.0, t.ink, 600) + 4.0;
                         }
+                        // the monthly report (S17-T14)
+                        y += crate::shell::reports_ui::block(f, x, y, rw, s, &mut acts);
                     }
                     Body::Pictures(p) => {
                         y += pictures_tab(f, x, y, rw, p, &mut acts);
+                        // the endless daily challenge's prompt (S17-T21)
+                        y += crate::shell::prompts_ui::block(f, x, y, rw, s, &mut acts);
+                    }
+                    Body::Courses => {
+                        y += crate::shell::courses_ui::tab(f, x, y, rw, s, &mut acts);
                     }
                 }
                 let _ = f.alloc(0.0, (y - top).max(0.0));
@@ -754,7 +806,7 @@ fn warm_block(
 
 /// A list row: title, what it is, a button on the right. Its height.
 #[allow(clippy::too_many_arguments)]
-fn row(
+pub(crate) fn row(
     f: &mut Frame,
     x: f32,
     y: f32,
@@ -858,7 +910,7 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
     } else {
         0
     };
-    let w = 360.0;
+    let w = 380.0;
     // (the canvas-first interface: in the room its corners leave, never under their
     // controls or over the timeline)
     let free = crate::shell::corners::clear_of(area);
@@ -866,7 +918,7 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
         free.right() - w - 16.0,
         free.y + 16.0,
         w,
-        (free.h - 32.0).min(820.0),
+        (f.window().bottom() - free.y - 24.0).min(820.0),
     );
     let r = crate::shell::corners::clear_of_cards(r, s);
     // the canvas fitted in the room left of the card, so nothing of it is under the card
@@ -891,18 +943,13 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
         let t = f.theme();
         card(f, r);
         f.name_rect("window/Drill", r);
-        let inner = r.inset(18.0);
-        let x = inner.x;
-        let iw = inner.w;
-        let mut y = inner.y;
         let title = if ss.warmup.is_some() {
             format!("Warm-up: {name}")
         } else {
             name.clone()
         };
-        y += para(f, x, y, iw - 40.0, &title, 18.0, t.ink, 800) + 2.0;
-        let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "drill/stop", cr, "×", Kind::Ghost, true) {
+        let (inner, shut) = crate::shell::panel::window_head(f, r, &title, "drill/stop");
+        if shut {
             acts.push(Action::Other(STOP.into()));
         }
         f.describe(
@@ -910,6 +957,15 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
             krayumi_ui::a11y::Role::Button,
             "Stop the drill",
         );
+        // (a short window: the rest scrolls)
+        let content = f.value("drill/body/height", 0.0);
+        let mut measured = 0.0;
+        f.column_in(inner, 0.0, |f| {
+        f.scroll_area("drill/body", inner.h, content.max(inner.h), |f| {
+        let top = f.alloc(0.0, 0.0).y;
+        let x = inner.x;
+        let iw = if content > inner.h { inner.w - 12.0 } else { inner.w };
+        let mut y = top;
         let total = ss.total();
         let status = match ss.phase {
             Phase::Done if total == 1 => "Done".to_string(),
@@ -946,6 +1002,7 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
                 }
                 f.describe("drill/close-pictures", krayumi_ui::a11y::Role::Button, "Close, nothing kept");
             }
+            measured = y + 44.0 - top;
             return;
         }
         if ss.phase != Phase::Done {
@@ -1182,6 +1239,13 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
                     acts.push(Action::Other(dr::OPEN.into()));
                 }
             }
+        }
+        measured = y + 44.0 - top;
+        });
+        });
+        if (measured - content).abs() > 0.5 {
+            f.set_value("drill/body/height", measured);
+            f.again_at(std::time::Instant::now());
         }
     });
     s.actions.extend(acts);

@@ -262,6 +262,7 @@ mod tests {
         s.onion = false;
         s.settings.quick_shape = false;
         s.settings.hold_to_move = false;
+        s.settings.hold_to_pick = false;
         s.view.zoom = 1.0;
         let mut e = Engine::new(240, 160);
         e.tick(&mut s, Instant::now());

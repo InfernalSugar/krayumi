@@ -6,6 +6,7 @@ use krayumi_ui::text::Style;
 use krayumi_ui::ui::{Frame, Rect, id};
 
 use crate::shell::engine::frames::cuts::Camera;
+use crate::shell::kit;
 use crate::shell::view::View;
 use crate::state::{Action, State, Tool, Workspace};
 
@@ -65,6 +66,15 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
             backdrop(f, r, b);
             [0.0; 4]
         }
+        None if s.settings.desk_grid => {
+            // (the desk, its grid over it, then the page over both: the canvas quad shows
+            // nothing round the page, #1123)
+            f.put(Quad::rect(r.x, r.y, r.w, r.h, desk()).radius(24.0));
+            for q in desk_grid_quads(&v, inner, r) {
+                f.put(q);
+            }
+            [0.0; 4]
+        }
         None => desk(),
     };
     // the whole card shows the view (the desk round the document), its corners rounded
@@ -98,6 +108,15 @@ pub fn card(f: &mut Frame, r: Rect, s: &mut State) -> Rect {
     }
     // the reference video's frame (S23-T15): on a straight view, over the document
     video_frame(
+        f,
+        s,
+        &v,
+        [r.x, r.y, r.w, r.h],
+        v.inverse_affine(inner, 1.0),
+        [r.x, r.y, r.right(), r.bottom()],
+    );
+    // the light sources' preview: how the light falls, multiplied in (Guides › Light sources)
+    light_frame(
         f,
         s,
         &v,
@@ -208,6 +227,34 @@ fn video_frame(f: &mut Frame, s: &State, v: &View, rect: [f32; 4], map: [f32; 6]
     );
 }
 
+/// The light sources' light map, multiplied into the canvas on screen (only: never in the
+/// drawing), through the same `map` as the canvas, inside `clip`.
+fn light_frame(f: &mut Frame, s: &State, v: &View, rect: [f32; 4], map: [f32; 6], clip: [f32; 4]) {
+    let Some(m) = &s.light_map else {
+        return;
+    };
+    let l = &s.tooling.guides.lighting;
+    if !l.showing() || s.playing {
+        return;
+    }
+    let Some(uv) = f.picture_uv("canvas/light-map", m.w, m.h, &m.rgba) else {
+        return;
+    };
+    f.put(
+        Quad::canvas_light(
+            rect,
+            map,
+            [v.doc_w as f32, v.doc_h as f32],
+            sharp(s, v.zoom),
+            uv,
+            l.preview,
+        )
+        .look(s.look.shader(), false)
+        .vision(s.look.vision.index())
+        .clip(clip),
+    );
+}
+
 /// While playing, the view that fits the camera in the card (upright, unflipped), and the
 /// camera: the whole scene playing (every cut through its camera, the whole canvas for a cut
 /// with none), or this cut when it has a camera. None: the view as it is.
@@ -246,6 +293,66 @@ pub fn play_view(s: &State, inner: Rect) -> Option<(View, Camera)> {
         ..s.view
     };
     Some((v, cam))
+}
+
+/// The desk's grid (#1123): faint dots on a square grid in document pixels, so it pans,
+/// zooms and turns with the canvas; its spacing doubles or halves with the zoom to stay
+/// 24–48 screen px apart. Inside `card` (rounded corners left clear), and none on the
+/// page itself.
+pub fn desk_grid_quads(v: &crate::shell::view::View, inner: Rect, card: Rect) -> Vec<Quad> {
+    let zoom = v.zoom.max(1e-4);
+    let mut step = 64.0f32;
+    while step * zoom < 24.0 {
+        step *= 2.0;
+    }
+    while step * zoom > 48.0 {
+        step /= 2.0;
+    }
+    // the card's corners back in the document: the span of grid points that can show
+    let corners = [
+        (card.x, card.y),
+        (card.right(), card.y),
+        (card.x, card.bottom()),
+        (card.right(), card.bottom()),
+    ]
+    .map(|(x, y)| v.to_doc(inner, x, y));
+    let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+    for (x, y) in corners {
+        (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
+    }
+    let t = krayumi_ui::theme::current();
+    // (the ink faintly: dark dots on a light desk, light ones on a dark one)
+    let dot = krayumi_ui::theme::alpha(t.ink, if t.dark_mode { 0.10 } else { 0.12 });
+    let clip = [
+        card.x + 8.0,
+        card.y + 8.0,
+        card.right() - 8.0,
+        card.bottom() - 8.0,
+    ];
+    let (i0, i1) = ((x0 / step).floor() as i64, (x1 / step).ceil() as i64);
+    let (j0, j1) = ((y0 / step).floor() as i64, (y1 / step).ceil() as i64);
+    let mut out = Vec::new();
+    // (a cap: a turned view's span is wider than the card)
+    if (i1 - i0) * (j1 - j0) > 400_000 {
+        return out;
+    }
+    let (dw, dh) = (v.doc_w as f32, v.doc_h as f32);
+    let d = 2.0;
+    for j in j0..=j1 {
+        for i in i0..=i1 {
+            let (gx, gy) = (i as f32 * step, j as f32 * step);
+            // (on the desk only: the page's see-through parts don't show the grid)
+            if gx >= 0.0 && gy >= 0.0 && gx <= dw && gy <= dh {
+                continue;
+            }
+            let (sx, sy) = v.to_screen(inner, gx, gy);
+            if sx < clip[0] || sy < clip[1] || sx > clip[2] || sy > clip[3] {
+                continue;
+            }
+            out.push(Quad::rect(sx - d / 2.0, sy - d / 2.0, d, d, dot).radius(d / 2.0));
+        }
+    }
+    out
 }
 
 /// The frame playing through its camera: the desk round it, the camera's part of the canvas,
@@ -631,7 +738,7 @@ fn pill(s: &State) -> (String, String, &'static str) {
                     if n == 1 { "" } else { "s" }
                 )
             };
-            return ("Select line".into(), how, "Select line settings");
+            return ("Vector select".into(), how, "Vector select settings");
         }
         Tool::Measure => {
             let how = t
@@ -648,7 +755,7 @@ fn pill(s: &State) -> (String, String, &'static str) {
                 _ if t.pen.closed => format!("{n} points, closed · Enter: stroke"),
                 _ => format!("{n} point{} · Enter: stroke", if n == 1 { "" } else { "s" }),
             };
-            return ("Pen path".into(), how, "Pen path settings");
+            return ("Pen tool".into(), how, "Pen tool settings");
         }
         Tool::Gradient => {
             return (
@@ -707,7 +814,8 @@ fn pill(s: &State) -> (String, String, &'static str) {
         Workspace::Review => (
             format!("{} · take 3", s.cut_name),
             "sent for review today".into(),
-            "Review settings",
+            // (Review has no settings of its own: no button)
+            "",
         ),
         _ => {
             let brush = crate::shell::engine::brushes::name(s.paint_brush());
@@ -750,6 +858,10 @@ fn corner(s: &State) -> String {
     }
 }
 
+/// The pill's right-click menu, and its one item.
+const PILL_MENU: &str = "canvas/pill-menu";
+const HIDE_PILL: &str = "Hide the brush name";
+
 /// Over the drawing: the pill (top left), the corner chip (top right), the review pins,
 /// and the right-click menu.
 pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
@@ -766,43 +878,63 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
     // where the pill and the chip go: the card's top corners, or in the canvas-first
     // interface the room under its corners' controls
     let ui = labels_room(card);
-    // the pill
-    let (title, line, button) = pill(s);
-    let tl = f.lay_out(&title, &Style::display(15.0, t.ink).weight(600), None);
-    let ll = f.lay_out(&line, &Style::body(13.0, subtle()).weight(600), None);
-    let h = 44.0;
-    let has_button = !button.is_empty();
-    let w = 14.0 + tl.width + 8.0 + ll.width + if has_button { 8.0 + 32.0 + 8.0 } else { 14.0 };
+    // the pill (Studio; Simple mode has none: the brush is changed in its card, and the
+    // first-run tour shows how, #1113)
     let (x, y) = (ui.x + 16.0, ui.y + 14.0);
-    f.put(Quad::rect(x, y, w, h, paper()).radius(h / 2.0));
-    // (a press on the pill is its own: its button, never a dot under it)
-    s.canvas_ui.push(Rect::new(x, y, w, h));
-    f.put_text(&tl, x + 14.0, y + (h - tl.height) / 2.0);
-    f.put_text(&ll, x + 14.0 + tl.width + 8.0, y + (h - ll.height) / 2.0);
-    let b = Rect::new(x + w - 8.0 - 32.0, y + 6.0, 32.0, 32.0);
-    let res = if has_button {
-        f.interact(id("canvas/pill"), b)
-    } else {
-        Default::default()
-    };
-    if has_button {
-        f.put(
-            Quad::rect(
-                b.x,
-                b.y,
-                b.w,
-                b.h,
-                if res.hovered { tablist() } else { t.card },
-            )
-            .radius(16.0),
-        );
-        f.icon_stroked(SETTINGS, b.x + 7.0, b.y + 7.0, 18.0, t.ink, 2.2);
+    let h = 44.0;
+    // (Simple mode shows it only while Help's Show me points at it)
+    let pointed = s
+        .spotlight
+        .as_ref()
+        .is_some_and(|sp| sp.element.as_deref() == Some("canvas/pill"));
+    // (Settings › Brushes › Brush name over the canvas can hide it: a right-click on it too)
+    if (!crate::shell::mode::simple(&s.settings) && s.settings.brush_pill) || pointed {
+        // the pill
+        let (title, line, button) = pill(s);
+        let tl = f.lay_out(&title, &Style::display(15.0, t.ink).weight(600), None);
+        let ll = f.lay_out(&line, &Style::body(13.0, subtle()).weight(600), None);
+        let has_button = !button.is_empty();
+        let w = 14.0 + tl.width + 8.0 + ll.width + if has_button { 8.0 + 32.0 + 8.0 } else { 14.0 };
+        kit::glass(f, Rect::new(x, y, w, h), h / 2.0);
+        // (a press on the pill is its own: its button, never a dot under it)
+        s.canvas_ui.push(Rect::new(x, y, w, h));
+        // (a right-click on it: hide it)
+        f.context_area(PILL_MENU, Rect::new(x, y, w, h));
+        f.put_text(&tl, x + 14.0, y + (h - tl.height) / 2.0);
+        f.put_text(&ll, x + 14.0 + tl.width + 8.0, y + (h - ll.height) / 2.0);
+        let b = Rect::new(x + w - 8.0 - 32.0, y + 6.0, 32.0, 32.0);
+        let res = if has_button {
+            f.interact(id("canvas/pill"), b)
+        } else {
+            Default::default()
+        };
+        if has_button {
+            f.put(
+                Quad::rect(
+                    b.x,
+                    b.y,
+                    b.w,
+                    b.h,
+                    if res.hovered { tablist() } else { t.card },
+                )
+                .radius(16.0),
+            );
+            f.icon_stroked(SETTINGS, b.x + 7.0, b.y + 7.0, 18.0, t.ink, 2.2);
+        }
+        if res.clicked {
+            s.actions.push(Action::Other(button.into()));
+        }
+        if res.hovered {
+            f.tooltip(id("canvas/pill"), button, b);
+        }
     }
-    if res.clicked {
-        s.actions.push(Action::Other(button.into()));
-    }
-    if res.hovered {
-        f.tooltip(id("canvas/pill"), button, b);
+    if f.menu(PILL_MENU, |m| {
+        m.item(HIDE_PILL, "");
+    })
+    .is_some_and(|i| i == HIDE_PILL)
+    {
+        s.settings.brush_pill = false;
+        s.project.note = "The brush's name is hidden: Settings › Brushes › Brush name over the canvas brings it back.".into();
     }
     pixel_bar(f, x, y + h + 8.0, s);
     thick_bar(f, x, y + h + 8.0, s);
@@ -824,8 +956,12 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         }
         cx = left;
     }
-    f.put(Quad::rect(cx, ui.y + 14.0, cw, ch, paper()).radius(ch / 2.0));
-    f.put_text(&cl, cx + 14.0, ui.y + 22.0);
+    // (only when it says something: onion skin off isn't news, so nothing shows)
+    let said = corner(s);
+    if said != "Onion skin off" {
+        kit::glass(f, Rect::new(cx, ui.y + 14.0, cw, ch), ch / 2.0);
+        f.put_text(&cl, cx + 14.0, ui.y + 22.0);
+    }
     // review: the Comment button (as a review tool's: on, a click on the drawing leaves
     // a note right there), and pins for the notes on this frame where they were left
     // (every workspace: the pins while View › Note pins is on, and a note being left)
@@ -972,49 +1108,50 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             m.item("Reset view", "0");
             return;
         }
+        // (wide enough for its rows of choices to stay short: the menu fits the screen)
+        m.min_width(340.0);
         m.head("Canvas");
         m.item("Paste", "Ctrl+V");
         m.item("Select all", "Ctrl+A");
         m.item(crate::shell::engine::tools::overlay::QUICK_MASK, "Q");
         crate::shell::engine::tools::overlay::load_menu(m, &kept);
         m.separator();
-        m.item("Guides", &hint("Guides", "Grid · Perspective · Rulers ›"));
+        // (one level, #1109: sections with headings, a few short choices as chips in a row,
+        // longer lists (radial copies) in the Guides settings)
+        m.head("Guides");
+        m.item("Guides", &hint("Guides", "Grid · Perspective · Rulers"));
         m.item(crate::shell::artboards_ui::ITEM, "");
         m.item(crate::shell::paint3d_ui::ITEM, "");
         m.item(crate::shell::mannequin_ui::ITEM, "");
-        // (its choices beside the menu: the kind, and how many copies for radial)
-        let tick = |on: bool| if on { "✓" } else { "" };
-        let radial: Vec<String> = RADIAL_COPIES
-            .iter()
-            .map(|n| format!("Radial ×{n}"))
-            .collect();
-        let mut choices: Vec<(&str, &str)> = [
-            crate::shell::engine::tools::Sym::Off,
-            crate::shell::engine::tools::Sym::Vertical,
-            crate::shell::engine::tools::Sym::Horizontal,
-            crate::shell::engine::tools::Sym::Both,
-        ]
-        .iter()
-        .map(|x| (x.name(), tick(*x == sym)))
-        .collect();
-        for (r, n) in radial.iter().zip(RADIAL_COPIES) {
-            choices.push((
-                r.as_str(),
-                tick(sym == crate::shell::engine::tools::Sym::Radial && copies == n),
-            ));
+        {
+            use crate::shell::engine::tools::Sym;
+            m.head("Symmetry");
+            let names: Vec<(String, String, bool)> =
+                [Sym::Off, Sym::Vertical, Sym::Horizontal, Sym::Both]
+                    .iter()
+                    .map(|x| {
+                        (
+                            x.name().to_string(),
+                            format!("Symmetry › {}", x.name()),
+                            *x == sym,
+                        )
+                    })
+                    .chain(std::iter::once((
+                        if sym == Sym::Radial {
+                            format!("Radial ×{copies}…")
+                        } else {
+                            "Radial…".to_string()
+                        },
+                        format!("Symmetry › {RADIAL_CUSTOM}"),
+                        sym == Sym::Radial,
+                    )))
+                    .collect();
+            let chips: Vec<(&str, &str, bool)> = names
+                .iter()
+                .map(|(l, v, on)| (l.as_str(), v.as_str(), *on))
+                .collect();
+            m.chips(&chips);
         }
-        // (any count from 2 to 32: Guides settings' Parts slider)
-        choices.push((
-            RADIAL_CUSTOM,
-            tick(
-                sym == crate::shell::engine::tools::Sym::Radial && !RADIAL_COPIES.contains(&copies),
-            ),
-        ));
-        let now = match sym {
-            crate::shell::engine::tools::Sym::Radial => format!("Radial ×{copies}"),
-            x => x.name().to_string(),
-        };
-        m.sub("Symmetry", &now, &choices);
         m.item("Snap to guides", &hint("Snap to guides", "✓"));
         m.item(
             crate::shell::engine::tools::WRAP,
@@ -1024,40 +1161,80 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
             m.item(crate::shell::engine::files::TILE_PREVIEW, "");
         }
         m.separator();
-        m.sub(
-            "Rotate view",
-            "",
-            &ROTATIONS.iter().map(|(t, _)| (*t, "")).collect::<Vec<_>>(),
-        );
+        m.head("View");
+        {
+            // (the usual turns; 45° and the rest in Quick find and the keys)
+            let rot: Vec<(String, String)> = ROTATIONS
+                .iter()
+                .filter(|(t, _)| !t.starts_with("45"))
+                .map(|(t, _)| (t.to_string(), format!("Rotate view › {t}")))
+                .collect();
+            let chips: Vec<(&str, &str, bool)> = rot
+                .iter()
+                .map(|(l, v)| (l.as_str(), v.as_str(), false))
+                .collect();
+            m.chips(&chips);
+        }
         m.item("Flip view", "H");
         m.item("Reset view", "0");
+        // (a sketchbook's own: no bar over the page any more, its view is the canvas's)
+        if s.sketch.on {
+            m.separator();
+            m.head("Sketchbook");
+            m.item(SKETCH_FIT, "0");
+            m.item(SKETCH_FRAME, "");
+        }
         m.separator();
-        m.item("Grayscale view", if look.grey { "✓" } else { "" });
-        m.sub(
-            "Notan view",
-            match look.notan {
-                2 => "2 tones",
-                3 => "3 tones",
-                _ => "Off",
-            },
-            &[
-                ("Off", tick(look.notan == 0)),
-                ("2 tones", tick(look.notan == 2)),
-                ("3 tones", tick(look.notan == 3)),
-            ],
-        );
-        m.item("Squint view", if look.squint { "✓" } else { "" });
+        m.head("Check the picture");
+        m.chips(&[
+            ("Greyscale", "Grayscale view", look.grey),
+            ("Squint", "Squint view", look.squint),
+            (
+                "Notan 2",
+                if look.notan == 2 {
+                    "Notan view › Off"
+                } else {
+                    "Notan view › 2 tones"
+                },
+                look.notan == 2,
+            ),
+            (
+                "Notan 3",
+                if look.notan == 3 {
+                    "Notan view › Off"
+                } else {
+                    "Notan view › 3 tones"
+                },
+                look.notan == 3,
+            ),
+        ]);
         {
+            // colour-blind views, as short chips ("No green" for Deuteranopia's)
             use colour::vision::Vision;
-            let choices: Vec<(&str, &str)> = Vision::ALL
+            m.head(COLOUR_BLIND);
+            let chips: Vec<(String, String, bool)> = Vision::ALL
                 .iter()
-                .map(|v| (v.label(), tick(*v == look.vision)))
+                .map(|v| {
+                    let label = v.label();
+                    let short = label
+                        .split_once('(')
+                        .map_or(label, |(_, r)| r.trim_end_matches(')'));
+                    let mut c = short.chars();
+                    let short = c
+                        .next()
+                        .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect());
+                    (
+                        short,
+                        format!("{COLOUR_BLIND} › {label}"),
+                        *v == look.vision,
+                    )
+                })
                 .collect();
-            let now = match look.vision {
-                Vision::Normal => "Off",
-                v => v.id(),
-            };
-            m.sub(COLOUR_BLIND, now, &choices);
+            let chips: Vec<(&str, &str, bool)> = chips
+                .iter()
+                .map(|(l, v, on)| (l.as_str(), v.as_str(), *on))
+                .collect();
+            m.chips(&chips);
         }
         m.separator();
         m.item("Record timelapse", &hint("Record timelapse", "●"));
@@ -1071,7 +1248,9 @@ pub fn overlays(f: &mut Frame, card: Rect, s: &mut State) {
         let item = if item == "Guides" {
             "Guides settings".to_string()
         } else if item == format!("Symmetry › {RADIAL_CUSTOM}") {
-            // radial on (keeping its count), and the settings with the Copies slider
+            // radial on (keeping its count), and the settings with the Copies slider (on
+            // their Symmetry tab)
+            f.set_value(crate::shell::engine::tools::overlay::GUIDES_TAB, 2.0);
             if sym != crate::shell::engine::tools::Sym::Radial {
                 s.actions
                     .push(Action::Other(format!("Symmetry: radial {copies}")));
@@ -1187,7 +1366,7 @@ fn pixel_bar(f: &mut Frame, x: f32, y: f32, s: &mut State) {
     }
     w += 4.0;
     let bar = Rect::new(x, y, w, h);
-    f.put(Quad::rect(bar.x, bar.y, bar.w, bar.h, paper()).radius(h / 2.0));
+    kit::glass(f, bar, h / 2.0);
     s.canvas_ui.push(bar);
     f.put_text(&lead, x + 12.0, y + (h - lead.height) / 2.0);
     let mut cx = x + 12.0 + lead.width + 8.0;
@@ -1275,7 +1454,7 @@ fn thick_bar(f: &mut Frame, x: f32, y: f32, s: &mut State) {
         .collect();
     let w = 12.0 + lead.width + 8.0 + laid.iter().map(|l| l.width + 24.0).sum::<f32>() + 4.0;
     let bar = Rect::new(x, y, w, h);
-    f.put(Quad::rect(bar.x, bar.y, bar.w, bar.h, paper()).radius(h / 2.0));
+    kit::glass(f, bar, h / 2.0);
     s.canvas_ui.push(bar);
     f.put_text(&lead, x + 12.0, y + (h - lead.height) / 2.0);
     let mut cx = x + 12.0 + lead.width + 8.0;
@@ -1421,8 +1600,34 @@ pub(crate) const ROTATIONS: [(&str, Option<f32>); 8] = [
     ("Straighten", None),
 ];
 
+/// The canvas menu's sketchbook items (the bar over the page is gone: the view's own
+/// controls work it).
+pub const SKETCH_FIT: &str = "Fit all";
+pub const SKETCH_FRAME: &str = "Frame part of the page…";
+
+/// In a sketchbook, the view's items work its endless page: Fit fits everything drawn,
+/// Actual size is 100 %, zoom in and out about the middle. The engine's `Sketch: …`.
+fn sketch_view_item(s: &mut State, item: &str) -> bool {
+    if !s.sketch.on {
+        return false;
+    }
+    let act = match item {
+        "Reset view" | "Fit to window" | SKETCH_FIT => "Sketch: fit",
+        "Actual size" => "Sketch: 100",
+        "Zoom in" => "Sketch: in",
+        "Zoom out" => "Sketch: out",
+        SKETCH_FRAME => "Sketch: frame",
+        _ => return false,
+    };
+    s.actions.push(crate::state::Action::Other(act.into()));
+    true
+}
+
 /// The view's menu items and keys. Returns whether `item` was one.
 pub fn view_item(s: &mut State, card: Rect, item: &str) -> bool {
+    if sketch_view_item(s, item) {
+        return true;
+    }
     let c = (card.x + card.w / 2.0, card.y + card.h / 2.0);
     let card = card.inset(12.0);
     match item {
@@ -1528,24 +1733,23 @@ pub struct CursorIcons {
     pub hand: CursorIcon,
 }
 
-/// The size a tool's icon is drawn at beside the pointer (logical px).
-pub const CURSOR_ICON: f32 = 18.0;
+/// The size a tool's icon is drawn at as the pointer (logical px).
+pub const CURSOR_ICON: f32 = 24.0;
 
 /// What the pointer looks like over the canvas with each tool: the painting tools show
-/// the brush's outline (Smudge and Clone with their icon too), the Hand an open hand, the
-/// rest a fine crosshair where they act with the tool's icon beside it.
+/// the brush's outline, the Hand an open hand, and the rest **are** their tool: its icon is
+/// the pointer, placed so the part that acts (the eyedropper's tip) is under the pointer, or
+/// centred on it with a fine dot where it acts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolCursor {
     Outline,
-    OutlineAndIcon,
     Hand,
     Crosshair,
 }
 
 pub fn tool_cursor(t: Tool) -> ToolCursor {
     match t {
-        Tool::Brush | Tool::Eraser => ToolCursor::Outline,
-        Tool::Smudge | Tool::Clone => ToolCursor::OutlineAndIcon,
+        Tool::Brush | Tool::Eraser | Tool::Smudge | Tool::Clone => ToolCursor::Outline,
         Tool::Hand => ToolCursor::Hand,
         _ => ToolCursor::Crosshair,
     }
@@ -1622,20 +1826,15 @@ pub fn tool_cursor_quads(
     match look {
         ToolCursor::Outline => {}
         ToolCursor::Hand => icon_at(&mut out, cx - CURSOR_ICON / 2.0, cy - CURSOR_ICON / 2.0),
-        ToolCursor::OutlineAndIcon => icon_at(&mut out, cx + 10.0, cy - CURSOR_ICON - 8.0),
         ToolCursor::Crosshair => {
-            let (g, l) = (3.0, 9.0);
-            for (x, y, w, h) in [
-                (cx - l, cy - 0.5, l - g, 1.0),
-                (cx + g, cy - 0.5, l - g, 1.0),
-                (cx - 0.5, cy - l, 1.0, l - g),
-                (cx - 0.5, cy + g, 1.0, l - g),
-            ] {
-                out.push(Quad::rect(x - 1.0, y - 1.0, w + 2.0, h + 2.0, dark));
-                out.push(Quad::rect(x, y, w, h, light));
+            // the tool itself is the pointer: its working point on the pointer
+            let (hx, hy) = hot_spot(s.tool);
+            icon_at(&mut out, cx - hx * CURSOR_ICON, cy - hy * CURSOR_ICON);
+            // (centred tools: a fine dot shows exactly where they act)
+            if (hx, hy) == (0.5, 0.5) {
+                out.push(Quad::rect(cx - 2.0, cy - 2.0, 4.0, 4.0, light).radius(2.0));
+                out.push(Quad::rect(cx - 1.0, cy - 1.0, 2.0, 2.0, dark).radius(1.0));
             }
-            out.push(Quad::rect(cx - 1.0, cy - 1.0, 2.0, 2.0, dark).radius(1.0));
-            icon_at(&mut out, cx + 8.0, cy - CURSOR_ICON - 6.0);
         }
     }
     let clip = [card.x, card.y, card.right(), card.bottom()];
@@ -1644,11 +1843,70 @@ pub fn tool_cursor_quads(
         .collect()
 }
 
+/// Where a tool's icon acts, as a fraction of the icon (its working point goes under the
+/// pointer): the eyedropper's tip; the rest act at their middle.
+pub fn hot_spot(t: Tool) -> (f32, f32) {
+    match t {
+        Tool::Eyedropper => (0.1, 0.9),
+        _ => (0.5, 0.5),
+    }
+}
+
 pub fn wants_cursor(s: &State, card: Rect, at: Option<(f32, f32)>) -> bool {
     at.is_some_and(|(x, y)| card.contains(x, y))
         && crate::shell::engine::Engine::paints(s)
         && s.workspace != Workspace::Review
         && !s.home.shown
+}
+
+/// Where the brush's outline may show: the paper as it is on screen (its corners' box,
+/// turned or not), inside the canvas's card. A big brush's ring held near the paper's edge
+/// no longer spreads over the interface round it (#1169: an eraser's ring over the brush
+/// name and the toolbar at the top left).
+fn outline_clip(s: &State, card: Rect) -> [f32; 4] {
+    let (w, h) = s.tooling.guides_for;
+    if w == 0 || h == 0 {
+        return [card.x, card.y, card.right(), card.bottom()];
+    }
+    let pts = [
+        (0.0, 0.0),
+        (w as f32, 0.0),
+        (0.0, h as f32),
+        (w as f32, h as f32),
+    ]
+    .map(|(x, y)| s.view.to_screen(card, x, y));
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for (x, y) in pts {
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x);
+        y1 = y1.max(y);
+    }
+    [
+        x0.max(card.x),
+        y0.max(card.y),
+        x1.min(card.right()),
+        y1.min(card.bottom()),
+    ]
+}
+
+/// `clip` cut back from the controls drawn over the paper (`ui`: the brush's name, the
+/// chips…), for a ring of radius `r` at `at`: a control above the pointer that the ring
+/// reaches under cuts its top there; one to its left, its left. The ring never shows over
+/// them (#1169).
+fn clear_of_controls(mut clip: [f32; 4], ui: &[Rect], at: (f32, f32), r: f32) -> [f32; 4] {
+    let (cx, cy) = at;
+    for u in ui {
+        let across = u.x < cx + r && u.right() > cx - r;
+        let down = u.y < cy + r && u.bottom() > cy - r;
+        // (only one the ring reaches)
+        if u.bottom() <= cy && u.bottom() > cy - r && across {
+            clip[1] = clip[1].max(u.bottom());
+        } else if u.right() <= cx && u.right() > cx - r && down {
+            clip[0] = clip[0].max(u.right());
+        }
+    }
+    clip
 }
 
 /// The brush's outline at `at` (logical): its size on screen and shape (a ring, dark
@@ -1697,7 +1955,7 @@ pub fn cursor_quads(
         }
         c => c,
     };
-    let clip = [card.x, card.y, card.right(), card.bottom()];
+    let clip = clear_of_controls(outline_clip(s, card), &s.canvas_ui, (cx, cy), r);
     let dark = [0.09, 0.09, 0.1, 0.7];
     let light = [1.0, 1.0, 1.0, 0.9];
     let mut out = Vec::new();
@@ -1834,6 +2092,41 @@ pub fn steady_preview_quads(
         .collect()
 }
 
+/// The pen held still at a stroke's end (#1128): a ring of dots round the tip, filling in
+/// the accent colour as the hold goes on; it snaps to its shape when the ring is full.
+/// `hold`: where it rests (document px) and how far along (0–1), [`Engine::shape_hold_ring`].
+pub fn hold_ring_quads(
+    s: &State,
+    card: Rect,
+    hold: Option<((f32, f32), f32)>,
+    scale: f32,
+) -> Vec<Quad> {
+    let Some((at, k)) = hold else {
+        return Vec::new();
+    };
+    let (cx, cy) = s.view.to_screen(card, at.0, at.1);
+    let t = krayumi_ui::theme::current();
+    let clip = [card.x, card.y, card.right(), card.bottom()];
+    const DOTS: usize = 24;
+    let r = 20.0;
+    let lit = (k * DOTS as f32).round() as usize;
+    let mut out = Vec::new();
+    for i in 0..DOTS {
+        // (from the top, clockwise)
+        let a = i as f32 / DOTS as f32 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+        let (x, y) = (cx + r * a.cos(), cy + r * a.sin());
+        let (d, col) = if i < lit {
+            (4.0, t.coral)
+        } else {
+            (3.0, [0.09, 0.09, 0.1, 0.25])
+        };
+        out.push(Quad::rect(x - d / 2.0, y - d / 2.0, d, d, col).radius(d / 2.0));
+    }
+    out.into_iter()
+        .map(|q| q.clip(clip).scaled(scale))
+        .collect()
+}
+
 /// The line drawn ahead of the pen (#962): round dabs in the brush's colour from where the
 /// stroke has painted to where the pen will likely be (document px, with the last dab's
 /// radius), on screen at `scale`. Drawn with the newest input, under the brush's outline;
@@ -1948,10 +2241,12 @@ fn comment_button(f: &mut Frame, card: Rect, chip_x: f32, s: &mut State) {
     let r = Rect::new(chip_x - 8.0 - w, card.y + 14.0, w, h);
     s.canvas_ui.push(r);
     let res = f.interact(id("canvas/comment"), r);
+    kit::glass(f, r, h / 2.0);
+    // (on: lit in ink over the glass)
     let fill = match (on, res.hovered) {
         (true, _) => t.ink,
-        (false, true) => mix_card(paper(), t.line),
-        (false, false) => paper(),
+        (false, true) => krayumi_ui::theme::alpha(t.ink, 0.06),
+        (false, false) => [0.0; 4],
     };
     f.put(Quad::rect(r.x, r.y, r.w, r.h, fill).radius(h / 2.0));
     // a speech bubble, then the word
@@ -2026,30 +2321,25 @@ fn comment_here(f: &mut Frame, card: Rect, s: &mut State, area: Option<krayumi_u
             .border(2.0, t.card),
     );
     let r = note_card_rect(card, (sx, sy));
-    let (w, h) = (r.w, r.h);
+    let w = r.w;
     s.canvas_ui.push(r);
-    f.put(
-        Quad::rect(r.x, r.y + 4.0, w, h, [0.0, 0.0, 0.0, 0.2])
-            .radius(14.0)
-            .shadow(10.0),
-    );
-    f.put(Quad::rect(r.x, r.y, w, h, t.card).radius(14.0));
+    kit::glass(f, r, kit::POPOVER_RADIUS);
     let mut draft = std::mem::take(&mut s.panel.comment_draft);
     f.row_in(
-        Rect::new(r.x + 10.0, r.y + 10.0, w - 20.0, t.control_height),
+        Rect::new(r.x + 16.0, r.y + 16.0, w - 32.0, t.control_height),
         0.0,
         |f| {
             f.text_field(
                 "canvas/comment-text",
                 &mut draft,
                 "Say what to change",
-                w - 20.0,
+                w - 32.0,
             );
         },
     );
-    let by = r.y + 10.0 + t.control_height + 8.0;
+    let by = r.y + 16.0 + t.control_height + 8.0;
     let bw = 76.0;
-    let post_r = Rect::new(r.right() - 10.0 - bw, by, bw, 30.0);
+    let post_r = Rect::new(r.right() - 16.0 - bw, by, bw, 30.0);
     let cancel_r = Rect::new(post_r.x - 8.0 - bw, by, bw, 30.0);
     let post = small_button(f, "canvas/comment-post", post_r, "Post", true)
         || (f.has_focus("canvas/comment-text") && f.take_key("Return", false));
@@ -2057,7 +2347,7 @@ fn comment_here(f: &mut Frame, card: Rect, s: &mut State, area: Option<krayumi_u
         || f.escape_pressed()
         || (!f.typing() && f.take_key("Escape", false));
     // this frame's, or the whole project's
-    let whole_r = Rect::new(r.x + 10.0, by, 128.0, 30.0);
+    let whole_r = Rect::new(r.x + 16.0, by, 128.0, 30.0);
     let whole = s.notes_ui.whole;
     if small_button(
         f,
@@ -2091,7 +2381,7 @@ fn comment_here(f: &mut Frame, card: Rect, s: &mut State, area: Option<krayumi_u
 
 /// Where the note card for a place on screen (`at`) goes: beside it, kept inside the card.
 fn note_card_rect(card: Rect, (sx, sy): (f32, f32)) -> Rect {
-    let (w, h) = (300.0, 92.0);
+    let (w, h) = (340.0, 114.0);
     let x = (sx + 14.0).min(card.right() - w - 8.0).max(card.x + 8.0);
     let y = (sy - 10.0).min(card.bottom() - h - 8.0).max(card.y + 8.0);
     Rect::new(x, y, w, h)
@@ -2217,11 +2507,7 @@ fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
         );
         f.overlay(|f| {
             f.block(r);
-            f.put(
-                Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                    .radius(26.0)
-                    .shadow(12.0),
-            );
+            kit::glass(f, r, r.h / 2.0);
             f.put(Quad::rect(r.x + 12.0, r.y + 12.0, 28.0, 28.0, c).radius(14.0));
             let l = f.lay_out("Tap to fill", &Style::body(13.0, t.ink).weight(600), None);
             f.put_text(&l, r.x + 50.0, r.y + (r.h - l.height) / 2.0);
@@ -2243,7 +2529,7 @@ fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
         return;
     };
     let (sx, sy) = s.view.to_screen(card.inset(12.0), d.at.0, d.at.1);
-    let (w, h) = (260.0, 132.0);
+    let (w, h) = (260.0, 148.0);
     let r = Rect::new(
         (sx - w / 2.0).clamp(card.x + 8.0, card.right() - w - 8.0),
         (sy + 18.0).clamp(card.y + 8.0, card.bottom() - h - 8.0),
@@ -2257,13 +2543,8 @@ fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
     let mut act = None;
     f.overlay(|f| {
         f.block(r);
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(18.0)
-                .border(1.0, t.line)
-                .shadow(14.0),
-        );
-        f.column_in(r.inset(14.0), 8.0, |f| {
+        kit::glass(f, r, kit::POPOVER_RADIUS);
+        f.column_in(r.inset(16.0), 8.0, |f| {
             let l = f.lay_out(
                 &format!("Spread {}%", (tol * 100.0).round()),
                 &Style::body(13.0, t.ink).weight(600),
@@ -2272,9 +2553,9 @@ fn drop_card(f: &mut Frame, card: Rect, s: &mut State) {
             let row = f.alloc(0.0, l.height);
             f.put_text(&l, row.x, row.y);
             held = f
-                .slider("canvas/drop-spread", &mut tol, 0.0, 0.6, w - 28.0)
+                .slider("canvas/drop-spread", &mut tol, 0.0, 0.6, w - 32.0)
                 .held;
-            f.row(8.0, |f| {
+            f.row(44.0, |f| {
                 if f.button("canvas/drop-continue", "Continue filling", Kind::Secondary)
                     .clicked
                 {
@@ -2315,41 +2596,36 @@ fn rasterize_card(f: &mut Frame, card: Rect, s: &mut State) {
         .and_then(|i| s.layers.get(i))
         .is_some_and(|l| l.lines);
     let t = f.theme();
-    let (w, h) = (420.0, 150.0);
+    let w = 440.0;
+    let h = kit::card_h(f, "window/Rasterize", 220.0);
     let r = Rect::new(card.x + (card.w - w) / 2.0, card.y + 80.0, w, h);
     let text = if lines {
-        "This is a line layer. Painting on it with this tool turns it into pixels: its lines can't be picked and changed any more."
+        "This is a vector layer. Painting on it with this tool turns it into pixels: its lines can't be picked and changed any more."
     } else {
         "This is a text layer. Painting on it turns it into pixels: its text can't be changed any more."
     };
+    let yes = if lines {
+        "Convert to pixels"
+    } else {
+        "Rasterize"
+    };
     let mut act = None;
-    f.overlay(|f| {
-        f.block(r);
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(18.0)
-                .border(1.0, t.line)
-                .shadow(14.0),
-        );
-        f.column_in(r.inset(16.0), 10.0, |f| {
-            crate::shell::kit::text(f, text, 13.0, t.ink, 500);
-            f.row(8.0, |f| {
-                let yes = if lines {
-                    "Convert to pixels"
-                } else {
-                    "Rasterize"
-                };
-                if f.button("canvas/rasterize-yes", yes, Kind::Primary).clicked {
-                    act = Some("Rasterize: yes");
-                }
-                if f.button("canvas/rasterize-no", "Cancel", Kind::Secondary)
-                    .clicked
-                {
-                    act = Some("Rasterize: no");
-                }
-            });
-        });
-    });
+    if kit::card(f, "window/Rasterize", r, yes, |f| {
+        kit::text(f, text, 13.0, t.ink, 500);
+        match kit::footer(
+            f,
+            &[
+                ("canvas/rasterize-no", "Cancel", Kind::Secondary),
+                ("canvas/rasterize-yes", yes, Kind::Primary),
+            ],
+        ) {
+            Some(0) => act = Some("Rasterize: no"),
+            Some(_) => act = Some("Rasterize: yes"),
+            None => {}
+        }
+    }) {
+        act = Some("Rasterize: no");
+    }
     if let Some(a) = act {
         s.actions.push(Action::Other(a.into()));
     }
@@ -2371,11 +2647,7 @@ fn import_card(f: &mut Frame, card: Rect, s: &mut State) {
     let mut stop = false;
     f.overlay(|f| {
         f.block(r);
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(26.0)
-                .shadow(12.0),
-        );
+        kit::glass(f, r, r.h / 2.0);
         let l = f.lay_out(
             &format!("Importing frame {}…", n.max(1)),
             &Style::body(13.0, t.ink).weight(600),
@@ -2401,7 +2673,126 @@ fn import_card(f: &mut Frame, card: Rect, s: &mut State) {
 
 #[cfg(test)]
 mod cursor_tests {
+    /// #1123: the desk's grid dots stay 24–48 screen px apart at any zoom, move with the
+    /// view, and none falls outside the card.
+    #[test]
+    fn the_desk_grid_keeps_its_spacing_and_moves_with_the_view() {
+        let card = Rect::new(0.0, 0.0, 1200.0, 800.0);
+        let inner = card.inset(12.0);
+        for zoom in [0.05, 0.3, 1.0, 3.7, 16.0] {
+            // (the page well off to the side: the dots are the desk's, not the page's)
+            let v = crate::shell::view::View {
+                zoom,
+                doc_w: 100,
+                doc_h: 100,
+                pan: (100_000.0, 0.0),
+                ..Default::default()
+            };
+            let dots = desk_grid_quads(&v, inner, card);
+            assert!(!dots.is_empty(), "dots at zoom {zoom}");
+            let xs: Vec<f32> = dots.iter().map(|q| q.rect_xywh()[0]).collect();
+            let mut gaps: Vec<f32> = xs
+                .windows(2)
+                .map(|w| (w[1] - w[0]).abs())
+                .filter(|g| *g > 0.5 && *g < 200.0)
+                .collect();
+            gaps.sort_by(f32::total_cmp);
+            let gap = gaps[0];
+            assert!(
+                (23.9..=48.1).contains(&gap),
+                "zoom {zoom}: dots {gap} px apart"
+            );
+            for q in &dots {
+                let r = q.rect_xywh();
+                assert!(
+                    r[0] >= card.x
+                        && r[1] >= card.y
+                        && r[0] <= card.right()
+                        && r[1] <= card.bottom()
+                );
+            }
+        }
+        // panned: the dots move with it
+        let base = crate::shell::view::View {
+            doc_w: 100,
+            doc_h: 100,
+            pan: (100_000.0, 0.0),
+            ..Default::default()
+        };
+        let a = desk_grid_quads(&base, inner, card);
+        let moved = crate::shell::view::View {
+            pan: (100_010.0, 0.0),
+            ..base
+        };
+        let b = desk_grid_quads(&moved, inner, card);
+        assert_ne!(
+            a[0].rect_xywh(),
+            b[0].rect_xywh(),
+            "the grid pans with the canvas"
+        );
+        // the page in the middle of the card: no dot over it
+        let centred = crate::shell::view::View {
+            doc_w: 400,
+            doc_h: 300,
+            ..Default::default()
+        };
+        let page = Rect::new(
+            inner.x + inner.w / 2.0 - 200.0,
+            inner.y + inner.h / 2.0 - 150.0,
+            400.0,
+            300.0,
+        );
+        for q in desk_grid_quads(&centred, inner, card) {
+            let r = q.rect_xywh();
+            let c = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+            assert!(
+                !page.inset(2.0).contains(c.0, c.1),
+                "a dot on the page at {c:?}"
+            );
+        }
+    }
+
     use super::*;
+
+    /// #1169: a big brush's outline is kept to the paper on screen: held near the paper's
+    /// top left, its ring doesn't spread over the interface round the paper (the brush's
+    /// name, the toolbar).
+    #[test]
+    fn the_brush_outline_keeps_to_the_paper() {
+        let mut s = State::demo();
+        s.tooling.guides_for = (1000, 800);
+        let card = Rect::new(0.0, 0.0, 1600.0, 1000.0);
+        s.view.reset(card);
+        s.view.set_zoom(card, 0.5);
+        let (px, py) = s.view.to_screen(card, 0.0, 0.0);
+        let (qx, qy) = s.view.to_screen(card, 1000.0, 800.0);
+        assert!(
+            px > 100.0 && py > 100.0,
+            "the paper inset in the card: {px},{py}"
+        );
+        let c = outline_clip(&s, card);
+        assert!((c[0] - px).abs() < 0.5 && (c[1] - py).abs() < 0.5, "{c:?}");
+        assert!((c[2] - qx).abs() < 0.5 && (c[3] - qy).abs() < 0.5, "{c:?}");
+        // nothing known of the paper yet: the card
+        s.tooling.guides_for = (0, 0);
+        assert_eq!(outline_clip(&s, card), [0.0, 0.0, 1600.0, 1000.0]);
+        // the brush's name over the paper's top left: a big ring held under it is cut at
+        // its foot; one far off to the right isn't
+        let pill = Rect::new(110.0, 90.0, 200.0, 44.0);
+        let paper = [100.0, 100.0, 1500.0, 900.0];
+        let c = clear_of_controls(paper, &[pill], (260.0, 160.0), 70.0);
+        assert_eq!(c[1], 134.0, "cut at the name's foot: {c:?}");
+        let c = clear_of_controls(paper, &[pill], (900.0, 160.0), 70.0);
+        assert_eq!(c, paper, "far from it: as the paper");
+        // a control to the left of the pointer, beside it: its right edge
+        let c = clear_of_controls(
+            paper,
+            &[Rect::new(100.0, 400.0, 60.0, 200.0)],
+            (190.0, 500.0),
+            70.0,
+        );
+        assert_eq!(c[0], 160.0);
+    }
 
     /// Every tool shows something of its own over the canvas: an outline (the painting
     /// tools), or a crosshair with its icon, or the hand; nothing over the Review workspace
@@ -2428,8 +2819,10 @@ mod cursor_tests {
             let own = tool_cursor_quads(&s, card, at, false, 1.0);
             match tool_cursor(t) {
                 ToolCursor::Outline => assert!(own.is_empty(), "{t:?}"),
-                ToolCursor::Crosshair => assert!(own.len() >= 10, "{t:?}: crosshair and icon"),
-                ToolCursor::Hand | ToolCursor::OutlineAndIcon => {
+                ToolCursor::Crosshair => {
+                    assert!(own.len() >= 2, "{t:?}: the tool's icon as the pointer");
+                }
+                ToolCursor::Hand => {
                     assert_eq!(own.len(), 2, "{t:?}: its icon on its halo")
                 }
             }

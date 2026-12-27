@@ -14,6 +14,7 @@
 //! What each control does is [`map`]: a control becomes the key of the shortcut it's given
 //! to, so it does exactly what that key does.
 
+pub mod drivers;
 pub mod map;
 
 use std::sync::mpsc::{Receiver, Sender, channel};

@@ -77,7 +77,7 @@ pub enum Tool {
     Pen,
     /// measure: a drag shows its length and angle
     Measure,
-    /// select line (Shift+V): a line layer's strokes picked, moved, scaled, turned
+    /// select line (Shift+V): a vector layer's strokes picked, moved, scaled, turned
     Lines,
     Eyedropper,
     Text,
@@ -111,7 +111,7 @@ pub struct Layer {
     pub styled: bool,
     /// a screentone shows its paint (see `brush::tone`)
     pub toned: bool,
-    /// a text layer, a line layer (kept editable in the current app)
+    /// a text layer, a vector layer (kept editable in the current app)
     pub text: bool,
     pub lines: bool,
     /// a fill layer (a colour, gradient or pattern, kept editable)
@@ -156,11 +156,11 @@ impl Default for Layer {
     }
 }
 
-/// A colorize mask (Krita's): flats for a line layer from rough colour hints painted on
+/// A colorize mask (Krita's): flats for a vector layer from rough colour hints painted on
 /// a layer of their own.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ColorizeMask {
-    /// the line layer (painter id)
+    /// the vector layer (painter id)
     pub lines: u32,
     /// the layer the flat colours go on (painter id)
     pub flats: u32,
@@ -344,6 +344,12 @@ pub struct State {
     /// actions: the steps being recorded (None: not recording), and the card open
     pub actions_rec: Option<Vec<crate::shell::engine::actions::Step>>,
     pub actions_ui: bool,
+    /// the action (by place) waiting for the key that will play it (#404)
+    pub actions_key: Option<usize>,
+    /// the key pressed while one waits (its keysym and Ctrl, Shift, Alt)
+    pub actions_key_pressed: Option<(String, bool, bool, bool)>,
+    /// the key that played an action, while it's held (held, it plays once)
+    pub actions_key_held: Option<String>,
     /// the motion keys card, open on this layer (painter id)
     pub motion_ui: Option<u32>,
     /// the motion path's anchor (S23-T01): the card's layer and its middle at rest
@@ -393,7 +399,7 @@ pub struct State {
     pub sketch: crate::shell::engine::sketch::SketchUi,
     /// the project's branches (`engine::branches`): the Branches tab, Compare
     pub branches: crate::shell::engine::branches::BranchesUi,
-    /// Check my drawing (`engine::check`): its card, results, Settings › Drawing checks
+    /// Drawing review (`engine::check`): its card, results, Settings › Drawing checks
     pub check: crate::shell::engine::check::CheckUi,
     /// the animation coach (`engine::coach`): its card and notes
     pub coach: crate::shell::engine::coach::CoachUi,
@@ -434,6 +440,16 @@ pub struct State {
     pub devices: crate::shell::devices_ui::Devices,
     /// Settings › Account and the community brushes' sync (S21-T12)
     pub account: crate::shell::account_ui::AccountUi,
+    /// XP and levels (S17-T22, `shell::xp_ui`): the ledger, its sending, a level-up shown
+    pub xp: crate::shell::xp_ui::XpUi,
+    /// the endless daily challenge's prompts (S17-T21, `shell::prompts_ui`)
+    pub prompts: crate::shell::prompts_ui::PromptsUi,
+    /// courses and their certificates (S17-T13, T28, `shell::courses_ui`)
+    pub courses: crate::shell::courses_ui::CoursesUi,
+    /// the monthly progress report (S17-T14, `shell::reports_ui`)
+    pub reports: crate::shell::reports_ui::ReportsUi,
+    /// your profile (S17-T29, `shell::profile_ui`)
+    pub profile: crate::shell::profile_ui::ProfileUi,
     /// thick-paint layers and their companions, and the light on them (`engine::impasto`)
     pub thick: Vec<crate::shell::engine::impasto::Thick>,
     /// a manga page's panels (`engine::panels`), and the Manga panels window
@@ -561,6 +577,10 @@ pub struct State {
     pub track: Option<crate::shell::engine::track::TrackUi>,
     /// the Light and shadow card (S23-T32)
     pub light: Option<crate::shell::engine::light::LightUi>,
+    /// the Light sources card (Guides › Light sources…), and the light map the canvas shows
+    /// while the lights are on
+    pub light_guide: Option<crate::shell::engine::light_guide::LightGuideUi>,
+    pub light_map: Option<crate::shell::engine::light_guide::LightMap>,
     /// the colour script window (S23-T30)
     pub colour_script: crate::shell::engine::colour_script::ScriptUi,
     /// the Phone helper window (S15-T16)
@@ -613,12 +633,12 @@ pub struct State {
     pub chart: Option<crate::shell::engine::spacing::ChartUi>,
     /// the Timesheets window (S23-T09)
     pub timesheet: crate::shell::engine::timesheet::TimesheetUi,
-    /// the Convert to line layer window, and how often it converted (for practice)
+    /// the Convert to vector layer window, and how often it converted (for practice)
     pub scan_lines: Option<crate::shell::engine::scan_lines::ScanUi>,
     pub scans_converted: u32,
     /// the Find beats dialog, while it's open
     pub beats: Option<crate::shell::engine::beats::BeatsUi>,
-    /// Adjust the layer (Ctrl+U): the panel's settings while it's open
+    /// Adjustments (Ctrl+U): the panel's settings while it's open
     pub adjust: Option<crate::shell::engine::adjust::AdjustUi>,
     /// the update offered, its download (the corner card)
     pub update: crate::shell::update_ui::UpdateUi,
@@ -661,6 +681,8 @@ pub struct State {
     pub player: Option<crate::shell::player_ui::PlayerUi>,
     /// the Pen test, while it's up
     pub pen_test: Option<crate::shell::pentest_ui::PenTest>,
+    /// the pen being calibrated (#1131), while it is
+    pub pen_calibrate: Option<crate::shell::pen_calibrate::Calibration>,
     /// the composition creator (while it's up), its file dialogs
     pub composer: crate::shell::compose_ui::Composer,
     /// the Film dialog's length, asked for by the timelapse player (its speed)
@@ -695,6 +717,8 @@ pub struct State {
     pub settings: crate::settings::Settings,
     /// the start page (`shell/home.rs`): showing, its lists
     pub home: crate::shell::home::HomeUi,
+    /// the start page as a hub: its page, the bell, Resources, My Library, Community
+    pub hub: crate::shell::hub::HubUi,
     /// the app's own windows over the shell: New project, Settings, About, Project
     /// settings… (`shell/dialogs.rs`)
     pub dialogs: crate::shell::dialogs::DialogsUi,
@@ -978,6 +1002,11 @@ impl State {
             mixer: Default::default(),
             devices: Default::default(),
             account: Default::default(),
+            xp: Default::default(),
+            prompts: Default::default(),
+            courses: Default::default(),
+            reports: Default::default(),
+            profile: Default::default(),
             hose: None,
             thick: Vec::new(),
             page: None,
@@ -1041,6 +1070,9 @@ impl State {
             notes_ui: Default::default(),
             actions_rec: None,
             actions_ui: false,
+            actions_key: None,
+            actions_key_pressed: None,
+            actions_key_held: None,
             motion_ease: "inout".into(),
             stage_view: "all".into(),
             view_custom: Vec::new(),
@@ -1087,6 +1119,8 @@ impl State {
             colour_script: Default::default(),
             phone: Default::default(),
             light: None,
+            light_guide: None,
+            light_map: None,
             track: None,
             pencil: None,
             pencil_layer: None,
@@ -1155,6 +1189,7 @@ impl State {
             copy_picture: None,
             player: None,
             pen_test: None,
+            pen_calibrate: None,
             composer: Default::default(),
             film_seconds: None,
             moving: None,
@@ -1170,6 +1205,7 @@ impl State {
             together: Default::default(),
             settings: Default::default(),
             home: Default::default(),
+            hub: Default::default(),
             dialogs: Default::default(),
             header: Default::default(),
             tools: Default::default(),

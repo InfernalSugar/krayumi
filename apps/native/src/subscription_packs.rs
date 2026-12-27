@@ -59,7 +59,8 @@ pub fn sync_with(
 ) -> Result<Synced, SyncError> {
     sb::sync_from(
         &PackSource {
-            list: "/api/subscription/packs",
+            // (only the packs chosen with Get, on the hub's Resources page)
+            list: "/api/subscription/packs?chosen=1",
             file: "/api/subscription/packs/file",
             header: HEADER,
             limits: (MAX_FILE_BYTES, MAX_PACK_BYTES),
@@ -186,7 +187,7 @@ mod tests {
                     }
                 }
                 let path = first.split(' ').nth(1).unwrap_or("").to_string();
-                let (code, body) = if path == "/api/subscription/packs" {
+                let (code, body) = if path.split('?').next() == Some("/api/subscription/packs") {
                     (200, list.clone())
                 } else if let Some(h) = path.strip_prefix("/api/subscription/packs/file/") {
                     by_hash

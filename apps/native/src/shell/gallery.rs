@@ -646,11 +646,11 @@ fn drag(f: &mut Frame, s: &mut State, dir: &Path, data: &Listing, drop_on: Optio
         let item = data.projects.iter().find(|x| x.path == path);
         f.overlay(|f| {
             let r = Rect::new(p.x - 60.0, p.y - 44.0, 120.0, 88.0);
+            kit::glass(f, r, 14.0);
             f.put(
-                Quad::rect(r.x, r.y, r.w, r.h, t.card)
+                Quad::rect(r.x, r.y, r.w, r.h, [0.0; 4])
                     .radius(14.0)
-                    .border(2.0, t.coral)
-                    .shadow(12.0),
+                    .border(2.0, t.coral),
             );
             kit::thumb(
                 f,

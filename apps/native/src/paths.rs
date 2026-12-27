@@ -143,6 +143,19 @@ fn home() -> PathBuf {
     var("HOME").unwrap_or_default()
 }
 
+/// Where a project that's always saved gets its file when it has none yet (#1144), when
+/// Settings › Files names no projects folder: the home folder's `Krayumi` (a test's own
+/// folder in the checks).
+pub fn default_projects_dir() -> PathBuf {
+    if let Some(h) = override_home() {
+        return h.join("Projects");
+    }
+    var("HOME")
+        .or_else(|| var("USERPROFILE"))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("Krayumi")
+}
+
 /// Settings and the recent projects.
 pub fn config_dir() -> PathBuf {
     if let Some(h) = override_home() {
@@ -166,6 +179,21 @@ pub fn cache_dir() -> PathBuf {
     {
         std::env::temp_dir().join(APP_ID)
     }
+}
+
+/// A folder of this person's own for files made in passing (a page sent to the printer, a
+/// film's sound on its way into a video): inside the app's cache, not the temporary folder
+/// every account on the computer shares, where a file under a name someone else can guess
+/// could be read, or swapped for a link to another file, before it's used.
+pub fn scratch_dir() -> PathBuf {
+    let d = cache_dir().join("scratch");
+    let _ = std::fs::create_dir_all(&d);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700));
+    }
+    d
 }
 
 /// Recovery copies, versions, the window's size and place.
@@ -200,6 +228,15 @@ pub fn brush_packs_dir() -> PathBuf {
 
 /// Krayumi's content packs downloaded for a subscriber (S17-T04, T19): `subscription-packs`
 /// beside the person's own packs, one folder each (each with its signed `listing.json`).
+/// The Hub's packs got from the community (palettes, masks, templates…; brushes go with the
+/// community brushes).
+pub fn hub_packs_dir() -> PathBuf {
+    if let Some(h) = override_home() {
+        return h.join("hub-packs");
+    }
+    packs_dir().with_file_name("hub-packs")
+}
+
 pub fn subscription_packs_dir() -> PathBuf {
     if let Some(h) = override_home() {
         return h.join("subscription-packs");

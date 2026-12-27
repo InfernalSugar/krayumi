@@ -521,7 +521,7 @@ fn palette_edits_undo_one_step_each() {
     krayumi_native::shell::palettes::show(&mut s);
     let snap = |s: &State| format!("{:?}", s.palettes);
     let mut rows = serde_json::Map::new();
-    for name in [
+    for (k, name) in [
         "Palette: add",
         "Palette: add",
         "Palette: rename 0 Skin",
@@ -530,9 +530,14 @@ fn palette_edits_undo_one_step_each() {
         "Palette: new Hero",
         "Palette: rename-palette Villain",
         "Palette: delete",
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         settle(&mut e, &mut s, 5);
-        s.colour = [0.3, 0.5, 0.7, 1.0];
+        // (a colour of its own each time: a colour the palette has already isn't added
+        // twice, #1118)
+        s.colour = [0.3 + 0.05 * k as f32, 0.5, 0.7, 1.0];
         let before = snap(&s);
         e.apply(&mut s, &Action::Other(name.into()));
         settle(&mut e, &mut s, 5);

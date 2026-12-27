@@ -24,6 +24,7 @@ uses = [
 ]
 notes = [
   "Pressure still changes the size within a stroke on brushes set up for it; this sets the largest size.",
+  "With the canvas-first look, the size and opacity bar can be moved: drag its top grip anywhere and let go near a side of the window to snap it there. Drag its foot to make the sliders longer or shorter, and double-click the grip to put it back.",
 ]
 tips = [
   "Per brush size (Settings) remembers a size for each brush.",
@@ -229,13 +230,13 @@ where = [
   "settings:Brushes",
 ]
 about = [
-  "Taper, under Steady lines in the Brushes tab, sets how long each brush's pointed ends are, on screen. Each brush keeps its own: 0 is off. The start eases in as you draw; the end waits until you lift the pen (only then is it known to be the end), so the last bit of a stroke appears as you lift.",
+  "Taper, under Smoothing in the Brushes tab, sets how long each brush's pointed ends are, on screen. Each brush keeps its own: 0 is off. The start eases in as you draw; the end waits until you lift the pen (only then is it known to be the end), so the last bit of a stroke appears as you lift.",
   "A taper works through pressure: it presses lighter near each end. A brush whose size or opacity follows pressure tapers; one that doesn't (some textured brushes) stays the same.",
   "A mouse has no pressure, so its strokes come out blunt. Settings › Brushes › Mouse strokes taper gives every brush without a taper of its own one when you draw with a mouse.",
 ]
 how = [
   "Pick a brush in the Brushes tab.",
-  "Drag Taper (under Steady lines) to the length you want.",
+  "Drag Taper (under Smoothing) to the length you want.",
   "Draw a stroke: it starts and ends in a point.",
 ]
 uses = [
@@ -264,6 +265,44 @@ keywords = [
 ]
 
 [[feature]]
+id = "brush.sketching"
+title = "Sketching brushes"
+area = "brushes"
+summary = "The Sketching set gathers the brushes for rough sketches and construction lines in one place: the sketch pencils, a soft 6B, a hard F and 4H, chalk, a sketchy ink and a rough marker."
+where = [
+  "panel:Brushes",
+]
+about = [
+  "Most drawings start as a sketch, so Sketching is the first of the library's sets, right after My brushes. Its brushes stay in their own sets too (a set lists brushes, it doesn't move them), and searching for sketch finds them.",
+  "New drawings start with the 2B pencil, which is in the Sketching set.",
+]
+how = [
+  "Open the Brush library (press the Brush button again) and pick Sketching from its sets.",
+  "Try the soft 6B for loose shapes and the hard F or 4H for light construction lines.",
+]
+uses = [
+  "Gesture and construction sketches before inking.",
+  "Light guide lines you'll draw over on another layer.",
+]
+notes = []
+tips = [
+  "Sketch light and loose on one layer, then lower its opacity and ink on a new layer above.",
+]
+demo = "brush"
+practice = "Open Sketching, pick the soft 6B, and sketch a few loose shapes."
+related = [
+  "tool.brush",
+  "brush.glaze",
+]
+keywords = [
+  "sketch",
+  "sketching",
+  "pencil",
+  "construction lines",
+  "rough",
+]
+
+[[feature]]
 id = "brush.glaze"
 title = "Glazes"
 area = "brushes"
@@ -272,13 +311,13 @@ where = [
   "panel:Brushes",
 ]
 about = [
-  "Most brushes build up: at 50% opacity, a stroke that crosses itself is darker where it crosses, as ink is. A glaze is painted whole first, then laid over the picture at the brush's opacity, so a 50% glaze stays 50% wherever it goes, crossings and scribbles included.",
-  "Each brush keeps its own choice. Open the Mode menu in the Brushes tab (above Size) and pick Glaze or Build up. The button says Glaze when it's on.",
+  "Every brush glazes, as Procreate's opacity does: a stroke is painted whole first, then laid over the picture at the opacity you set, so a stroke at 50% stays 50% wherever it goes, crossings, scribbles and a pen held still included. It never comes out stronger than the opacity.",
+  "Build up is the other way: the stroke gets darker where it crosses itself, as ink does. Each brush keeps its own choice. Open the Mode menu in the Brushes tab (above Size) and pick Glaze or Build up. The button says Builds up when that's picked.",
   "A new stroke still covers an earlier one: a glaze only stays even within one stroke, as a layer of glaze over paint does.",
 ]
 how = [
   "Pick a brush in the Brushes tab and set its Opacity below 100%.",
-  "Open Mode (above Size) and pick Glaze: one even opacity.",
+  "Glaze is on for every brush (if Mode says Builds up, open it and pick Glaze: one even opacity).",
   "Scribble back and forth in one stroke: it stays one even tone.",
 ]
 uses = [
@@ -287,7 +326,7 @@ uses = [
   "Markers and highlighters that shouldn't double up within a stroke.",
 ]
 notes = [
-  "A glaze stroke is kept as pixels (it isn't an editable line stroke), as a stroke in a blend mode is.",
+  "Below 100% opacity a glaze stroke is kept as pixels (it isn't an editable line stroke), as a stroke in a blend mode is. At 100% it's the same either way, and stays editable.",
   "The Eraser, Smudge and Clone don't glaze.",
 ]
 tips = [
@@ -520,7 +559,7 @@ about = [
   "Turn on Keeps flowing in the brush creator's Watercolour page and the brush's paint goes down wet. After you lift the pen it goes on moving: water runs from where it's deep to where it's shallow, carrying its pigment, and creeps into dry paper in soft blooms. Where the wash meets dry paper the pigment gathers, so it dries with a darker rim; in the paper's hollows it settles speckled (Granulation). Paint laid into wet paint mixes with it.",
   "While paint is wet, a bar at the top of the canvas tilts the canvas left, up, down or right so the wet paint runs that way, or back to flat. Dry now dries it all at once. Hair dryer turns the pen into a dryer: wherever you drag, the paint stops where it is. Blot lifts wet paint, like a tissue or a dry brush, and a little of what's settled.",
   "It dries by itself after its Drying time. Its Wet edge and Granulation are the Watercolour page's.",
-  "Undo takes back the flowing since the last stroke first, then the stroke. Drawing together, everyone ends up with the same dried picture.",
+  "Undo takes back the flowing since the last stroke first, then the stroke. In live collaboration, everyone ends up with the same dried picture.",
 ]
 how = [
   "Open the brush creator on a watercolour brush and go to Watercolour.",
@@ -661,6 +700,7 @@ about = [
   "Reset to how it came lets go of everything you changed for a brush: its own size, taper and glaze, and (for one of My brushes) its setting changes.",
 ]
 how = [
+  "Drag a brush from the list onto one of your sets (or Favourites) on the left to keep it there; in a set of your own, drag a brush up or down to change its place.",
   "Open the category menu in the Brushes tab and pick New set.",
   "Right-click a brush and pick Add to ◆ My set.",
   "With the set open, pick Export this set… in the category menu to save it as a file.",

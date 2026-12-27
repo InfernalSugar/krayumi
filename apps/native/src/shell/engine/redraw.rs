@@ -350,6 +350,7 @@ mod tests {
         s.settings.editable_strokes = 2000;
         s.settings.quick_shape = false;
         s.settings.hold_to_move = false;
+        s.settings.hold_to_pick = false;
         s.brush_id = "deevad-liner".into();
         s.colour = [0.0, 0.0, 0.0, 1.0];
         (e, s)

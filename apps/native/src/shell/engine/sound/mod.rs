@@ -335,7 +335,7 @@ impl ExportSound {
         }
         use std::sync::atomic::AtomicU32;
         static N: AtomicU32 = AtomicU32::new(0);
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::paths::scratch_dir().join(format!(
             "krayumi-export-{}-{}.wav",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)

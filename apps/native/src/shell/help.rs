@@ -13,6 +13,31 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
+/// Names the app used before it took the industry-standard ones (#1146), lower case:
+/// (old, new). Searches still find a feature by its old name ([`standard_names`]); no
+/// label, Help card or tour step may use one again (a test checks).
+pub const RETIRED_NAMES: &[(&str, &str)] = &[
+    ("steady lines", "smoothing"),
+    ("line layer", "vector layer"),
+    ("select line", "vector select"),
+    ("drawing together", "live collaboration"),
+    ("draw together", "live collaboration"),
+    ("check my drawing", "drawing review"),
+    ("pen path", "pen tool"),
+    ("recolour with the colour picked", "colorize"),
+    ("paint it on", "brush mode"),
+    ("adjust the layer", "adjustments"),
+];
+
+/// A search, lower case, its old names (#1146) put as they're called now.
+pub fn standard_names(q: &str) -> String {
+    let mut q = q.to_lowercase();
+    for (old, new) in RETIRED_NAMES {
+        q = q.replace(old, new);
+    }
+    q
+}
+
 /// The areas, in the window's order: (id, name).
 pub const AREAS: &[(&str, &str)] = &[
     ("start", "Getting started"),
@@ -30,7 +55,7 @@ pub const AREAS: &[(&str, &str)] = &[
     ("paint3d", "3D painting"),
     ("artboards", "Artboards"),
     ("review", "Review & notes"),
-    ("together", "Draw together"),
+    ("together", "Live collaboration"),
     ("files", "Files, import & export"),
     ("view", "View & workspaces"),
     ("settings", "Settings & shortcuts"),
@@ -320,8 +345,8 @@ pub const PANEL_MENU_ITEMS: &[(&str, &[&str])] = &[
             "Motion keys…",
             "Ink over the rough",
             "Put the rough back",
-            "Convert to line layer…",
-            "New line layer",
+            "Convert to vector layer…",
+            "New vector layer",
             "Manga panels…",
             "Add shadow layer",
             "Add highlight layer",
@@ -404,6 +429,7 @@ pub const TOOL_SETTINGS_ITEMS: &[(&str, &[&str])] = &[
 
 /// The windows and cards the app opens (by their heading).
 pub const WINDOWS: &[&str] = &[
+    "Light sources",
     "Colour labels",
     "Animate title",
     "Frame rate changed",
@@ -485,10 +511,10 @@ pub const WINDOWS: &[&str] = &[
     "Coach me",
     "Coach",
     "Manga panels",
-    "Convert to line layer",
+    "Convert to vector layer",
     "Find beats",
     "Animation coach",
-    "Draw together",
+    "Live collaboration",
     "Pen test",
     "Timelapse player",
     "Bug report",
@@ -623,7 +649,14 @@ fn corners_chip(kind: &str, label: &str) -> Option<String> {
         t => format!("Mode menu (top middle) › Cards › {t}"),
     };
     Some(match kind {
-        "tool" => format!("Tools button (top right) › {label}"),
+        // (the tools with a button of their own: that button, as Show me lights it)
+        "tool" => match label {
+            "Brush" => "the Brush button, top right".to_string(),
+            "Eraser" => "the Eraser button, top right".to_string(),
+            "Select" => "the Select button, top left".to_string(),
+            "Transform" => "the Transform button, top left".to_string(),
+            _ => format!("Tools button (top right) › {label}"),
+        },
         "file" => format!("Project menu (top left) › {label}"),
         "view" => format!("Project menu › View › {label}"),
         "help" => format!("Project menu › Help › {label}"),
@@ -714,6 +747,38 @@ const CORNERS_WORDS: &[(&str, &str)] = &[
         "Keeping the tool rail and menus short",
         "Keeping the tools and menus short",
     ),
+    // (the tours' and practice tasks' words)
+    (
+        "Your tools are down this side. Pick the Brush (or press B).",
+        "Your tools are in the Tools card: the Tools button, top right. Pick the Brush (or press B).",
+    ),
+    ("The tool rail", "The Tools button"),
+    (
+        "The Brush is the first tool on the rail (B).",
+        "The Brush is the first tool in the Tools card (B).",
+    ),
+    (
+        "Click the colour circle at the bottom of the tool rail",
+        "Click the colour swatch at the top right",
+    ),
+    (
+        "at the bottom of the tool rail",
+        "at the top right (the colour swatch)",
+    ),
+    (
+        "The Sheet tab is in the panel on the right.",
+        "The Sheet card is in the Mode menu › Cards.",
+    ),
+    ("left of Undo in the header", "at the top middle"),
+    ("the header's switch", "the switch at the top middle"),
+    (
+        "Your level in the header",
+        "Your level at the top, by Simple | Studio",
+    ),
+    ("in the panel on the right", "in its card"),
+    ("+ at the top of the tab", "+ at the top of the card"),
+    ("is on the tool rail", "is in the Tools card (top right)"),
+    ("the tool rail", "the Tools card"),
     // (last: what's left of the panel's tabs, their lists and bars: the cards)
     ("Layer tab", "Layer card"),
     ("Brushes tab", "Brushes card"),
@@ -724,22 +789,36 @@ const CORNERS_WORDS: &[(&str, &str)] = &[
 
 /// A help text in the words of the interface in use (see [`for_interface`]).
 pub fn words(t: &str) -> String {
-    if !crate::shell::corners::active() {
-        return t.to_string();
-    }
     let mut t = t.to_string();
-    for (from, to) in CORNERS_WORDS {
-        if t.contains(from) {
-            t = t.replace(from, to);
+    if crate::shell::corners::active() {
+        for (from, to) in CORNERS_WORDS {
+            if t.contains(from) {
+                t = t.replace(from, to);
+            }
         }
     }
+    // (no keyboard, #1163: the keys left out, the buttons and gestures said)
+    if NO_KEYS.with(std::cell::Cell::get) {
+        t = krayumi_ui::ui::without_keys(&t);
+    }
     t
+}
+
+thread_local! {
+    /// Settings › No keyboard is on (the shell's, each pass): help, tours and practice leave
+    /// keys out (#1163).
+    static NO_KEYS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// No keyboard on or off for help's words (the shell's, each pass).
+pub fn set_no_keys(on: bool) {
+    NO_KEYS.with(|c| c.set(on));
 }
 
 /// A help entry in the words of the interface in use (the canvas-first one: its corners'
 /// buttons and cards, not the classic rail and panel).
 pub fn for_interface(x: &Feature) -> std::borrow::Cow<'_, Feature> {
-    if !crate::shell::corners::active() {
+    if !crate::shell::corners::active() && !NO_KEYS.with(std::cell::Cell::get) {
         return std::borrow::Cow::Borrowed(x);
     }
     let say = words;
@@ -789,6 +868,63 @@ pub fn where_chips(at: &[String], keys: &crate::shell::shortcuts::Keymap) -> Vec
 mod tests {
     use super::*;
 
+    /// #1146: the names the app used before the industry-standard ones are gone from every
+    /// label (what the app offers: tools, menus, windows, Settings…), every shortcut's name
+    /// and every Help card's title and steps; the prose may still say "drawing together" as
+    /// plain words, and the old names stay as keywords so searches find them.
+    #[test]
+    fn retired_names_are_gone_from_the_labels_and_still_found() {
+        let has = |t: &str| -> Option<&'static str> {
+            let t = t.to_lowercase();
+            RETIRED_NAMES
+                .iter()
+                .map(|(old, _)| *old)
+                .find(|old| t.contains(old))
+        };
+        let mut bad = Vec::new();
+        for o in offered() {
+            if let Some(old) = has(&o.key) {
+                bad.push(format!("offered {}: {old}", o.key));
+            }
+        }
+        for a in crate::shell::shortcuts::ACTIONS {
+            if let Some(old) = has(a.label) {
+                bad.push(format!("shortcut {}: {old}", a.label));
+            }
+        }
+        for f in &catalogue().features {
+            for t in std::iter::once(&f.title).chain(&f.how).chain(&f.at) {
+                if let Some(old) = has(t) {
+                    bad.push(format!("{}: {old} in {t:?}", f.id));
+                }
+            }
+        }
+        assert!(
+            bad.is_empty(),
+            "retired names still shown:\n{}",
+            bad.join("\n")
+        );
+        // searched by the old name: found under the new
+        for (old, new) in RETIRED_NAMES {
+            let hits = crate::shell::help_ui::search(old);
+            assert!(
+                hits.iter().take(5).any(|f| {
+                    let t = format!(
+                        "{} {} {} {}",
+                        f.title,
+                        f.summary,
+                        f.about.join(" "),
+                        f.how.join(" ")
+                    )
+                    .to_lowercase();
+                    t.contains(new)
+                }),
+                "Help searched for {old:?} finds {new:?}: {:?}",
+                hits.iter().take(5).map(|f| &f.title).collect::<Vec<_>>()
+            );
+        }
+    }
+
     /// In the canvas-first interface the help says where things are in it: no tool rail,
     /// side panel tab or header (but in the two entries about the classic one's bars).
     #[test]
@@ -797,7 +933,7 @@ mod tests {
         let keys = crate::shell::shortcuts::defaults();
         assert_eq!(
             where_chips(&["tool:Brush".to_string()], &keys),
-            ["Tools button (top right) › Brush"]
+            ["the Brush button, top right"]
         );
         assert_eq!(
             where_chips(&["file:Export…".to_string()], &keys),

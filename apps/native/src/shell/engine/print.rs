@@ -432,15 +432,8 @@ fn remake(e: &mut Engine, s: &mut State) {
     let Some(job) = s.print.as_ref().map(|u| u.job) else {
         return;
     };
+    // (the selection asked for with none: `pictures` prints the frame, and the card says so)
     let has_selection = s.tooling.selection.is_some();
-    let job = Job {
-        what: if job.what == SELECTION && !has_selection {
-            FRAME
-        } else {
-            job.what
-        },
-        ..job
-    };
     let (pages, cut) = make(e, s, &job);
     let (pw, ph) = job.page_px();
     let small_w = PREVIEW_W;
@@ -511,7 +504,7 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 Err(why) => format!("Couldn't save the PDF: {why}"),
             }
         } else {
-            let file = std::env::temp_dir().join(format!("{title}-print.pdf"));
+            let file = crate::paths::scratch_dir().join(format!("{title}-print.pdf"));
             match std::fs::write(&file, &bytes) {
                 Ok(()) => {
                     let (pw, ph) = job.page_px();

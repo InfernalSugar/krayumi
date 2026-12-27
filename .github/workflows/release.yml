@@ -42,21 +42,28 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      # (what was typed when starting the run, as plain values: never pasted into a script,
+      # where a quote or a `$(…)` in one would run as part of it)
+      IN_RUN_ID: ${{ inputs.run_id }}
+      IN_SYSTEMS: ${{ inputs.systems }}
+      IN_WEBSITE: ${{ inputs.website }}
+      IN_TAG: ${{ inputs.tag }}
+      IN_WHATS_NEW: ${{ inputs.whats_new }}
       UPDATES_TOKEN: ${{ secrets.UPDATES_TOKEN }}
     steps:
       - name: Fetch the installers
         run: |
-          sha=$(gh api "repos/$GH_REPO/actions/runs/${{ inputs.run_id }}" --jq '.conclusion + " " + .head_sha')
+          sha=$(gh api "repos/$GH_REPO/actions/runs/$IN_RUN_ID" --jq '.conclusion + " " + .head_sha')
           case "$sha" in success\ *) ;; *) echo "That run didn't succeed: $sha"; exit 1;; esac
           echo "SHA=${sha#success }" >> "$GITHUB_ENV"
-          for s in ${{ inputs.systems }}; do
-            gh run download "${{ inputs.run_id }}" -n "Krayumi-$s" -D "dl/$s" \
-              || gh run download "${{ inputs.run_id }}" -n "PencilPilot-$s" -D "dl/$s"
+          for s in $IN_SYSTEMS; do
+            gh run download "$IN_RUN_ID" -n "Krayumi-$s" -D "dl/$s" \
+              || gh run download "$IN_RUN_ID" -n "PencilPilot-$s" -D "dl/$s"
           done
-          if [ "${{ inputs.website }}" = true ]; then
+          if [ "$IN_WEBSITE" = true ]; then
             # the updater offers what the manifest says; an app that installs it must say the same
             version=$(gh api "repos/$GH_REPO/contents/apps/studio/src-tauri/tauri.conf.json?ref=${sha#success }" --jq .content | base64 -d | jq -r .version)
-            if [ "${{ inputs.tag }}" != "v$version" ]; then
+            if [ "$IN_TAG" != "v$version" ]; then
               echo "::error::The app at that build is $version, so the tag must be v$version (or bump it: node apps/studio/scripts/set-version.mjs)"
               exit 1
             fi
@@ -79,7 +86,7 @@ jobs:
 
           This is a preview: save often, and tell us what breaks.
           EOF
-          tag="${{ inputs.tag }}"
+          tag="$IN_TAG"
           if gh release view "$tag" >/dev/null 2>&1; then
             # Already published: move the tag to this build and swap the files in place.
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$SHA" -F force=true
@@ -102,7 +109,7 @@ jobs:
           if [ -n "$WHATS_NEW" ]; then
             printf '%s\n' "$WHATS_NEW" > whats-new.txt
           else
-            prev=$(gh release list --exclude-drafts --limit 20 --json tagName --jq '.[].tagName' | grep -vxF "${{ inputs.tag }}" | head -1)
+            prev=$(gh release list --exclude-drafts --limit 20 --json tagName --jq '.[].tagName' | grep -vxF "$IN_TAG" | head -1)
             if [ -n "$prev" ]; then
               gh api "repos/$GH_REPO/compare/$prev...$SHA" --jq '.commits[].commit.message | split("\n")[0]' \
                 | tac | sed -E 's/ \(#[0-9]+\)$//; s/^/- /' | head -25 > whats-new.txt

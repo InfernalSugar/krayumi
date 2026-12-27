@@ -26,14 +26,25 @@
 //           kind 4's map (uv, border_color), the video a picture in the atlas (fill: its
 //           u0 v0 u1 v1) fitted inside the canvas, centred; params.x its opacity, params.y
 //           the flags as kind 4's, params.z its tint (RGB8 packed; negative: the video's
-//           own colours). Only the video's part of the canvas is drawn.
+//           own colours; -2: a light map, see below). Only the video's part of the canvas is
+//           drawn. A light map (Guides › Light sources) is multiplied in the same way, but
+//           its colour is how much light falls there, halved (mid grey: as it is; up to
+//           twice as bright), and only where its alpha is.
 //   kind 8: the canvas on a paper look, only on screen: kind 4's map (uv, border_color),
 //           the paper's colour and grain multiplied in (see-through parts show the paper);
 //           params.x the paper (1 cold-press, 2 toned grey, 3 kraft, 4 manga with a light
 //           grid), params.y the flags as kind 4's. Only the canvas's part is drawn.
 //   kind 9: a rounded rectangle filled with a pattern from `fill` to `border_color`
 //           (uv.x: 1 a wooden desk, 2 a cutting mat, 3 slate), in its own pixels
+//   kind 10: a frosted panel (#1151): a rounded rectangle (params.x its radius) showing the
+//           canvas behind it blurred over about params.y frame pixels, under `fill` (its
+//           tint, premultiplied); params.z how much of it shows (its fade); the canvas's
+//           map as kind 4's (uv, border_color: the renderer copies it from the canvas quad)
 // Colours are premultiplied; blending is "over".
+
+// How much of the drawing a frosted panel lets through (the rest of what shows through is
+// the panel's own colour), #1167.
+const FROST_SHOW: f32 = 0.35;
 
 struct Push {
     screen: vec2<f32>,
@@ -349,7 +360,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
     // a Display P3 screen: the interface's sRGB colours in P3 numbers (they look the
     // same); the canvas's own pictures (kinds 4, 5, 7) already are
     let kind = i.params.w;
-    let canvas = kind == 4.0 || kind == 5.0 || kind == 7.0 || kind == 8.0;
+    let canvas = kind == 4.0 || kind == 5.0 || kind == 7.0 || kind == 8.0 || kind == 10.0;
     if (pc.out_p3 == 1u && !(canvas && pc.canvas_p3 == 1u)) {
         return srgb_to_p3(c);
     }
@@ -462,10 +473,14 @@ fn shade(i: Out) -> vec4<f32> {
         } else {
             t = textureSampleLevel(canvas, samp, c / size, 0.0);
         }
-        let v = textureSampleLevel(atlas, samp, mix(auv.xy, auv.zw, f), 0.0).rgb;
+        let v4 = textureSampleLevel(atlas, samp, mix(auv.xy, auv.zw, f), 0.0);
+        let v = v4.rgb;
         let op = clamp(i.params.x, 0.0, 1.0);
         var by: vec3<f32>;
-        if (i.params.z < 0.0) {
+        if (i.params.z < -1.5) {
+            // a light map (premultiplied): twice its colour where it applies, else as it is
+            by = vec3<f32>(1.0 - v4.a) + 2.0 * v;
+        } else if (i.params.z < 0.0) {
             by = v;
         } else {
             let p = u32(i.params.z + 0.5);
@@ -473,7 +488,7 @@ fn shade(i: Out) -> vec4<f32> {
             let lum = dot(v, vec3<f32>(0.2126, 0.7152, 0.0722));
             by = mix(tint, vec3<f32>(1.0), lum);
         }
-        t = vec4<f32>(t.rgb * mix(vec3<f32>(1.0), by, op), t.a);
+        t = vec4<f32>(min(t.rgb * mix(vec3<f32>(1.0), by, op), vec3<f32>(1.0)), t.a);
         t = shown(t, flags);
         return vec4<f32>(t.rgb * t.a, t.a);
     }
@@ -506,6 +521,42 @@ fn shade(i: Out) -> vec4<f32> {
         let under = t.rgb * t.a + vec3<f32>(1.0 - t.a);
         t = shown(vec4<f32>(under * paper, 1.0), flags);
         return vec4<f32>(t.rgb * t.a, t.a);
+    }
+    if (kind == 10.0) {
+        let r = min(i.params.x, min(i.half_size.x, i.half_size.y));
+        let cover = clamp(0.5 - round_box(i.local, i.half_size, r), 0.0, 1.0);
+        let size = i.map_t.zw;
+        var under = vec4<f32>(0.0);
+        if (size.x > 0.0 && size.y > 0.0) {
+            let c = vec2<f32>(
+                i.map.x * i.px.x + i.map.y * i.px.y + i.map_t.x,
+                i.map.z * i.px.x + i.map.w * i.px.y + i.map_t.y,
+            );
+            // (frame pixels to canvas pixels: the map's scale)
+            let k = length(vec2<f32>(i.map.x, i.map.z));
+            let reach = max(i.params.y, 1.0) * k;
+            // the canvas's own edge is blurred as the drawing is: it fades out across it
+            let side = smoothstep(vec2<f32>(-reach), vec2<f32>(reach), min(c, size - c));
+            let shows = side.x * side.y;
+            if (shows > 0.0) {
+                let at = clamp(c, vec2<f32>(0.5), size - vec2<f32>(0.5));
+                let t = squinted(canvas, at, size, reach, 0u);
+                under = vec4<f32>(t.rgb * t.a, t.a) * shows;
+            }
+        }
+        // (params.z: how much of the panel shows, its fade; the tint is faded already. On
+        // a P3 screen showing a P3 canvas, the tint into P3 numbers as the canvas's are)
+        var tint = i.fill;
+        if (pc.out_p3 == 1u && pc.canvas_p3 == 1u) {
+            tint = srgb_to_p3(tint);
+        }
+        // (#1167: what shows through is mostly the panel's own colour, the drawing a hint
+        // in it: over white paper a dark menu stays dark and readable)
+        let own = tint.rgb / max(tint.a, 0.0001);
+        // (where there's no drawing under it, round the canvas, it's its own colour: what
+        // else is there, a slider or a label, never shows through its words)
+        let seen = vec4<f32>(own * (1.0 - FROST_SHOW * under.a) + under.rgb * FROST_SHOW, 1.0);
+        return (tint + seen * max(i.params.z - i.fill.a, 0.0)) * cover;
     }
     if (kind == 9.0) {
         let r = min(i.params.x, min(i.half_size.x, i.half_size.y));

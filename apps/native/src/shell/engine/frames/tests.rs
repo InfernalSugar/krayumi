@@ -795,8 +795,9 @@ fn holding_r_flips_the_drawings_around_and_letting_go_comes_back() {
     // inside the third drawing: the two before and two after it, back and forth
     let here = starts[2] + 1;
     go(&mut e, &mut s, here);
-    let t0 = Instant::now();
     assert!(apply(&mut e, &mut s, &Action::Other(ops::FLIP.into())));
+    // (from when it's due, not when it was asked for: a busy computer starts it late)
+    let t0 = e.frames.flip.as_ref().unwrap().next - Duration::from_millis(125);
     assert_eq!(s.frame, starts[0], "the first of them at once");
     let mut seen = vec![s.frame];
     for k in 1..=8 {
@@ -1709,4 +1710,38 @@ fn an_imported_picture_stays_on_its_new_layer_once_placed() {
     go(&mut e, &mut s, frame);
     settle(&mut e, &mut s);
     assert!(has_paint(&e), "still there after another frame was shown");
+}
+
+/// Frames boxed on several layers (the timeline's box, 12-21): a frame tool reverses each
+/// layer's picked frames, not only the first's.
+#[test]
+fn a_frame_tool_works_on_every_boxed_layer() {
+    let (mut e, mut s) = plain();
+    e.tick(&mut s, Instant::now());
+    let spelled = |s: &State, li: usize| -> Vec<u32> {
+        s.sheet.tracks[li]
+            .spell(0)
+            .into_iter()
+            .map(|f| f.0)
+            .collect()
+    };
+    // the same on the second layer as on the first: its drawings, in its timing
+    let first = s.sheet.tracks[0].cels.clone();
+    assert!(s.sheet.tracks.len() >= 2, "two layers to box");
+    s.sheet.tracks[1].cels = first;
+    s.sheet.tracks[1].kind = 'C';
+    let before: Vec<Vec<u32>> = (0..2).map(|li| spelled(&s, li)).collect();
+    let r = FrameRange { from: 4, to: 7 };
+    s.strips.boxed = vec![(0, r), (1, r)];
+    s.strips.range = Some((0, r));
+    e.apply(&mut s, &Action::Other(ops::REVERSE.into()));
+    e.tick(&mut s, Instant::now());
+    for (li, was) in before.iter().enumerate().take(2) {
+        let now = spelled(&s, li);
+        assert_ne!(now[..12], was[..12], "layer {li} reversed");
+        let mut want = was.clone();
+        want[4..8].reverse();
+        assert_eq!(now[..12], want[..12], "layer {li}");
+    }
+    assert_eq!(s.strips.boxed.len(), 2, "still boxed");
 }

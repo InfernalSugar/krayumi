@@ -26,7 +26,7 @@ A short setup asks two things:
 - **Simple or Studio.** Simple shows seven core tools and one panel, which is easier when
   you're learning. Studio shows everything. You can switch any time with the **Simple |
   Studio** switch in the header.
-- **Optional extras:** line layers, screentone, pixel art, the AI critique and drawing
+- **Optional extras:** vector layers, screentone, pixel art, the AI critique and drawing
   together. Turn on the ones you want; the rest stay out of the way. You can change them
   later in **File › Settings… › Features**.
 
@@ -80,7 +80,7 @@ Not sure what something does? Press **Shift+F1** (guide mode) and hover over it.
 - **Help › Practice…**: short tasks for every feature, checked as you do them.
 - **Help › Drills and lessons…**: drills that score your lines, shapes and proportions,
   with lessons and progress.
-- **Check my drawing** compares your drawing with its reference and gives you two or
+- **Drawing review** compares your drawing with its reference and gives you two or
   three things to fix, measured, not guessed.
 - **View › Find references…**: free-to-use pictures to draw from, by topic and difficulty.
 

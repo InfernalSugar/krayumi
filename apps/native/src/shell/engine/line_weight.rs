@@ -403,7 +403,7 @@ pub fn open(e: &mut Engine, s: &mut State) {
         ..WeightUi::default()
     };
     if !lines_tool::editable(e, layer) {
-        ui.error = "This layer's lines can't be changed: line weight works on a line layer, or on strokes kept editable.".into();
+        ui.error = "This layer's lines can't be changed: line weight works on a vector layer, or on strokes kept editable.".into();
         s.line_weight = Some(ui);
         return;
     }
@@ -675,6 +675,7 @@ mod tests {
         s.view.zoom = 1.0;
         s.settings.quick_shape = false;
         s.settings.hold_to_move = false;
+        s.settings.hold_to_pick = false;
         s.brush_id = "aotz-007-ink-gpen".into();
         s.set_brush_px(5.0);
         s.colour = [0.0, 0.0, 0.0, 1.0];
@@ -715,7 +716,7 @@ mod tests {
             e.tick(s, Instant::now());
             e.painter.flush();
         };
-        act(&mut e, &mut s, "Layer: new line layer");
+        act(&mut e, &mut s, "Layer: new vector layer");
         // a ball's outline (two halves), and a line across its middle
         let half = |from: f32| -> Vec<(f32, f32)> {
             (0..=60)

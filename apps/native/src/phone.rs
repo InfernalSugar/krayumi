@@ -229,7 +229,13 @@ fn serve(mut st: TcpStream, token: &str, shared: &Mutex<Shared>) -> Option<Event
     let _ = st.set_write_timeout(Some(Duration::from_secs(10)));
     let mut buf = Vec::new();
     let mut chunk = [0u8; 2048];
-    while !buf.windows(4).any(|w| w == b"\r\n\r\n") && buf.len() < 16 * 1024 {
+    // (the whole request within a few seconds: one visitor at a time is served, so one that
+    // sends a byte now and then can't keep the phone waiting)
+    let began = std::time::Instant::now();
+    while !buf.windows(4).any(|w| w == b"\r\n\r\n")
+        && buf.len() < 16 * 1024
+        && began.elapsed() < Duration::from_secs(4)
+    {
         match st.read(&mut chunk) {
             Ok(0) | Err(_) => break,
             Ok(n) => buf.extend_from_slice(&chunk[..n]),

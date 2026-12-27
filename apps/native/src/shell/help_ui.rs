@@ -59,8 +59,8 @@ pub fn open_here(s: &mut State) {
 /// How well `f` answers `q` (0: not at all): its title first, then its keywords, summary
 /// and steps; each word of the question must be found (a word may be a letter off).
 pub fn score(f: &Feature, q: &str) -> u32 {
-    let words: Vec<String> = q
-        .to_lowercase()
+    // (an old name finds what it's called now, #1146)
+    let words: Vec<String> = crate::shell::help::standard_names(q)
         .split_whitespace()
         .map(str::to_string)
         .collect();
@@ -340,7 +340,8 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         s.help.player.restart();
     }
     // (a preview playing: the next frame soon)
-    if s.help.open && (preview.is_some() || way.is_some()) && !still {
+    let asked = replay || preview.as_ref().is_some_and(|p| !p.ended);
+    if s.help.open && (preview.is_some() || way.is_some()) && (!still || asked) {
         f.again_at(std::time::Instant::now() + std::time::Duration::from_millis(33));
     }
     if practise && let Some((set, at)) = practice {
@@ -759,8 +760,7 @@ fn card(
         bx -= 8.0;
     }
     let _ = f.alloc(w, HEAD_GAP);
-    para(f, &x.summary, w, 0.0, &summary_style(f));
-    let _ = f.alloc(w, SUMMARY_GAP);
+    // the live preview first, at the top of the entry: the feature at work before the words
     if let Some(p) = shown {
         preview(f, p, w, replay);
     }
@@ -769,6 +769,8 @@ fn card(
         let pw = w.min(WAY_H * 360.0 / 220.0 * 1.15);
         crate::shell::path_preview::draw(f, Rect::new(r.x, r.y, pw, WAY_H), way, t, still);
     }
+    para(f, &x.summary, w, 0.0, &summary_style(f));
+    let _ = f.alloc(w, SUMMARY_GAP);
     // where it is
     section(f, "WHERE");
     let chips = crate::shell::help::where_chips(&x.at, keys);

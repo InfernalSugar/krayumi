@@ -221,6 +221,47 @@ pub struct Step {
 pub struct SavedAction {
     pub name: String,
     pub steps: Vec<Step>,
+    /// the key that plays it on the layer ("Ctrl+Alt+1"; empty: none) (#404)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
+}
+
+/// Why `combo` can't play the `i`-th action: the app keeps it, a shortcut has it, or
+/// another action does. None: it's free.
+pub fn key_refused(
+    keys: &crate::shell::shortcuts::Keymap,
+    saved: &[SavedAction],
+    i: usize,
+    combo: &str,
+) -> Option<String> {
+    use crate::shell::shortcuts as sc;
+    if let Some(why) = sc::kept_for(combo) {
+        return Some(format!("{combo} is kept for {why}. Press another key."));
+    }
+    if let Some(a) = sc::ACTIONS.iter().find(|a| sc::key_of(keys, a.id) == combo) {
+        return Some(format!(
+            "{combo} is {}'s key (Settings › Shortcuts). Press another key.",
+            a.label
+        ));
+    }
+    if let Some((_, o)) = saved
+        .iter()
+        .enumerate()
+        .find(|(j, o)| *j != i && o.key == combo)
+    {
+        return Some(format!(
+            "{combo} plays {} already. Press another key.",
+            o.name
+        ));
+    }
+    None
+}
+
+/// The action a key plays, if one has it.
+pub fn by_key(saved: &[SavedAction], combo: &str) -> Option<usize> {
+    saved
+        .iter()
+        .position(|a| !a.key.is_empty() && a.key == combo)
 }
 
 /// The step an Apply of the Adjust panel makes (none for an adjustment layer's: it keeps
@@ -304,6 +345,7 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             s.settings.actions.push(SavedAction {
                 name: format!("Action {n}"),
                 steps,
+                key: String::new(),
             });
             s.settings.actions.truncate(MAX_ACTIONS);
         }
@@ -389,6 +431,39 @@ mod tests {
     use crate::shell::engine::adjust::{APPLY, FILTERS, OPEN};
 
     #[test]
+    fn an_action_key_must_be_free() {
+        let keys = crate::shell::shortcuts::defaults();
+        let mut saved = vec![
+            SavedAction {
+                name: "Grade".into(),
+                ..Default::default()
+            },
+            SavedAction {
+                name: "Clean".into(),
+                ..Default::default()
+            },
+        ];
+        // free: taken; then it plays that action
+        assert_eq!(key_refused(&keys, &saved, 0, "Ctrl+Alt+1"), None);
+        saved[0].key = "Ctrl+Alt+1".into();
+        assert_eq!(by_key(&saved, "Ctrl+Alt+1"), Some(0));
+        assert_eq!(by_key(&saved, "Ctrl+Alt+2"), None);
+        // the same action may keep its own key; another can't have it
+        assert_eq!(key_refused(&keys, &saved, 0, "Ctrl+Alt+1"), None);
+        assert!(key_refused(&keys, &saved, 1, "Ctrl+Alt+1").is_some_and(|w| w.contains("Grade")));
+        // a shortcut's key, or one the app keeps, is refused
+        assert!(key_refused(&keys, &saved, 1, "Ctrl+S").is_some());
+        assert!(key_refused(&keys, &saved, 1, "Ctrl+V").is_some());
+        // no key: never played by a key
+        assert_eq!(by_key(&saved, ""), None);
+        // kept in Settings with its key; an old one without a key still reads
+        let j = serde_json::to_string(&saved).unwrap();
+        assert_eq!(serde_json::from_str::<Vec<SavedAction>>(&j).unwrap(), saved);
+        let old: SavedAction = serde_json::from_str(r#"{"name":"Old","steps":[]}"#).unwrap();
+        assert!(old.key.is_empty());
+    }
+
+    #[test]
     fn a_recorded_filter_plays_back_on_another_layer() {
         let mut s = State::demo();
         s.workspace = crate::state::Workspace::Draw;
@@ -448,12 +523,20 @@ mod tests {
         let t0 = std::time::Instant::now();
         let note = loop {
             if let Some(n) = folder_note() {
-                break n;
+                break Some(n);
+            }
+            // (finished, and its note already taken: another test's window, drawn at the
+            // same time, shows a finished run's note as this one would; the pictures below
+            // still say whether it worked)
+            if FOLDER.lock().is_ok_and(|g| g.is_none()) {
+                break None;
             }
             assert!(t0.elapsed() < std::time::Duration::from_secs(600));
             std::thread::sleep(std::time::Duration::from_millis(20));
         };
-        assert!(note.contains("on 2 pictures"), "{note}");
+        if let Some(note) = note {
+            assert!(note.contains("on 2 pictures"), "{note}");
+        }
         let out = image::open(dir.join(OUT_DIR).join("a.png"))
             .unwrap()
             .to_rgba8();

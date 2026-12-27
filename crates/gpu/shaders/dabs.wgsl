@@ -1502,11 +1502,14 @@ fn warp_write_px(b: WarpBox, k: u32) {
         fp = c + v * (1.0 - 0.12 * kk);
     } else if b.mode == 2u {
         fp = c + v * (1.0 + 0.12 * kk);
-    } else {
+    } else if b.mode == 3u {
         let a = -0.25 * kk;
         let sa = sin(a);
         let ca = cos(a);
         fp = c + vec2<f32>(v.x * ca - v.y * sa, v.x * sa + v.y * ca);
+    } else {
+        // smear: the paint a step behind, blended in below
+        fp = q - b.dir * b.step;
     }
     // bilinear over the copy
     let sw = b.sw;
@@ -1522,8 +1525,16 @@ fn warp_write_px(b: WarpBox, k: u32) {
     let p11 = warp_src(ix + 1.0, iy + 1.0, sw, sh);
     let top = p00 + (p10 - p00) * ax;
     let bot = p01 + (p11 - p01) * ax;
-    let o = top + (bot - top) * ay;
+    var o = top + (bot - top) * ay;
     let here = vec4<f32>(scratch[u32((y - b.sy0) * sw + (x - b.sx0))]);
+    if b.mode == 4u {
+        // (nothing from behind, as past the canvas's edge: nothing carried in)
+        if o.a <= 0.0 {
+            return;
+        }
+        // blended over what's here, most in the middle, as the engine's `deform`
+        o = here + (o - here) * min(kk, 1.0);
+    }
     if all(o == here) {
         return;
     }

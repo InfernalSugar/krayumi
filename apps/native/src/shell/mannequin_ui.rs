@@ -30,12 +30,21 @@ use crate::shell::engine::mannequin::{
     RingDrag,
 };
 use crate::shell::kit;
+use crate::shell::panel::HEAD_H;
 use crate::state::{Action, State};
 
 /// The canvas menu's item.
 pub const ITEM: &str = "Pose mannequin…";
 const PAD: f32 = 16.0;
-const TABS: [&str; 4] = ["Pose", "Figure", "Camera", "Face"];
+const TABS: [(&str, &str); 4] = [
+    ("M12 4a2 2 0 1 0 0 4 M12 8v6 M8 21l4-7 4 7 M6 11h12", "Pose"),
+    ("M12 3a3 3 0 1 0 0 6 M7 21v-9h10v9", "Figure"),
+    ("M3 7h13v10H3z M16 10l5-3v10l-5-3", "Camera"),
+    (
+        "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M9 10h.01 M15 10h.01 M9 15c2 2 4 2 6 0",
+        "Face",
+    ),
+];
 /// A tab's height, and its rows'.
 const TAB_H: f32 = 270.0;
 const ROW: f32 = 36.0;
@@ -58,7 +67,7 @@ fn is_pose_window() -> bool {
 
 /// The main window's note while the pose room is in its own window.
 fn in_window_note(f: &mut Frame, card: Rect, s: &mut State) {
-    let (w, h) = (340.0, 112.0);
+    let (w, h) = (340.0, 124.0);
     let ui = crate::shell::corners::clear_of(card);
     let rect = Rect::new(ui.right() - w - 16.0, ui.y + 16.0, w, h);
     let rect = crate::shell::corners::clear_of_cards(rect, s);
@@ -67,29 +76,21 @@ fn in_window_note(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(18.0)
-                .border(1.0, t.line)
-                .shadow(14.0),
-        );
+        f.name_rect("window/Pose mannequin", rect);
+        kit::glass(f, rect, kit::POPOVER_RADIUS);
         let inner = rect.inset(PAD);
-        kit::put_line(
-            f,
+        let l = f.lay_out(
             "Posing in its own window",
-            inner.x,
-            inner.y + 4.0,
-            15.0,
-            t.ink,
-            800,
-            None,
+            &Style::display(22.0, t.ink).weight(800),
+            Some(inner.w),
         );
+        f.put_text(&l, inner.x, inner.y - 2.0);
         let l = f.lay_out(
             "Place as guide there draws it here.",
             &Style::body(12.0, kit::subtle()),
             Some(inner.w),
         );
-        f.put_text(&l, inner.x, inner.y + 28.0);
+        f.put_text(&l, inner.x, inner.y + 30.0);
         let y = inner.bottom() - 36.0;
         let text = "Bring it back";
         let bw = kit::pill_width(f, text);
@@ -124,26 +125,34 @@ fn in_window_note(f: &mut Frame, card: Rect, s: &mut State) {
 /// the tab's rows.
 const BELOW_ROWS: f32 = 48.0 + 8.0 + 48.0 + 40.0;
 
+/// The room inside a window's padding.
+fn within(r: Rect) -> Rect {
+    Rect::new(r.x + 28.0, r.y + 24.0, r.w - 56.0, r.h - 48.0)
+}
+
 /// Where things go: the card (or the pose room), the picture, and the tabs and buttons.
 fn layout(f: &Frame, card: Rect, popped: bool) -> (Rect, Rect, Rect) {
     if popped {
         // the pose room: the whole window, the picture large, the tabs at the side
         let rect = f.window().inset(12.0);
-        let inner = rect.inset(PAD);
+        let inner = within(rect);
         let side_w = (inner.w * 0.3).clamp(380.0, 460.0);
-        let top = inner.y + 44.0;
+        let top = inner.y + HEAD_H;
         let view = Rect::new(inner.x, top, inner.w - side_w - PAD, inner.bottom() - top);
         let side = Rect::new(view.right() + PAD, top, side_w, inner.bottom() - top);
         return (rect, view, side);
     }
-    let w = (card.w * 0.42).clamp(360.0, 520.0);
-    let h = (card.h - 32.0).clamp(520.0, 860.0);
+    let w = (card.w * 0.42).clamp(500.0, 560.0);
+    // (never past the window's bottom: over the timeline when it must)
+    let h = kit::card_room(f).min(860.0);
     let ui = crate::shell::corners::clear_of(card);
-    let rect = Rect::new(ui.right() - w - 16.0, ui.y + 16.0, w, h);
-    let below = TAB_H + BELOW_ROWS;
-    let inner = rect.inset(PAD);
-    let view_h = (h - PAD * 2.0 - 44.0 - below - 16.0).clamp(160.0, 520.0);
-    let view = Rect::new(inner.x, inner.y + 44.0, inner.w, view_h);
+    let y = kit::card_top(f, ui).min(f.window().bottom() - 8.0 - h);
+    let rect = Rect::new(ui.right() - w - 16.0, y, w, h);
+    let inner = within(rect);
+    let view_h = (inner.h - HEAD_H - 8.0 - TAB_H - BELOW_ROWS).clamp(160.0, 520.0);
+    let view = Rect::new(inner.x, inner.y + HEAD_H, inner.w, view_h);
+    // (in a short window the tab's rows scroll, the buttons under them staying)
+    let below = (inner.bottom() - view.bottom() - 8.0).min(TAB_H + BELOW_ROWS);
     let side = Rect::new(inner.x, view.bottom() + 8.0, inner.w, below);
     (rect, view, side)
 }
@@ -163,7 +172,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     }
     let popped = s.mannequin.popped;
     let (rect, view, side) = layout(f, card, popped);
-    let inner = rect.inset(PAD);
+    let inner = within(rect);
     let (vw, vh) = (view.w.max(1.0) as u32, view.h.max(1.0) as u32);
     s.mannequin.area = [view.x, view.y, view.w, view.h];
     // the picture, drawn again when the figure, its size or the closer look changed (rougher
@@ -171,15 +180,18 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     let m = &mut s.mannequin;
     let fast = m.drag.is_some() || m.panning.is_some() || m.ring.is_some() || m.ik_drag.is_some();
     let stale = !matches!(&m.shown, Some(sh) if sh.spec == m.spec && (sh.w, sh.h) == (vw, vh)
-        && sh.close == m.close && sh.fast == fast);
+        && sh.close == m.close && sh.fast == fast && sh.lamps == m.lamps);
     if stale {
-        let d = m.spec.draw_close(vw, vh, m.close, fast, m.held);
+        let d = m
+            .spec
+            .draw_close_lit(vw, vh, m.close, fast, m.held, m.lamps.as_ref());
         m.shown = Some(Shown {
             spec: m.spec.clone(),
             w: vw,
             h: vh,
             close: m.close,
             fast,
+            lamps: m.lamps.clone(),
             drawn: Arc::new(d),
         });
     }
@@ -240,36 +252,26 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);
-        f.put(
-            Quad::rect(
-                rect.x + 2.0,
-                rect.y + 8.0,
-                rect.w,
-                rect.h,
-                alpha(t.ink, 0.14),
-            )
-            .radius(22.0)
-            .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
+        kit::card_seen(rect);
+        kit::glass(f, rect, kit::WINDOW_RADIUS);
         // the title
         let l = f.lay_out(
             "Pose mannequin",
-            &Style::display(18.0, t.ink).weight(800),
+            &Style::display(24.0, t.ink).weight(800),
             None,
         );
         f.put_text(&l, inner.x, inner.y + (36.0 - l.height) / 2.0);
+        let xr = Rect::new(inner.right() - 36.0, inner.y, 36.0, 36.0);
+        close = kit::close_button(f, "mannequin/close", xr);
+        // (what's beside it ends here)
+        let tools = xr.x - 8.0;
         // pop out to the pose room, or back in
         let pop = if popped { "Pop in" } else { "Pop out" };
         let pw = kit::pill_width(f, pop);
         if kit::pill(
             f,
             "mannequin/pop",
-            Rect::new(inner.right() - pw, inner.y, pw, 36.0),
+            Rect::new(tools - pw, inner.y, pw, 36.0),
             pop,
             Kind::Secondary,
             true,
@@ -283,7 +285,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             if kit::pill(
                 f,
                 "mannequin/own-window",
-                Rect::new(inner.right() - pw - 8.0 - bw, inner.y, bw, 36.0),
+                Rect::new(tools - pw - 8.0 - bw, inner.y, bw, 36.0),
                 text,
                 Kind::Ghost,
                 true,
@@ -296,7 +298,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             let n = f.lay_out(note, &Style::body(12.0, kit::subtle()), None);
             f.put_text(
                 &n,
-                inner.right() - pw - 16.0 - n.width - if s_window { 0.0 } else { 120.0 },
+                tools - pw - 16.0 - n.width - if s_window { 0.0 } else { 120.0 },
                 inner.y + (36.0 - n.height) / 2.0,
             );
         }
@@ -460,7 +462,8 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         if tab >= shown {
             tab = 0;
         }
-        kit::choices(
+        // (icon tabs, the icon beside the name: the figure keeps its room)
+        kit::icon_choices(
             f,
             "mannequin/tab",
             Rect::new(inner.x, y, inner.w, 40.0),
@@ -469,6 +472,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         );
         y += 48.0;
         let rows = Rect::new(inner.x, y, inner.w, side.h - BELOW_ROWS);
+        crate::shell::panel::list(f, "mannequin/rows", rows, |_, _| rows.h.max(TAB_H), |f, rows| {
         match tab {
             0 => pose_tab(
                 f,
@@ -492,6 +496,7 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             2 => camera_tab(f, rows, &mut spec),
             _ => face_tab(f, rows, &mut spec, &faces, &mut gaze_held),
         }
+        });
         y = rows.bottom() + 8.0;
         // what to do with it
         let mut x = inner.x;
@@ -1707,8 +1712,9 @@ fn figure_tab(
         *picked = None;
     }
     y += ROW;
-    // 3D figures: Krayumi's own, yours, and adding one (a VRoid Studio .vrm)
-    if !spec.figure.is_hand() {
+    // 3D figures: Krayumi's own, yours, and adding one (a VRoid Studio .vrm); hidden while
+    // only the wooden mannequin is offered
+    if crate::shell::engine::mannequin::THREE_D_FIGURES && !spec.figure.is_hand() {
         use crate::shell::engine::mannequin::model::BUILTIN;
         label(f, "Built-in", Rect::new(r.x, y, r.w, ROW));
         let names: Vec<String> = BUILTIN.iter().map(|b| b.2.to_string()).collect();
@@ -1813,7 +1819,21 @@ fn figure_tab(
                 y += lay.height + 12.0;
             }
         }
-        if y + ROW <= r.bottom() + 1.0
+        // (3D figures hidden: one from an older project goes back to the wooden mannequin)
+        if !crate::shell::engine::mannequin::THREE_D_FIGURES && y + ROW <= r.bottom() + 1.0 {
+            let text = "Use the wooden mannequin";
+            let bw = kit::pill_width(f, text) - 8.0;
+            if kit::pill(
+                f,
+                "mannequin/wooden",
+                Rect::new(r.x, y, bw, ROW - 4.0),
+                text,
+                Kind::Primary,
+                true,
+            ) {
+                acts.push(FIGURE_OP.into());
+            }
+        } else if y + ROW <= r.bottom() + 1.0
             && !crate::shell::engine::mannequin::model::is_builtin(&spec.model)
         {
             let text = "Remove from my figures";

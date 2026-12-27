@@ -1,5 +1,5 @@
 //! The start page: what the app opens on (never a demo project). New (the current app's
-//! templates, Custom, Draw together), unsaved work found (every recovery copy: Recover or
+//! templates, Custom, Live collaboration), unsaved work found (every recovery copy: Recover or
 //! Discard), Recent (thumbnails, size, layers, when; moved or deleted ones say so; × takes
 //! one off the list), Open…, Settings. The header's mark brings it back from the studio
 //! (the project stays open behind it).
@@ -91,7 +91,88 @@ pub const TEMPLATES: [Template; 7] = [
     },
 ];
 
+/// The templates that are for animation and video ([`TEMPLATES`]' first five: HD, 4K,
+/// Square, Vertical, Storyboard); the rest are drawings (#1143).
+pub const VIDEO_TEMPLATES: usize = 5;
+
+/// New › Drawing's high-resolution canvases (#1143: print and screen quality, no frame
+/// rate), after [`TEMPLATES`]' drawing ones (Illustration, Value study).
+pub const DRAWING_TEMPLATES: [Template; 7] = [
+    Template {
+        name: "Square",
+        note: "4096 × 4096",
+        width: 4096,
+        height: 4096,
+        fps: 24,
+        grey: false,
+    },
+    Template {
+        name: "Screen 4K",
+        note: "3840 × 2160",
+        width: 3840,
+        height: 2160,
+        fps: 24,
+        grey: false,
+    },
+    Template {
+        name: "Screen 5K",
+        note: "5120 × 2880",
+        width: 5120,
+        height: 2880,
+        fps: 24,
+        grey: false,
+    },
+    Template {
+        name: "A4 at 600 dpi",
+        note: "4961 × 7016",
+        width: 4961,
+        height: 7016,
+        fps: 24,
+        grey: false,
+    },
+    Template {
+        name: "A3 at 300 dpi",
+        note: "3508 × 4961",
+        width: 3508,
+        height: 4961,
+        fps: 24,
+        grey: false,
+    },
+    Template {
+        name: "Comic page",
+        note: "6625 × 10175 · 600 dpi",
+        width: 6625,
+        height: 10175,
+        fps: 24,
+        grey: false,
+    },
+    Template {
+        name: "Photo",
+        note: "6000 × 4000",
+        width: 6000,
+        height: 4000,
+        fps: 24,
+        grey: false,
+    },
+];
+
+/// How many layers a canvas `w` × `h` can have on this computer (as Procreate shows it).
+pub fn layers_allowed(w: u32, h: u32) -> usize {
+    static BUDGET: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let budget = *BUDGET.get_or_init(crate::sysmem::layer_budget);
+    brush::layer_cap_for(w, h, budget)
+}
+
 impl Template {
+    /// The action that makes it as a drawing (New › Drawing): it opens in the Draw
+    /// workspace, with no timeline (#1143).
+    pub fn drawing_action(&self) -> Action {
+        match self.action() {
+            Action::File(a) => Action::File(format!("{a} draw")),
+            a => a,
+        }
+    }
+
     /// The action that makes it.
     pub fn action(&self) -> Action {
         new_action_in(self.width, self.height, self.fps, false, false, self.grey)
@@ -147,6 +228,11 @@ pub struct HomeUi {
     loading: Option<listing::Pending<HomeData>>,
     /// where the Recent tiles were drawn (for checks)
     pub tiles: Vec<(PathBuf, Rect)>,
+    /// the drawing open behind the page, never saved: first in Recent (its picture made by
+    /// the engine once the page shows, #1108)
+    pub current: Option<listing::Thumb>,
+    /// the engine is to make [`HomeUi::current`]'s picture
+    pub current_due: bool,
 }
 
 impl HomeUi {
@@ -159,6 +245,8 @@ impl HomeUi {
     pub fn show_from_studio(&mut self) {
         self.show();
         self.from_studio = true;
+        self.current = None;
+        self.current_due = true;
     }
 
     pub fn hide(&mut self) {
@@ -206,7 +294,7 @@ const PAD: f32 = 28.0;
 /// a template's tile, a recent project's tile
 const TILE_H: f32 = 148.0;
 
-/// New's tiles: the templates, Custom, Draw together and Sketchbook.
+/// New's tiles: the templates, Custom, Live collaboration and Sketchbook.
 fn new_count() -> usize {
     TEMPLATES.len() + 3
 }
@@ -229,8 +317,22 @@ const RECENT: (f32, f32) = (206.0, 180.0);
 pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     s.home.poll();
     crate::shell::gallery::poll(s);
-    let t = f.theme();
-    // its keys: New, Open, Quit, Settings
+    keys(f, s);
+    let x0 = win.x + ((win.w - MAX_W) / 2.0).max(16.0);
+    let w = (win.w - 32.0).min(MAX_W);
+    let top = header(f, Rect::new(x0, win.y + 16.0, w, 56.0), s);
+    let y = top.bottom() + 16.0;
+    cards(
+        f,
+        Rect::new(x0, y, w, (win.bottom() - y).max(0.0)),
+        win,
+        s,
+        false,
+    );
+}
+
+/// The start page's keys: New, Open, Quit, Settings (the hub's too).
+pub fn keys(f: &mut Frame, s: &mut State) {
     if !f.typing() {
         if f.take_key("n", true) {
             s.dialogs.new_project.show(&s.settings);
@@ -245,10 +347,11 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             s.dialogs.settings.open = true;
         }
     }
-    let x0 = win.x + ((win.w - MAX_W) / 2.0).max(16.0);
-    let w = (win.w - 32.0).min(MAX_W);
-    // ---- the top: the mark and the name; About, Settings, Open…, the bug ----
-    let top = Rect::new(x0, win.y + 16.0, w, 56.0);
+}
+
+/// The old start page's top: the mark and the name; About, Settings, Open…, the bug. Its rect.
+fn header(f: &mut Frame, top: Rect, s: &mut State) -> Rect {
+    let t = f.theme();
     let cy = top.y + top.h / 2.0;
     f.put(Quad::rect(top.x, cy - 22.0, 44.0, 44.0, t.coral).radius(14.0));
     f.icon(
@@ -276,6 +379,39 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     ) {
         s.actions.push(Action::File(files::OPEN.into()));
     }
+    // signing in, where anyone looks for it (linking lives in Settings › Account too)
+    let who = if s.account.linked {
+        "My profile"
+    } else if s.account.busy {
+        "Signing in…"
+    } else {
+        "Sign in"
+    };
+    let who_w = kit::pill_width(f, who);
+    x -= who_w + 8.0;
+    if kit::pill(
+        f,
+        "home/sign-in",
+        Rect::new(x, cy - 22.0, who_w, 44.0),
+        who,
+        if s.account.linked {
+            Kind::Ghost
+        } else {
+            Kind::Secondary
+        },
+        !s.account.busy,
+    ) {
+        crate::shell::account_ui::sign_in(s);
+    }
+    f.describe(
+        "home/sign-in",
+        krayumi_ui::a11y::Role::Button,
+        if s.account.linked {
+            "Open my profile"
+        } else {
+            "Sign in to your krayumi.com account"
+        },
+    );
     let set_w = kit::pill_width(f, "Settings");
     x -= set_w + 8.0;
     if kit::pill(
@@ -327,8 +463,20 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
             s.home.hide();
         }
     }
+    top
+}
+
+/// The start page's cards (unsaved work, New, the warm-up, starters, Recent, drawing time,
+/// challenges, the gallery), scrolling in `area` (the hub's Projects page shows them too);
+/// `win` is the whole window (its scroll bar goes at its right edge).
+/// `projects_only`: the hub's Projects page (the warm-up, drawing time and challenges have
+/// pages of their own there).
+pub fn cards(f: &mut Frame, area: Rect, win: Rect, s: &mut State, projects_only: bool) {
+    let t = f.theme();
+    let x0 = area.x;
+    let w = area.w;
     // what went wrong last (a project that didn't open)
-    let mut y = top.bottom() + 16.0;
+    let mut y = area.y;
     if !s.project.note.is_empty() {
         let l = f.lay_out(
             &s.project.note,
@@ -358,24 +506,32 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     } else {
         0.0
     };
-    let tiles_new = new_count();
     let (new_cols, _) = new_grid(w - 2.0 * PAD);
-    let new_h =
-        PAD * 2.0 + 36.0 + 16.0 + tiles_new.div_ceil(new_cols) as f32 * (TILE_H + 12.0) - 12.0;
+    let video_open = f.value(VIDEO_OPEN, 0.0) > 0.5;
+    let (draw_n, video_n) = new_sections(s, video_open);
+    let new_h = PAD * 2.0
+        + 36.0
+        + 16.0
+        + 2.0 * SECTION_H
+        + (draw_n.div_ceil(new_cols) + video_n.div_ceil(new_cols)) as f32 * (TILE_H + 12.0)
+        - 12.0;
     let shown_recent: Vec<&listing::Listed> = data
         .recent
         .iter()
         .take(s.settings.recent_count as usize)
         .collect();
+    // (the drawing open behind, never saved: a tile of its own first, #1108)
+    let this =
+        usize::from(s.home.from_studio && s.project.path.is_none() && s.home.current.is_some());
     let recent_h = if s.settings.recent_count == 0 {
         0.0
-    } else if shown_recent.is_empty() {
+    } else if shown_recent.is_empty() && this == 0 {
         PAD * 2.0 + 36.0 + 16.0 + 20.0
     } else {
         PAD * 2.0
             + 36.0
             + 16.0
-            + shown_recent.len().div_ceil(per_row(RECENT.0)) as f32 * (RECENT.1 + 12.0)
+            + (shown_recent.len() + this).div_ceil(per_row(RECENT.0)) as f32 * (RECENT.1 + 12.0)
             - 12.0
     };
     // starter projects from the content packs (none: no card)
@@ -387,20 +543,38 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     };
     // the gallery: every project in the projects folder
     let gallery_h = crate::shell::gallery::height(f, s, w, PAD);
-    let drawtime_h = drawtime_h(s);
+    let drawtime_h = if projects_only { 0.0 } else { drawtime_h(s) };
+    // today's challenges (S17-T24), with XP and levels shown
+    let chall_h = if s.settings.show_xp && !projects_only {
+        PAD * 2.0 + 36.0 + 12.0 + crate::shell::xp_ui::list_h(s)
+    } else {
+        0.0
+    };
     // the warm-up: its own card, right under New
-    let warm_h = warm_h(f, s, w - 2.0 * PAD);
+    let warm_h = if projects_only {
+        0.0
+    } else {
+        warm_h(f, s, w - 2.0 * PAD)
+    };
     let gaps = [
-        recovery_h, new_h, warm_h, starters_h, recent_h, drawtime_h, gallery_h,
+        recovery_h, new_h, warm_h, starters_h, recent_h, drawtime_h, chall_h, gallery_h,
     ]
     .iter()
     .filter(|h| **h > 0.0)
     .count()
     .saturating_sub(1) as f32
         * 16.0;
-    let content_h =
-        recovery_h + new_h + warm_h + starters_h + recent_h + drawtime_h + gallery_h + gaps + 16.0;
-    let view = Rect::new(x0, y, w, (win.bottom() - y).max(0.0));
+    let content_h = recovery_h
+        + new_h
+        + warm_h
+        + starters_h
+        + recent_h
+        + drawtime_h
+        + chall_h
+        + gallery_h
+        + gaps
+        + 16.0;
+    let view = Rect::new(x0, y, w, (area.bottom() - y).max(0.0));
     let key = "home/scroll";
     let max = (content_h - view.h).max(0.0);
     let free = !f.any_open();
@@ -416,9 +590,11 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
     card(f, Rect::new(x0, cy, w, new_h));
     new_card(f, Rect::new(x0, cy, w, new_h).inset(PAD), s);
     cy += new_h + 16.0;
-    card(f, Rect::new(x0, cy, w, warm_h));
-    warm_card(f, Rect::new(x0, cy, w, warm_h).inset(PAD), s);
-    cy += warm_h + 16.0;
+    if warm_h > 0.0 {
+        card(f, Rect::new(x0, cy, w, warm_h));
+        warm_card(f, Rect::new(x0, cy, w, warm_h).inset(PAD), s);
+        cy += warm_h + 16.0;
+    }
     if starters_h > 0.0 {
         card(f, Rect::new(x0, cy, w, starters_h));
         starters_card(f, Rect::new(x0, cy, w, starters_h).inset(PAD), s, &starters);
@@ -441,14 +617,25 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         drawtime_card(f, Rect::new(x0, cy, w, drawtime_h).inset(PAD), s);
         cy += drawtime_h + 16.0;
     }
+    if chall_h > 0.0 {
+        card(f, Rect::new(x0, cy, w, chall_h));
+        let r = Rect::new(x0, cy, w, chall_h).inset(PAD);
+        heading(f, r, "Today's challenges");
+        crate::shell::xp_ui::list(f, Rect::new(r.x, r.y + 48.0, r.w.min(720.0), r.h - 48.0), s);
+        cy += chall_h + 16.0;
+    }
     card(f, Rect::new(x0, cy, w, gallery_h));
     crate::shell::gallery::card(f, Rect::new(x0, cy, w, gallery_h).inset(PAD), s, view);
     f.clip_from(start, Rect::new(win.x, view.y, win.w, view.h));
-    if max > 0.0 {
-        let bar_h = (view.h * view.h / content_h).max(24.0);
-        let by = view.y + (view.h - bar_h) * off / max;
-        f.put(Quad::rect(win.right() - 10.0, by, 4.0, bar_h, alpha(t.ink, 0.25)).radius(2.0));
-    }
+    let _ = off;
+    f.scroll_bar(
+        key,
+        Rect::new(win.right() - 10.0, view.y, 4.0, view.h),
+        view.h,
+        max,
+        alpha(t.ink, 0.25),
+        24.0,
+    );
 }
 
 // ---- the warm-up (M6-T07): its own card, as it's what to do before drawing ----
@@ -483,7 +670,7 @@ fn warm_chips(f: &mut Frame, s: &State, w: f32) -> Vec<(&'static str, String, f3
 }
 
 /// The warm-up card's height for content `w` wide.
-fn warm_h(f: &mut Frame, s: &State, w: f32) -> f32 {
+pub(crate) fn warm_h(f: &mut Frame, s: &State, w: f32) -> f32 {
     let t = f.theme();
     let text = f.lay_out(WARM_TEXT, &Style::body(14.0, t.ink), Some(w * 0.62));
     let rows = warm_chips(f, s, w).last().map_or(1, |c| c.3 + 1) as f32;
@@ -491,7 +678,7 @@ fn warm_h(f: &mut Frame, s: &State, w: f32) -> f32 {
 }
 
 /// The warm-up card: what it is, its length, weak spots first, which drills, and Start.
-fn warm_card(f: &mut Frame, r: Rect, s: &mut State) {
+pub(crate) fn warm_card(f: &mut Frame, r: Rect, s: &mut State) {
     use crate::shell::engine::drills as dr;
     use crate::shell::engine::warmup;
     let t = f.theme();
@@ -614,7 +801,7 @@ fn warm_card(f: &mut Frame, r: Rect, s: &mut State) {
 fn card(f: &mut Frame, r: Rect) {
     let t = f.theme();
     f.put(
-        Quad::rect(r.x + 2.0, r.y + 6.0, r.w, r.h, alpha(t.ink, 0.06))
+        Quad::rect(r.x + 2.0, r.y + 6.0, r.w, r.h, t.shadow(0.06))
             .radius(t.card_radius)
             .shadow(14.0),
     );
@@ -764,39 +951,127 @@ fn tile(
     res.clicked
 }
 
+/// A section heading's height in New (Drawing, Animation and video).
+const SECTION_H: f32 = 34.0;
+
+/// New's tiles in each section (#1143): Drawing (its templates, Illustration, Value study,
+/// Custom size, Sketchbook), and Animation and video (HD … Storyboard, Custom).
+fn new_sections(s: &State, video_open: bool) -> (usize, usize) {
+    (
+        drawing_shown().len() + (TEMPLATES.len() - VIDEO_TEMPLATES) + 2,
+        if video_folded(s) && !video_open {
+            0
+        } else {
+            VIDEO_TEMPLATES + 1
+        },
+    )
+}
+
+/// The drawing canvases this computer's GPU can make (a bigger one would make nothing).
+fn drawing_shown() -> Vec<&'static Template> {
+    let most = crate::shell::engine::canvas_size::most();
+    DRAWING_TEMPLATES
+        .iter()
+        .filter(|t| t.width.max(t.height) <= most)
+        .collect()
+}
+
+/// Only here to draw: Animation and video is a quiet link until opened (#1143).
+fn video_folded(s: &State) -> bool {
+    crate::shell::features::drawing_only(&s.settings)
+}
+
+/// The start page's value keeping Animation and video open for someone only here to draw.
+const VIDEO_OPEN: &str = "home/new/video-open";
+
+/// Live collaboration from the start page: a new HD canvas, then the session's window over it
+/// (Host, or Join with a code). The window is the studio's, so there has to be a canvas; its
+/// button in the header is what it hangs from, so the extra is turned on if it was off.
+pub fn draw_together(s: &mut State) {
+    use crate::shell::{engine::together::ops, features};
+    features::set(&mut s.settings, features::TOGETHER, true);
+    // (the action opens it, or closes one already open)
+    s.together.open = false;
+    s.actions.push(TEMPLATES[0].action());
+    s.actions.push(Action::Other(ops::OPEN.into()));
+}
+
+fn section(f: &mut Frame, x: f32, y: f32, text: &str) {
+    let l = f.lay_out(text, &Style::body(15.0, subtle()).weight(700), None);
+    f.put_text(&l, x, y + (SECTION_H - l.height) / 2.0);
+}
+
 fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
     let t = f.theme();
     heading(f, r, "New");
-    let y0 = r.y + 36.0 + 16.0;
+    // (Live collaboration: a canvas size it isn't; its own button by the heading, #1143)
+    let together = crate::shell::features::on(&s.settings, crate::shell::features::TOGETHER);
+    if together {
+        let label = "Live collaboration";
+        let bw = kit::pill_width(f, label);
+        if kit::pill(
+            f,
+            "home/new/together",
+            Rect::new(r.right() - bw, r.y, bw, 36.0),
+            label,
+            Kind::Ghost,
+            true,
+        ) {
+            draw_together(s);
+        }
+    }
     let (per_row, tw) = new_grid(r.w);
-    let at = |i: usize| {
+    let place = |top: f32, i: usize| {
         Rect::new(
             r.x + (i % per_row) as f32 * (tw + 12.0),
-            y0 + (i / per_row) as f32 * (TILE_H + 12.0),
+            top + (i / per_row) as f32 * (TILE_H + 12.0),
             tw,
             TILE_H,
         )
     };
-    for (i, tp) in TEMPLATES.iter().enumerate() {
+    // ---- Drawing: no frame rates; each size with the layers it allows ----
+    let mut y = r.y + 36.0 + 16.0;
+    section(f, r.x, y, "Drawing");
+    y += SECTION_H;
+    let mut k = 0;
+    let sized = |w: u32, h: u32, note: &str| -> String {
+        format!("{note} · {} layers", layers_allowed(w, h))
+    };
+    for tp in drawing_shown() {
+        let i = DRAWING_TEMPLATES.iter().position(|x| x == tp).unwrap_or(0);
+        let (w, h) = (tp.width, tp.height);
+        if tile(
+            f,
+            &format!("home/new/draw/{i}"),
+            place(y, k),
+            tp.name,
+            &sized(w, h, tp.note),
+            |f, well| shape(f, well.x + well.w / 2.0, well.y + well.h / 2.0, w, h, 44.0),
+        ) {
+            s.actions.push(tp.drawing_action());
+        }
+        k += 1;
+    }
+    for (i, tp) in TEMPLATES.iter().enumerate().skip(VIDEO_TEMPLATES) {
         let (w, h) = (tp.width, tp.height);
         if tile(
             f,
             &format!("home/new/{i}"),
-            at(i),
+            place(y, k),
             tp.name,
-            tp.note,
+            &sized(w, h, tp.note),
             |f, well| shape(f, well.x + well.w / 2.0, well.y + well.h / 2.0, w, h, 44.0),
         ) {
-            s.actions.push(tp.action());
+            s.actions.push(tp.drawing_action());
         }
+        k += 1;
     }
-    let n = TEMPLATES.len();
     if tile(
         f,
-        "home/new/custom",
-        at(n),
-        "Custom",
-        "Any size and frame rate",
+        "home/new/custom-drawing",
+        place(y, k),
+        "Custom size",
+        "Any size, in px or for print",
         |f, well| {
             let l = f.lay_out("+", &Style::display(32.0, t.ink).weight(700), None);
             f.put_text(
@@ -809,36 +1084,11 @@ fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
         s.dialogs.new_project.show(&s.settings);
         s.dialogs.new_project.custom = true;
     }
-    // (drawing together turned off: no tile, the sketchbook takes its place)
-    let together = crate::shell::features::on(&s.settings, crate::shell::features::TOGETHER);
-    if together
-        && tile(
-            f,
-            "home/new/together",
-            at(n + 1),
-            "Draw together",
-            "Host a session, or join one",
-            |f, well| {
-                f.icon(
-                "M9 11a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z M3.5 19a5.5 5.5 0 0 1 11 0 M17 8v6M14 11h6",
-                well.x + well.w / 2.0 - 16.0,
-                well.y + well.h / 2.0 - 16.0,
-                32.0,
-                t.ink,
-            )
-            },
-        )
-    {
-        // (a new HD canvas, then the session's dialog: Host, or Join with a code)
-        s.actions.push(TEMPLATES[0].action());
-        s.actions.push(Action::Other(
-            crate::shell::engine::together::ops::OPEN.into(),
-        ));
-    }
+    k += 1;
     if tile(
         f,
         "home/new/sketchbook",
-        at(n + if together { 2 } else { 1 }),
+        place(y, k),
         "Sketchbook",
         "An endless page for ideas",
         |f, well| {
@@ -860,6 +1110,65 @@ fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
     ) {
         s.actions
             .push(Action::File(crate::shell::sketch_ui::NEW.into()));
+    }
+    k += 1;
+    y += k.div_ceil(per_row) as f32 * (TILE_H + 12.0);
+    // ---- Animation and video: sizes with their frame rates ----
+    section(f, r.x, y, "Animation and video");
+    // (only here to draw: folded away behind a quiet link)
+    if video_folded(s) {
+        let open = f.value(VIDEO_OPEN, 0.0) > 0.5;
+        let label = if open {
+            "Hide"
+        } else {
+            "Show sizes for animation and video"
+        };
+        let lw = kit::pill_width(f, label);
+        if kit::pill(
+            f,
+            "home/new/video-toggle",
+            Rect::new(r.x + 220.0, y, lw, SECTION_H),
+            label,
+            Kind::Ghost,
+            true,
+        ) {
+            f.set_value(VIDEO_OPEN, if open { 0.0 } else { 1.0 });
+        }
+        if !open {
+            return;
+        }
+    }
+    y += SECTION_H;
+    for (i, tp) in TEMPLATES.iter().enumerate().take(VIDEO_TEMPLATES) {
+        let (w, h) = (tp.width, tp.height);
+        if tile(
+            f,
+            &format!("home/new/{i}"),
+            place(y, i),
+            tp.name,
+            tp.note,
+            |f, well| shape(f, well.x + well.w / 2.0, well.y + well.h / 2.0, w, h, 44.0),
+        ) {
+            s.actions.push(tp.action());
+        }
+    }
+    if tile(
+        f,
+        "home/new/custom",
+        place(y, VIDEO_TEMPLATES),
+        "Custom",
+        "Any size and frame rate",
+        |f, well| {
+            let l = f.lay_out("+", &Style::display(32.0, t.ink).weight(700), None);
+            f.put_text(
+                &l,
+                well.x + (well.w - l.width) / 2.0,
+                well.y + (well.h - l.height) / 2.0,
+            );
+        },
+    ) {
+        s.dialogs.new_project.show(&s.settings);
+        s.dialogs.new_project.custom = true;
     }
 }
 
@@ -975,7 +1284,50 @@ fn recent_card(
     let t = f.theme();
     heading(f, r, "Recent");
     let y0 = r.y + 36.0 + 16.0;
-    if items.is_empty() {
+    // the drawing open behind the page, never saved: first, a click goes back to it (#1108)
+    let this = s.home.from_studio && s.project.path.is_none() && s.home.current.is_some();
+    if this {
+        let tr = Rect::new(r.x, y0, tile_w, RECENT.1);
+        f.name_rect("home/recent/this", tr);
+        let res = f.interact(id("home/recent/this"), tr);
+        let inside = view.contains(f.pointer().x, f.pointer().y);
+        let bg = if res.hovered && inside {
+            crate::shell::header::mix(t.card, t.ink, if res.held { 0.08 } else { 0.04 })
+        } else {
+            t.card
+        };
+        f.put(
+            Quad::rect(tr.x, tr.y, tr.w, tr.h, bg)
+                .radius(20.0)
+                .border(1.0, t.line),
+        );
+        let well = Rect::new(tr.x + 10.0, tr.y + 10.0, tr.w - 20.0, 116.0);
+        kit::thumb(f, "home/recent/this", well, s.home.current.as_ref(), 14.0);
+        kit::put_line(
+            f,
+            &s.project.name,
+            tr.x + 14.0,
+            well.bottom() + 10.0,
+            14.0,
+            t.ink,
+            700,
+            Some(tr.w - 28.0),
+        );
+        kit::put_line(
+            f,
+            "Open now · not saved yet",
+            tr.x + 14.0,
+            well.bottom() + 30.0,
+            12.0,
+            subtle(),
+            500,
+            Some(tr.w - 28.0),
+        );
+        if res.clicked && inside {
+            s.home.hide();
+        }
+    }
+    if items.is_empty() && !this {
         let msg = if s.home.data.is_none() {
             "…"
         } else {
@@ -985,10 +1337,15 @@ fn recent_card(
         return;
     }
     let now = std::time::SystemTime::now();
+    if items.is_empty() {
+        return;
+    }
+    let first = usize::from(this);
     for (i, item) in items.iter().enumerate() {
+        let k = i + first;
         let tr = Rect::new(
-            r.x + (i % per_row) as f32 * (tile_w + 12.0),
-            y0 + (i / per_row) as f32 * (RECENT.1 + 12.0),
+            r.x + (k % per_row) as f32 * (tile_w + 12.0),
+            y0 + (k / per_row) as f32 * (RECENT.1 + 12.0),
             tile_w,
             RECENT.1,
         );
@@ -1089,7 +1446,7 @@ fn recent_card(
 }
 
 /// Drawing time's card (S19-T12): how high it is for what's been drawn.
-fn drawtime_h(s: &mut State) -> f32 {
+pub(crate) fn drawtime_h(s: &mut State) -> f32 {
     if !s.settings.drawing_time {
         return 0.0;
     }
@@ -1118,7 +1475,7 @@ const CHART_H: f32 = 96.0;
 
 /// Drawing time's card: this week, today (against the goal), days in a row, the last 30
 /// days as bars, and the time per project and per drill over them.
-fn drawtime_card(f: &mut Frame, r: Rect, s: &mut State) {
+pub(crate) fn drawtime_card(f: &mut Frame, r: Rect, s: &mut State) {
     let t = f.theme();
     heading(f, r, "Drawing time");
     let today = drawtime::today();
@@ -1263,4 +1620,56 @@ fn drawtime_card(f: &mut Frame, r: Rect, s: &mut State) {
     if !skills.is_empty() {
         list(f, r.x + col_w + 24.0, "Per drill", &skills, true);
     }
+}
+
+/// #1143: New's drawing canvases are high-resolution, with no frame rate in their notes;
+/// the animation ones keep theirs; each section's tile count matches what's drawn.
+#[cfg(test)]
+#[test]
+fn new_splits_drawing_from_animation_and_video() {
+    for t in DRAWING_TEMPLATES
+        .iter()
+        .chain(&TEMPLATES[VIDEO_TEMPLATES..])
+    {
+        assert!(
+            !t.note.contains("fps"),
+            "{}: a drawing shows no frame rate",
+            t.name
+        );
+    }
+    for t in &TEMPLATES[..VIDEO_TEMPLATES] {
+        assert!(
+            t.note.contains("fps"),
+            "{}: a video size keeps its frame rate",
+            t.name
+        );
+    }
+    assert!(
+        DRAWING_TEMPLATES
+            .iter()
+            .all(|t| t.width.max(t.height) >= 3840),
+        "drawing canvases are high-resolution"
+    );
+    let mut s = State::demo();
+    assert_eq!(
+        new_sections(&s, false),
+        (drawing_shown().len() + 2 + 2, VIDEO_TEMPLATES + 1)
+    );
+    // only here to draw: Animation and video folded until opened
+    s.settings.here_for = vec!["draw".into()];
+    assert_eq!(new_sections(&s, false).1, 0);
+    assert_eq!(new_sections(&s, true).1, VIDEO_TEMPLATES + 1);
+    let most = crate::shell::engine::canvas_size::most();
+    assert!(
+        drawing_shown()
+            .iter()
+            .all(|t| t.width.max(t.height) <= most)
+    );
+    assert!(layers_allowed(4096, 4096) >= 1);
+    // a drawing canvas opens in the Draw workspace: no timeline in the way
+    let (mut e, mut st) = (crate::shell::engine::Engine::new(200, 200), State::demo());
+    st.workspace = crate::state::Workspace::Animate;
+    st.project.unsaved = false;
+    e.apply(&mut st, &DRAWING_TEMPLATES[0].drawing_action());
+    assert_eq!(st.workspace, crate::state::Workspace::Draw);
 }

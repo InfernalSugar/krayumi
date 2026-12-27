@@ -3986,3 +3986,148 @@ fn aseprite_frame_times_become_holds() {
     // never faster than 60 frames a second
     assert_eq!(aseprite_timing(&[1, 1]).0, 60);
 }
+
+/// The reporter's file (beta.4, "light test"): two layers saved with the same id, so the
+/// timeline kept only one layer's drawing and the other (the colouring, a square) didn't
+/// show when it was opened again. Opening such a file puts it right: the second layer gets
+/// an id of its own and the drawing no frame showed; saving it again keeps both.
+#[test]
+fn two_layers_sharing_an_id_open_with_both_drawings() {
+    let d = dir("shared-id");
+    let path = d.join("light test.krayumi");
+    let (w, h) = (120, 80);
+    let mut p = Project::new("Krayumi 0.1.1-beta.4", "2026-12-19T16:00:00Z", w, h, 12);
+    // the outline, and the colouring on a second layer: both with id 1
+    let outline = picture(w, h, 1);
+    let mut colour = vec![0u8; (w * h * 4) as usize];
+    for px in colour.chunks_mut(4).skip(10).step_by(3) {
+        px.copy_from_slice(&[120, 100, 200, 255]);
+    }
+    p.manifest.layers = vec![layer(1, "Layer 1"), layer(1, "Vector layer 2")];
+    p.put_drawing("D8", &outline, None).unwrap();
+    p.put_drawing("D5", &colour, None).unwrap();
+    p.manifest.timeline.frames = vec![ppstudio::Frame {
+        hold: 2,
+        cels: [(1u32, "D8".to_string())].into(),
+    }];
+    p.save(&path).unwrap();
+
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path), "{}", s.project.note);
+    assert_eq!(e.painter.layers().len(), 2, "both layers open");
+    let seen = seen(&mut e, &s);
+    // (within a level, as every drawing that opens: the painter keeps them premultiplied,
+    // so a soft edge's pixels may round by one)
+    let shows = |want: &[u8]| {
+        seen.drawings.values().any(|got| {
+            let (colour, alpha) = drawing_diff(want, got);
+            colour <= 1 && alpha <= 1
+        })
+    };
+    assert!(
+        shows(&colour),
+        "the colouring's drawing is on its layer again"
+    );
+    assert!(shows(&outline), "and the outline's on its own");
+
+    // saved again: an id each, a drawing each
+    let out = d.join("light test again.krayumi");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let m = Project::open(&out).unwrap().manifest;
+    let ids: std::collections::HashSet<u32> = m.layers.iter().map(|l| l.id).collect();
+    assert_eq!(
+        ids.len(),
+        2,
+        "an id each: {:?}",
+        m.layers.iter().map(|l| l.id).collect::<Vec<_>>()
+    );
+    assert!(
+        m.timeline.frames.iter().all(|f| f.cels.len() == 2),
+        "each frame shows both layers: {:?}",
+        m.timeline.frames
+    );
+}
+
+/// Saving never gives two layers the same id, whatever the map from the painter's layers to
+/// the file's holds (an id given out twice lost a layer's drawing on the next open).
+#[test]
+fn saving_gives_every_layer_its_own_id() {
+    let d = dir("own-id");
+    let path = d.join("chase.ppstudio");
+    web_project(&path);
+    let (mut e, mut s) = engine();
+    assert!(open_path(&mut e, &mut s, &path));
+    // (the map wrong: every layer pointed at the first layer's id)
+    let first = *e.files.doc.layer_ids.values().min().unwrap();
+    for v in e.files.doc.layer_ids.values_mut() {
+        *v = first;
+    }
+    let out = d.join("again.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let m = Project::open(&out).unwrap().manifest;
+    let ids: std::collections::HashSet<u32> = m.layers.iter().map(|l| l.id).collect();
+    assert_eq!(ids.len(), m.layers.len(), "an id each");
+}
+
+/// #1144: always saving, as Procreate: a new drawing gets a file in the projects folder a
+/// moment after its first stroke (Untitled 1), it's in Recent, and New after another
+/// change writes it again instead of asking "Save first?".
+#[test]
+fn an_always_saved_drawing_gets_its_file_and_is_never_asked_about() {
+    let (mut e, mut s) = engine();
+    let folder = dir("always-saved");
+    s.settings.project_folder = folder.to_string_lossy().into_owned();
+    s.settings.always_save = true;
+    assert!(e.apply(&mut s, &Action::File(NEW.into())));
+    e.tick(&mut s, Instant::now());
+    let _ = e.picture(&s);
+    s.tool = crate::state::Tool::Brush;
+    stroke(&mut e, &s, 50.0, 50.0);
+    let t0 = Instant::now();
+    e.tick(&mut s, t0);
+    assert!(s.project.unsaved, "changed");
+    // (not at once: the history rests a moment first)
+    e.tick(&mut s, t0 + Duration::from_millis(200));
+    assert!(s.project.path.is_none(), "not yet");
+    // (the history at rest a while: the stroke's last step may land a tick later, and the
+    // wait starts again from it)
+    for k in 1..=4u32 {
+        e.tick(
+            &mut s,
+            t0 + ALWAYS_SAVE_AFTER * k + Duration::from_millis(250),
+        );
+        wait_for_save(&mut e, &mut s);
+        if s.project.path.is_some() {
+            break;
+        }
+    }
+    let path = folder.join("Untitled 1.krayumi");
+    assert_eq!(
+        s.project.path.as_deref(),
+        Some(path.as_path()),
+        "its own file"
+    );
+    assert!(path.exists() && !s.project.unsaved);
+    let canon = std::fs::canonicalize(&path).unwrap();
+    assert!(
+        s.project.recent.iter().any(|r| *r == canon || *r == path),
+        "in Recent"
+    );
+    // another change, then New at once: written, not asked
+    stroke(&mut e, &s, 80.0, 80.0);
+    e.tick(&mut s, Instant::now());
+    assert!(s.project.unsaved);
+    e.apply(&mut s, &Action::File(NEW.into()));
+    assert!(s.project.asking.is_none(), "never asked");
+    wait_for_save(&mut e, &mut s);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(s.project.name, "Untitled", "the new one open");
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &path));
+    // (both strokes kept in the file)
+    let d = s2.sheet.tracks[0].drawing_at(0);
+    let px = e2.drawing_rgba(d);
+    let w = e2.painter.width() as usize;
+    let at = |x: usize, y: usize| px[(y * w + x) * 4 + 3];
+    assert!(at(60, 52) > 0 && at(90, 82) > 0, "both strokes saved");
+}

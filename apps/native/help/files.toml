@@ -12,6 +12,7 @@ where = [
   "window:New project",
 ]
 about = [
+  "On the start page, New is in two parts. Drawing has high-resolution canvases with no frame rate: Square 4096 × 4096, Screen 4K and 5K, A4 and A3 at 300 and 600 dpi, a comic page, a photo size, Illustration, Value study, Custom size and Sketchbook; each shows how many layers it can have on this computer. Animation and video has HD, 4K, Square, Vertical and Storyboard with their frame rates, and Custom. Live collaboration has its own button by the heading.",
   "A project is one file holding your drawing or animation with its layers, frames, palettes and settings. New… asks how big the canvas is (pick a size, or Custom for any width and height), its frame rate for animation, its colour space (sRGB, or Display P3 for wider colours) and its colour depth (8 bits a channel, or 16 for the smoothest gradients).",
 ]
 how = [
@@ -88,7 +89,7 @@ keywords = [
 id = "file.save"
 title = "Save and Save as"
 area = "files"
-summary = "Save keeps the project; Save as keeps a copy under another name."
+summary = "Every drawing is saved all the time, as you draw: there's no need to press Save. Save as keeps a copy under another name."
 where = [
   "file:Save",
   "file:Save as…",
@@ -96,6 +97,8 @@ where = [
   "key:save-as",
 ]
 about = [
+  "Krayumi saves every project all the time, as Procreate does. A new drawing gets its own file in your projects folder (Settings › Files; else a Krayumi folder in your home folder) as soon as you draw, named Untitled 1, Untitled 2… until you rename it, and each change is written a moment after your stroke ends, in the background. Going to another project, the start page or quitting never asks \"Save first?\": it's already kept. Each save keeps an earlier version, so you can always go back (see Versions).",
+  "Prefer to save by hand? Switch on Settings › General › Save by hand: then Ctrl+S saves and leaving unsaved work asks first, as before.",
   "Ctrl+S saves the project to its file; the first time, it asks where. Save as… saves a copy under another name and works on that from then on. Unsaved work is also kept in a recovery copy every so often (Settings › Files sets how often), so a crash loses little, and each save keeps an earlier version (see Versions).",
 ]
 how = [
@@ -105,7 +108,7 @@ how = [
 uses = []
 notes = []
 tips = [
-  "Save often: Ctrl+S after each session or big change.",
+  "Rename a drawing from its project menu to give its file a name of its own.",
 ]
 practice = "Save the project (Ctrl+S)."
 related = [
@@ -115,6 +118,8 @@ related = [
 keywords = [
   "save",
   "ctrl s",
+  "autosave",
+  "always save",
 ]
 
 [[feature]]
@@ -213,17 +218,17 @@ where = [
 ]
 demo = "sketchbook"
 about = [
-  "Start one from the start page: New › Sketchbook. The page has no edges and no size: keep drawing in any direction, and zoom out to see hundreds of ideas at once or in close to work on one. Pan and zoom as on any canvas (the hand, Space and drag, the mouse wheel, pinching); the bar at the top of the page shows the zoom and has −, +, 100 % and Fit all, which shows everything you drew.",
+  "Start one from the start page: New › Sketchbook. The page has no edges and no size: keep drawing in any direction, and zoom out to see hundreds of ideas at once or in close to work on one. Pan and zoom as on any canvas (the hand, Space and drag, the mouse wheel, pinching, + and −). Nothing sits over the page: the zoom shows in the bottom-right corner, and pressing it (or 0) fits everything you drew; 1 is 100 %.",
   "It keeps only what you draw: a sketchbook with drawings far apart is as small, and as quick to move around, as one with them close together. It saves as a sketchbook file (.krsketch), which you open like any project.",
   "Brushes, the eraser and smudge, the Eyedropper, Measure, layers, undo and the History panel work as they do on a canvas. Tools that need edges (selections, fills, transforms, filters, animation) work on a framed part of the page: send the frame to a project, change it there with any tool, then press Put back into the sketchbook in that project. It goes back exactly where it came from, layer by layer, as one step you can undo.",
   "Your work is kept safe like any project's: while you draw, a copy is saved every few minutes, so after a crash the start page offers your sketchbook back.",
-  "Frame: press Frame in the bar and drag over the page. The frame's bar says its size and has Show (zoom to it), Export PNG… (saves that part as a picture) and Send to a new project (opens that part, its layers kept, as a normal project in a new tab, where every tool works).",
+  "Frame: right-click the page, pick Frame part of the page…, and drag over the page. The frame's bar says its size and has Show (zoom to it), Export PNG… (saves that part as a picture) and Send to a new project (opens that part, its layers kept, as a normal project in a new tab, where every tool works).",
 ]
 how = [
   "On the start page, pick Sketchbook under New.",
   "Draw anywhere; pan and zoom as you would on a canvas.",
-  "Press Fit all in the bar to see everything you've drawn.",
-  "Press Frame, then drag over the part you want.",
+  "Press the zoom in the bottom-right corner (or 0) to see everything you've drawn.",
+  "Right-click the page, pick Frame part of the page…, then drag over the part you want.",
   "Press Export PNG… or Send to a new project.",
   "Save with Ctrl+S: it's kept as a .krsketch file.",
   "To use any tool on part of it: Frame, Send to a new project, change it there, then Put back into the sketchbook.",
@@ -343,7 +348,7 @@ uses = [
   "Taking an animation to Procreate's Animation Assist, or a Procreate animation into Krayumi's timeline.",
 ]
 notes = [
-  "Adjustment layers, text, line layers and other kinds Procreate hasn't go as their pixels.",
+  "Adjustment layers, text, vector layers and other kinds Procreate hasn't go as their pixels.",
   "Layer styles are drawn into the layer's pixels.",
 ]
 tips = [
@@ -494,14 +499,14 @@ keywords = [
 id = "file.svg"
 title = "Export as SVG"
 area = "files"
-summary = "Save the picture as one SVG file for design apps and the web: shapes stay vectors, line layers become vector lines, and painted layers go in as pictures, each layer kept."
+summary = "Save the picture as one SVG file for design apps and the web: shapes stay vectors, vector layers become vector lines, and painted layers go in as pictures, each layer kept."
 where = [
   "file:Export as SVG…",
 ]
 demo = "svg"
 about = [
   "SVG is the format design apps (Illustrator, Inkscape, Figma, Affinity) and web pages draw at any size. File › Export as SVG… writes the frame on show as one SVG the canvas's size, every layer that shows in its own group, named after it, bottom first.",
-  "Each layer goes out as what it is: a shape layer as its vector shape, a line layer as its strokes (each a vector line, an even width), and any other layer as a picture of its paint, cropped to it. Opacity and blend modes come along (where SVG has the mode).",
+  "Each layer goes out as what it is: a shape layer as its vector shape, a vector layer as its strokes (each a vector line, an even width), and any other layer as a picture of its paint, cropped to it. Opacity and blend modes come along (where SVG has the mode).",
 ]
 how = [
   "Open File › Export as SVG….",
@@ -516,7 +521,7 @@ notes = [
   "Only shape layers: right-click a shape layer › Export shapes as SVG….",
 ]
 tips = [
-  "Draw lines on a line layer to get them as editable vector lines.",
+  "Draw lines on a vector layer to get them as editable vector lines.",
 ]
 practice = "Export the picture as an SVG with File › Export as SVG…."
 related = [
@@ -598,6 +603,7 @@ how = [
   "Give it a title and, if you like, a few words about it.",
   "Untick any brush you'd rather not list.",
   "Tick Let people download this picture if you're happy for them to keep a copy.",
+  "To enter this month's challenge, switch on Enter it in this month's challenge (subscribers).",
   "Press Post. When it's up, See it on krayumi.com opens its page.",
 ]
 uses = [
@@ -840,6 +846,53 @@ keywords = [
 ]
 
 [[feature]]
+id = "file.action-keys"
+title = "Keys for actions"
+area = "files"
+summary = "Give a recorded action a key of its own: press it and the action plays on the layer you're on."
+where = [
+  "window:Actions",
+]
+show = "corners/project"
+way = [
+  "File › Actions…",
+  "Give it a key…",
+]
+demo = "action-keys"
+about = [
+  "Each action in File › Actions… has Give it a key…. Press it, then the key or combination you want (Ctrl + Alt + 1, F9…). From then on that key plays the action on the layer you're on, as one undo step, without opening the Actions window.",
+  "A key that one of Krayumi's shortcuts or another action already has is refused, and the note says which has it, so nothing you use stops working. No key takes it off again.",
+]
+how = [
+  "Open File › Actions… and record an action, if you have none yet.",
+  "Press Give it a key… under the action.",
+  "Press the key or combination you want (Esc stops).",
+  "Close the window and press the key on any layer.",
+]
+uses = [
+  "A clean-up you do on every scan, on one key.",
+  "Your usual colour grade, a key away while you paint.",
+]
+notes = [
+  "Held down, the key plays the action once, not over and over.",
+  "The key does nothing while you type in a field or a text on the canvas.",
+]
+tips = [
+  "Keys with Ctrl + Alt, or F5–F12, are seldom taken by anything else.",
+]
+practice = "Give an action a key in File › Actions…, then press it."
+related = [
+  "file.actions",
+  "file.actions-folder",
+]
+keywords = [
+  "shortcut",
+  "hotkey",
+  "macro",
+  "key",
+]
+
+[[feature]]
 id = "file.project-settings"
 title = "Project settings"
 area = "files"
@@ -1052,8 +1105,8 @@ where = [
 about = [
   "Game makers and web designers often fight to get animations into their engine. This export does the setting up for you. Every frame of every cut in the scene becomes an animation named after its cut, at its frame rate. Frames are trimmed to their paint, each different picture is kept once, and they're all packed into one texture atlas.",
   "TexturePacker / Phaser writes the atlas PNG and the JSON most engines' importers read. Godot 4 writes a SpriteFrames resource: give it to an AnimatedSprite2D. Unity writes the atlas with its import settings (every sprite cut out and lined up) and an animation clip for each cut: drop the files into Assets and drag a clip onto a sprite. Pixel art stays sharp.",
-  "Rive writes a .riv file for the Rive runtimes (web, iOS, Android, games): line layers as vector shapes, each drawing on its frames, motion keys as movement, in one looping animation. Layers that aren't line layers are left out, and the export lists them.",
-  "Lottie is for web pages and apps: line layers become real vector shapes, and motion keys become movement. Anything that can't be a vector (paint, fills, pictures, erased marks) goes in as a picture, and the export tells you which layers those were.",
+  "Rive writes a .riv file for the Rive runtimes (web, iOS, Android, games): vector layers as vector shapes, each drawing on its frames, motion keys as movement, in one looping animation. Layers that aren't vector layers are left out, and the export lists them.",
+  "Lottie is for web pages and apps: vector layers become real vector shapes, and motion keys become movement. Anything that can't be a vector (paint, fills, pictures, erased marks) goes in as a picture, and the export tells you which layers those were.",
 ]
 how = [
   "Open Export (Ctrl+E) and click For games and the web….",
@@ -1070,7 +1123,7 @@ notes = [
   "Lottie keeps one width per stroke: a stroke whose width changes along it gets its average.",
 ]
 tips = [
-  "Draw with line layers if you want a small, sharp Lottie file.",
+  "Draw with vector layers if you want a small, sharp Lottie file.",
 ]
 show = "header/export"
 way = [

@@ -13,7 +13,7 @@ use crate::shell::engine::shake::{APPLY, CLOSE, NUDGE, PREFIX, PRESETS, preset};
 use crate::shell::kit;
 use crate::state::{Action, State};
 
-const W: f32 = 470.0;
+const W: f32 = 490.0;
 const H: f32 = 590.0;
 /// The speeds offered (× the preset's own).
 const SPEEDS: [f32; 8] = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0];
@@ -26,40 +26,25 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let cut_name = s.cuts.open_cut().name.clone();
     let frames = s.frames.max(1);
     // (bottom left of the canvas; on a short canvas, from its top down, over the timeline)
-    let r = Rect::new(
-        canvas.x + 16.0,
-        (canvas.bottom() - H - 16.0).max(canvas.y + 8.0),
-        W,
-        H,
-    );
+    // (what the card's rows take, as laid out below: all but the old title and buttons)
+    let body_h = H - 100.0;
+    let h = kit::card_h(f, "window/Camera shake", H + 40.0);
+    let r = Rect::new(canvas.x + 16.0, kit::card_y(f, canvas, h, 16.0), W, h);
     let mut acts: Vec<String> = Vec::new();
     let picked = ui
         .key
         .filter(|i| *i < keys.len())
         .or_else(|| keys.iter().position(|k| k.frame == s.frame));
-    f.overlay(|f| {
+    let card_closed = kit::card(f, "window/Camera shake", r, "Camera shake", |f| {
         let t = f.theme();
-        f.block(r);
-        f.name_rect("window/Camera shake", r);
-        f.put(
-            Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
-        let x = r.x + 18.0;
-        let iw = r.w - 36.0;
-        let mut y = r.y + 16.0;
+        let iw = f.remaining().w;
+        let body = f.alloc(iw, body_h);
+        let x = body.x;
+        let mut y = body.y;
         let put = |f: &mut Frame, text: &str, size: f32, c: [f32; 4], wt: u16, x: f32, y: f32| {
             let l = f.lay_out(text, &Style::body(size, c).weight(wt), Some(iw));
             f.put_text(&l, x, y);
         };
-        put(f, "Camera shake", 18.0, t.ink, 800, x, y);
-        y += 28.0;
         put(
             f,
             &format!("{cut_name}: the shake goes on its camera as keys, one a frame."),
@@ -179,7 +164,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         if kit::pill(
             f,
             "shake/start-here",
-            Rect::new(x + 340.0, y, 94.0, 32.0),
+            Rect::new(x + iw - 94.0, y, 94.0, 32.0),
             "This frame",
             Kind::Ghost,
             ui.start != s.frame,
@@ -228,16 +213,6 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             true,
         ) {
             acts.push(format!("{PREFIX}take"));
-        }
-        if kit::pill(
-            f,
-            "shake/apply",
-            Rect::new(x + 140.0, y, 96.0, 34.0),
-            "Apply",
-            Kind::Primary,
-            true,
-        ) {
-            acts.push(APPLY.into());
         }
         y += 44.0;
         // the keys: a graph over the cut's frames
@@ -347,7 +322,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             if kit::pill(
                 f,
                 &format!("shake/nudge-{n}"),
-                Rect::new(x + 210.0 + i as f32 * 34.0, y, 30.0, 32.0),
+                Rect::new(x + iw - 224.0 + i as f32 * 34.0, y, 30.0, 32.0),
                 l,
                 Kind::Secondary,
                 true,
@@ -358,44 +333,29 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         if kit::pill(
             f,
             "shake/delete",
-            Rect::new(x + 350.0, y, 84.0, 32.0),
+            Rect::new(x + iw - 84.0, y, 84.0, 32.0),
             "Delete key",
             Kind::Ghost,
             picked.is_some(),
         ) {
             acts.push(format!("{PREFIX}delete key"));
         }
-        if kit::pill(
-            f,
-            "shake/clear",
-            Rect::new(
-                r.right() - 18.0 - 210.0,
-                r.bottom() - 16.0 - 34.0,
-                110.0,
-                34.0,
-            ),
-            "Clear shake",
-            Kind::Ghost,
-            !keys.is_empty(),
-        ) {
-            acts.push(format!("{PREFIX}clear"));
+        let mut items = vec![("shake/close", "Close", Kind::Secondary)];
+        if !keys.is_empty() {
+            items.push(("shake/clear", "Clear shake", Kind::Secondary));
         }
-        if kit::pill(
-            f,
-            "shake/close",
-            Rect::new(
-                r.right() - 18.0 - 90.0,
-                r.bottom() - 16.0 - 34.0,
-                90.0,
-                34.0,
-            ),
-            "Close",
-            Kind::Secondary,
-            true,
-        ) {
-            acts.push(CLOSE.into());
+        items.push(("shake/apply", "Apply", Kind::Primary));
+        if let Some(i) = kit::footer(f, &items) {
+            acts.push(match items[i].0 {
+                "shake/clear" => format!("{PREFIX}clear"),
+                "shake/apply" => APPLY.into(),
+                _ => CLOSE.into(),
+            });
         }
     });
+    if card_closed {
+        acts.push(CLOSE.into());
+    }
     if f.escape_pressed() {
         acts.push(CLOSE.into());
     }

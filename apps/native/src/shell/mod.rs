@@ -8,10 +8,13 @@ pub mod a11y_names;
 #[cfg(test)]
 mod a11y_tests;
 pub mod account_ui;
+pub mod actions_pop;
 pub mod actions_ui;
+pub mod adjust_list;
 pub mod adjust_ui;
 pub mod align_ui;
 pub mod artboards_ui;
+pub mod badges_ui;
 pub mod batch_ui;
 pub mod beats_ui;
 pub mod board_ui;
@@ -36,6 +39,7 @@ pub mod corner_cards;
 pub mod corners;
 #[cfg(test)]
 mod corners_tests;
+pub mod courses_ui;
 pub mod crash_ui;
 pub mod creator;
 pub mod creator_advanced;
@@ -70,11 +74,14 @@ pub mod help_ui;
 pub mod history_ui;
 pub mod home;
 pub mod hose_ui;
+pub mod hub;
 pub mod inbetween_ui;
 pub mod kit;
 pub mod labels_ui;
 pub mod layout;
+pub mod lesson_photos;
 pub mod library_ui;
+pub mod light_guide_ui;
 pub mod light_ui;
 pub mod line_weight_ui;
 pub mod lipsync_ui;
@@ -101,6 +108,7 @@ pub mod paper_ui;
 pub mod particles_ui;
 pub mod path_preview;
 pub mod pdf_ui;
+pub mod pen_calibrate;
 pub mod pencil_ui;
 pub mod pentest_ui;
 pub mod phone_ui;
@@ -110,12 +118,15 @@ pub mod pose_window;
 pub mod post_ui;
 pub mod print_ui;
 pub mod printing;
+pub mod profile_ui;
+pub mod prompts_ui;
 pub mod rate_ui;
 pub mod record_ui;
 pub mod redraw_ui;
 pub mod refine_ui;
 pub mod refs;
 pub mod replay_ui;
+pub mod reports_ui;
 pub mod retime_ui;
 pub mod ring;
 pub mod scan_ui;
@@ -124,6 +135,8 @@ pub mod scenes_ui;
 #[cfg(test)]
 mod screens_tests;
 pub mod screens_ui;
+#[cfg(test)]
+mod shadow_tests;
 pub mod shake_ui;
 pub mod shape_ui;
 pub mod share_ui;
@@ -152,10 +165,14 @@ pub mod update_ui;
 pub mod video_ref_ui;
 pub mod view;
 pub mod views_ui;
+pub mod vkeys;
 pub mod voice_ui;
 pub mod walk_ui;
 pub mod webtoon_ui;
+#[cfg(test)]
+mod wired_tests;
 pub mod workspaces;
+pub mod xp_ui;
 
 use krayumi_gpu::{Canvas, Compositor, FrameImage, Gpu, Renderer2d};
 use krayumi_ui::ui::{Frame, Rect, Ui};
@@ -265,9 +282,20 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // the colour before this one, for X (a drag settles when it's let go)
     colour_values::track_previous(s, f.pointer().down);
     let win = Rect::new(0.0, 0.0, width, height);
+    // the project drawn with friends now: kept for Home's "Drawn with friends"
+    note_drawn_together(s);
+    // (no keyboard: help, tours and practice leave keys out, the start page's too, #1163)
+    help::set_no_keys(s.settings.no_keyboard);
     // (community brushes: the account's network work finished here, S21-T12)
     account_ui::tick(f, s);
     cloud_ui::tick(f, s);
+    // (XP: awards and drawing time into the ledger, sent to the account, S17-T22)
+    xp_ui::tick(f, s);
+    prompts_ui::tick(f, s);
+    courses_ui::tick(f, s);
+    reports_ui::tick(f, s);
+    // (a project opened to be posted from the hub: its post window, once it's in)
+    hub::post::after_open(s);
     s.canvas_ui.clear();
     // (each tool's own pointer over the canvas: its icon ready in the atlas)
     canvas::prepare_cursor(f, s);
@@ -283,7 +311,9 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         } else {
             Rect::new(0.0, page.y - 8.0, width, height - page.y + 8.0)
         };
-        home::build(f, page, s);
+        hub::build(f, page, s);
+        // (Drills and lessons opens over the start page too: Practice's Pick a drill)
+        drills_ui::build(f, win, win, s);
         tabs_ui::confirm(f, win, s);
         dialogs::build(f, win, s);
         // (the first time: the tour offered over the start page)
@@ -294,6 +324,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         share_ui::window(f, win, s);
         cloud_ui::window(f, win, s);
         files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
+        xp_ui::party(f, win, s);
         update_ui::card(f, win, s);
         splash::build(f, win, s);
         a11y_names::apply(f);
@@ -418,6 +449,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     mixer_ui::build(f, room, s);
     devices_ui::card(f, r.canvas, s);
     views_ui::window(f, whole_card, s);
+    views_ui::settings(f, win, whole_card, s);
     // (the canvas-first interface: the board in the room the corners leave, its bar never
     // over their controls)
     moodboard_ui::build(f, if corners_ui { room } else { r.canvas }, s);
@@ -466,6 +498,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     walk_ui::build(f, room, s);
     fill_check_ui::build(f, room, s);
     light_ui::build(f, room, s);
+    light_guide_ui::build(f, room, r.canvas, s);
     track_ui::build(f, r.canvas, s);
     shake_ui::build(f, room, s);
     camera_ui::build(f, room, s);
@@ -502,8 +535,6 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         },
         s,
     );
-    // the break reminder (S15-T18), in the canvas's corner
-    break_ui::build(f, r.canvas, s);
     phone_ui::build(
         f,
         if corners_ui {
@@ -568,7 +599,12 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     } else {
         edges(f, &r, s);
     }
-    refs::float_window(f, win, s);
+    // (a colour for something else: over the card it's for)
+    corner_cards::pick_window(f, win, s);
+    refs::float_window(f, win, r.panel.w > 0.0, s);
+    // the break reminder (S15-T18), in the canvas's corner: over the corner cards and the
+    // rail (it's taller than the rail's foot since the redesign)
+    break_ui::build(f, r.canvas, s);
     export_ui::build(f, s);
     lipsync_ui::build(f, win, s);
     game_ui::build(f, win, s);
@@ -580,11 +616,18 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     together_ui::build(f, s);
     tabs_ui::confirm(f, win, s);
     dialogs::build(f, win, s);
+    // (the pen's calibration over everything: its targets where the pen handler looks)
+    pen_calibrate::build(f, canvas, s);
     crash_ui::window(f, win, s);
     bug_ui::window(f, win, s);
     post_ui::window(f, win, s);
     share_ui::window(f, win, s);
     cloud_ui::window(f, win, s);
+    prompts_ui::card(f, win, s);
+    xp_ui::popover(f, win, s);
+    badges_ui::window(f, win, s);
+    profile_ui::window(f, win, s);
+    xp_ui::party(f, win, s);
     update_ui::card(f, win, s);
     palette::build(f, win, s);
     // guide mode, then Help's Show me: over everything
@@ -598,6 +641,8 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     devtools_ui::build(f, canvas);
     // the icon-only widgets' names, for assistive technology
     a11y_names::apply(f);
+    // (XP's drawing time: presses on the canvas are the engine's to count)
+    s.xp.canvas = canvas;
     (mark, canvas)
 }
 
@@ -615,7 +660,125 @@ fn track_ref(i: usize) -> u32 {
 pub fn screen_state(name: &str) -> Option<State> {
     let settings = crate::settings::load();
     let mut s = match name {
-        "home" | "splash" => State::start(settings),
+        "home" | "splash" => {
+            // (one frame: the page as it shows once it's in)
+            let mut s = State::start(settings);
+            s.hub.enter = hub::Ease::at_rest(1.0);
+            s
+        }
+        // a start page section: hub-practice, hub-library, hub-progress…
+        // (what krayumi.com would answer: a month's challenge, last time's featured)
+        "hub-challenge" => {
+            let mut s = screen_state("hub-community")?;
+            s.account.linked = true;
+            s.hub.community.tab = 3;
+            s.hub.community.challenge = serde_json::from_value(serde_json::json!({
+                "challenge": {"month": "2026-12", "title": "Rainy streets", "end": 1_798_761_600_000u64,
+                    "brief": "Wet stone, neon, umbrellas. Draw a street you know, the way it looks after dark in the rain.",
+                    "entries": 23},
+                "last": {"month": "2026-11", "title": "Small kitchens",
+                    "picks": [{"id": "a", "title": "Sunday", "by": "Mina"}, {"id": "b", "title": "Tea", "by": "Rin"},
+                        {"id": "c", "title": "The stove", "by": "Sam"}]}
+            }))
+            .ok();
+            s
+        }
+        // Live collaboration in a room, and before one (the account's rooms listed)
+        "rooms" | "room-live" => {
+            let mut s = State::demo();
+            s.settings = settings;
+            s.together.open = true;
+            s.together.name = "Mina".into();
+            s.together.rooms.list = Some(
+                [
+                    ("Our short film", vec!["Rin"]),
+                    ("Sunday sketch club", vec![]),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(i, (n, here))| crate::rooms::RoomItem {
+                    id: i.to_string(),
+                    name: n.into(),
+                    code: format!("kr-{}", "abcdefghijklmnopqrstuvwxyz"),
+                    here: here.into_iter().map(String::from).collect(),
+                })
+                .collect(),
+            );
+            if name == "room-live" {
+                let key = |b: u8| krayumi_share::SecretKey::from_bytes(&[b; 32]).public();
+                let member = |b: u8, n: &str| krayumi_share::Member {
+                    id: key(b).to_string(),
+                    name: n.into(),
+                    addr: krayumi_share::EndpointAddr::new(key(b)),
+                    badge: false,
+                };
+                let (room, me, rin) = (
+                    member(1, "Our short film"),
+                    member(2, "Mina"),
+                    member(3, "Rin"),
+                );
+                s.together.room = Some("kr-abcdefghijklmnopqrstuvwxyz".into());
+                s.together.keeper = Some(room.id.clone());
+                s.together.synced = true;
+                s.together.info = Some(engine::together::net::Info {
+                    invite: "pp1-x".into(),
+                    me: me.clone(),
+                    members: vec![room, me, rin],
+                    host: false,
+                });
+            }
+            s
+        }
+        n if n.starts_with("hub-") => {
+            let page = hub::Page::from_key(&n[4..])?;
+            let mut s = State::start(settings);
+            s.hub.page = page;
+            s.hub.enter = hub::Ease::at_rest(1.0);
+            s
+        }
+        // the timeline and the brush bar moved by hand (12-21): the timeline smaller, snapped
+        // to the top right; the bar snapped against the right edge
+        "animate-moved" => {
+            let mut s = State::demo();
+            s.settings = settings;
+            s.settings.interface = crate::settings::CORNERS.into();
+            s.workspace = crate::state::Workspace::Animate;
+            let l = &mut s.settings.layout;
+            l.strip_at = Some([700.0, 80.0, 700.0, 260.0]);
+            l.strip_snap = [false, true, true, false];
+            l.edge_at = Some([1370.0, 420.0]);
+            l.edge_snap = [false, false, true, false];
+            l.edge_slider = Some(90.0);
+            // (each workspace keeps its own: Animate's too)
+            let moved = s.settings.layout;
+            for w in &mut s.settings.workspaces {
+                w.layout = moved;
+            }
+            s
+        }
+        // the light sources' card, and the colour page of its rainbow circle
+        "light-sources" | "any-colour" => {
+            let mut s = State::demo();
+            s.settings = settings;
+            engine::light_guide::open(&mut s);
+            if name == "any-colour" {
+                corner_cards::pick_for("lights/colour/any");
+            }
+            s
+        }
+        // the corner cards
+        "card-tools" | "card-brushes" | "card-colour" | "card-layers" => {
+            let mut s = State::demo();
+            s.settings = settings;
+            s.settings.interface = crate::settings::CORNERS.into();
+            corner_cards::show(match name {
+                "card-tools" => corner_cards::Card::Tools,
+                "card-brushes" => corner_cards::Card::Brushes,
+                "card-colour" => corner_cards::Card::Colour,
+                _ => corner_cards::Card::Layers,
+            });
+            s
+        }
         // a sketchbook with sketches far apart (made on the engine in `render_png`)
         "sketchbook" | "sketchbook-frame" => {
             let mut s = State::demo();
@@ -625,18 +788,89 @@ pub fn screen_state(name: &str) -> Option<State> {
             s.sketch.framing = name == "sketchbook-frame";
             s
         }
-        "new" | "settings" | "about" | "licences" | "settings-pen" | "settings-brushes"
-        | "update" | "pdf" | "floating" | "adjust" | "adjust-balance" | "palettes"
-        | "colour-flow" | "guides" | "guides-settings" | "text" | "film" | "lipsync" | "beats"
-        | "coach" | "redraw" | "line-weight" | "library" | "replay" | "games" | "palette"
-        | "motion" | "gradient" | "fill-gradient" | "adjust-map" | "springs" | "retime"
-        | "sound-mixer" | "video-ref" | "video-ref-turned" | "clips" | "walk-cycle"
-        | "fill-check" | "colour-script" | "light" | "track-point" | "pencil-test"
-        | "record-sound" | "particles" | "webtoon" | "print" | "transitions" | "cut-settings"
-        | "timesheets" | "storyboard" | "batch-export" | "greyscale" | "project-greyscale"
-        | "normal-map" | "pose-sliders" | "reuse" | "breakdown" | "bend" | "parents"
-        | "camera-shake" | "shot-board" | "pose-test" | "fast-playback" | "colour-labels"
-        | "animate-title" | "frame-rate" | "burn-in" | "hand-off" => {
+        "new"
+        | "settings"
+        | "about"
+        | "licences"
+        | "settings-pen"
+        | "settings-brushes"
+        | "update"
+        | "pdf"
+        | "floating"
+        | "adjust"
+        | "adjust-balance"
+        | "palettes"
+        | "colour-flow"
+        | "guides"
+        | "guides-settings"
+        | "text"
+        | "film"
+        | "lipsync"
+        | "beats"
+        | "coach"
+        | "redraw"
+        | "line-weight"
+        | "library"
+        | "replay"
+        | "games"
+        | "palette"
+        | "motion"
+        | "gradient"
+        | "fill-gradient"
+        | "adjust-map"
+        | "springs"
+        | "retime"
+        | "sound-mixer"
+        | "video-ref"
+        | "video-ref-turned"
+        | "clips"
+        | "walk-cycle"
+        | "fill-check"
+        | "colour-script"
+        | "light"
+        | "track-point"
+        | "pencil-test"
+        | "record-sound"
+        | "particles"
+        | "webtoon"
+        | "print"
+        | "transitions"
+        | "cut-settings"
+        | "timesheets"
+        | "storyboard"
+        | "batch-export"
+        | "greyscale"
+        | "project-greyscale"
+        | "normal-map"
+        | "pose-sliders"
+        | "reuse"
+        | "breakdown"
+        | "bend"
+        | "parents"
+        | "camera-shake"
+        | "shot-board"
+        | "pose-test"
+        | "fast-playback"
+        | "colour-labels"
+        | "animate-title"
+        | "frame-rate"
+        | "burn-in"
+        | "hand-off"
+        | "confirm-close"
+        | "delete-frame"
+        | "delete-brush"
+        | "break"
+        | "stroke"
+        | "refine"
+        | "timelapse"
+        | "pen-test"
+        | "badges"
+        | "profile"
+        | "profile-signed"
+        | "new-view"
+        | "gamut-use"
+        | "find-references"
+        | "find-references-empty" => {
             let mut s = State::demo();
             s.settings = settings;
             s
@@ -901,6 +1135,75 @@ pub fn screen_state(name: &str) -> Option<State> {
                 text: "THE END".into(),
             });
         }
+        // the small asks, as the design's windows (#1161)
+        "confirm-close" => {
+            s.tabs.names = vec![
+                crate::shell::tabs_ui::TabName {
+                    name: "Chapter 1".into(),
+                    unsaved: true,
+                },
+                crate::shell::tabs_ui::TabName {
+                    name: "Sketches".into(),
+                    unsaved: false,
+                },
+            ];
+            s.tabs.confirm = Some(0);
+        }
+        "delete-frame" => s.strips.delete_ask = Some(1),
+        "stroke" => {
+            s.actions
+                .push(crate::state::Action::Other("Select all".into()));
+            s.dialogs.stroke.show();
+            s.dialogs.stroke.kind = 1;
+        }
+        "pen-test" => s.pen_test = Some(crate::shell::pentest_ui::PenTest::new()),
+        "badges" => s.xp.badges_open = true,
+        "profile" => s.profile.open = true,
+        "gamut-use" => {
+            crate::shell::gamut_ui::picked(&mut s, "Triad");
+            s.dialogs.gamut.show(None);
+            s.dialogs.gamut.tab = 0;
+        }
+        "new-view" => {
+            crate::shell::header::view_item(&mut s, crate::shell::views_ui::ITEM);
+        }
+        "profile-signed" => {
+            use crate::shell::profile_ui as pu;
+            s.profile.open = true;
+            s.profile.profile = Some(pu::Profile {
+                name: "Ember".into(),
+                url: "https://krayumi.com/u/ember".into(),
+                privacy: Some(Default::default()),
+                level: Some(pu::Level {
+                    level: 3,
+                    total: 1140,
+                    ..Default::default()
+                }),
+                title: Some("Brush Maker".into()),
+                stats: Some(pu::Stats {
+                    minutes: 840,
+                    week: 95,
+                    streak: 4,
+                    best_streak: 9,
+                    drills: 31,
+                    ..Default::default()
+                }),
+                badges_in_all: 40,
+                badges: Some(Vec::new()),
+                ..Default::default()
+            });
+        }
+        "refine" => {
+            s.actions
+                .push(crate::state::Action::Other("Select all".into()));
+            s.dialogs.refine.show();
+        }
+        "timelapse" => s.player = Some(crate::shell::player_ui::PlayerUi::new(240)),
+        "delete-brush" => s.panel.picker.confirm_delete = Some("pencilpilot-clean-up-pen".into()),
+        "break" => {
+            s.breaks.drawn = 3600.0;
+            s.breaks.showing = true;
+        }
         // the report after 24 → 30 fps keeping the timing (S23-T24)
         "frame-rate" => {
             s.workspace = crate::state::Workspace::Animate;
@@ -927,6 +1230,31 @@ pub fn screen_state(name: &str) -> Option<State> {
             ]);
             s.export.burn.on = true;
             s.export.burn.watermark = "REVIEW".into();
+        }
+        // Find references (#643): with results (made-up thumbnails), or before a search
+        "find-references" | "find-references-empty" => {
+            s.workspace = crate::state::Workspace::Draw;
+            s.ref_find.open = true;
+            if name == "find-references" {
+                s.ref_find.query = "vintage car".into();
+                s.ref_find.results = (0..14u8)
+                    .map(|k| {
+                        let (w, h) = (if k % 3 == 0 { 120 } else { 160 }, 110u32);
+                        let px: Vec<u8> = (0..w * h)
+                            .flat_map(|i| {
+                                let v = (i % w * 255 / w) as u8;
+                                [v / 2 + k * 9, 90 + v / 3, 200 - v / 2, 255]
+                            })
+                            .collect();
+                        crate::shell::engine::ref_find::Found {
+                            id: format!("demo-{k}"),
+                            tier: 1 + k % 4,
+                            thumb: Some((w, h, std::sync::Arc::new(px))),
+                            ..Default::default()
+                        }
+                    })
+                    .collect();
+            }
         }
         // the Hand off to an editor window on a saved project (S23-T23)
         "hand-off" => {
@@ -1694,6 +2022,8 @@ pub fn screen_state(name: &str) -> Option<State> {
         }
         // the Adjust panel, on Curves
         "palette" => {
+            // (one frame: Quick find as it shows once it's down, its list grown)
+            s.settings.reduce_motion = true;
             crate::shell::palette::toggle(&mut s);
             s.command_palette.query = "blur".into();
             s.settings.palette_used.insert(
@@ -1869,6 +2199,8 @@ pub fn render_png(
     let gpu = Gpu::new()?;
     let mut r = Renderer2d::new(&gpu)?;
     let mut ui = Ui::new(scale);
+    // (glass, as in the window)
+    ui.frosted = !s.settings.reduce_transparency && !s.settings.high_contrast;
     let dark = dark_theme(&s.settings, None);
     krayumi_ui::theme::set_dark(dark);
     krayumi_ui::theme::set_high_contrast(s.settings.high_contrast);
@@ -2167,16 +2499,7 @@ fn carry_out_update(s: &mut State, u: &mut crate::update::Updater, ask: update_u
         Download => {
             // the website's page, in the browser (never in a check)
             if std::env::var_os("KRAYUMI_NO_SYSTEM_WINDOWS").is_none() {
-                // (Windows: `start`, through cmd; elsewhere the desktop's opener)
-                let _ = if cfg!(windows) {
-                    std::process::Command::new("cmd")
-                        .args(["/C", "start", "", crate::update::DOWNLOAD_PAGE])
-                        .spawn()
-                } else {
-                    std::process::Command::new("xdg-open")
-                        .arg(crate::update::DOWNLOAD_PAGE)
-                        .spawn()
-                };
+                crate::shell::account_ui::open_in_browser(crate::update::DOWNLOAD_PAGE);
             }
             s.update.hidden = true;
         }
@@ -2199,6 +2522,19 @@ fn carry_out_update(s: &mut State, u: &mut crate::update::Updater, ask: update_u
 
 /// Carries out what the tabs asked for: a new tab (on the start page, with an engine
 /// `fresh` makes), another tab shown, or one closed. The project leaving is kept in
+/// A press on the canvas with a menu or pop-up open: it closes, and the press draws
+/// (#1111). Liquify's options stay while you push the paint about.
+fn menus_give_way(ui: &mut Ui, s: &State) {
+    if !ui.overlay_open() {
+        return;
+    }
+    let liquify = s.tool == crate::state::Tool::Liquify
+        && ui.open_is(crate::shell::engine::tools::overlay::SETTINGS);
+    if !liquify {
+        ui.close_menu();
+    }
+}
+
 /// `others` at its place; the one showing comes out of it. Returns the engine to use.
 fn switch_tab(
     ask: tabs_ui::TabAsk,
@@ -2226,6 +2562,8 @@ fn switch_tab(
             // (the file to open is the new tab's, not this one's)
             old.tabs.open_after = None;
             old.tabs.drill_after = None;
+            old.prompts.asked = None;
+            old.prompts.asked_course = None;
             others[at] = Some((old, e));
             others.insert(at + 1, None);
             (fresh(), at + 1)
@@ -2597,7 +2935,7 @@ pub fn dark_theme(s: &crate::settings::Settings, system: Option<bool>) -> bool {
     }
 }
 
-/// Settings the interface keeps in its own places: the name others see (the Draw together
+/// Settings the interface keeps in its own places: the name others see (the Live collaboration
 /// dialog's field), both ways. (`kept`: the settings as last kept, to tell which side
 /// changed.)
 pub fn sync_settings(s: &mut State, kept: &crate::settings::Settings) {
@@ -2639,11 +2977,51 @@ enum Drag {
     Engine,
     /// moving the view: where the pointer was
     Pan(f32, f32),
-    /// turning the view: the pointer's angle about the card's centre
-    Rotate(f32),
+    /// turning the view: the pointer's angle about the card's centre when the drag began,
+    /// and the view's angle then (the turn follows the pointer, snapping near upright)
+    Rotate(f32, f32),
     /// sizing the brush (Ctrl+Alt+drag, Alt+right-drag): where the pointer was pressed
     /// (screen, logical) and the size then
     Size(f32, f32, f32),
+    /// drag to zoom (Z held, #1112): where it was pressed (screen, logical), what zoom
+    /// then; the zoom is about that point
+    Zoom(f32, f32, f32),
+}
+
+/// Within this of upright, sideways or upside down (radians), a turn by hand snaps to it.
+const TURN_SNAP: f32 = 2.5 * std::f32::consts::PI / 180.0;
+
+/// A drag turning the view begins at screen point `at` (the card `cr`).
+fn rotate_start(s: &State, cr: Rect, at: (f32, f32)) -> Drag {
+    let c = (cr.x + cr.w / 2.0, cr.y + cr.h / 2.0);
+    Drag::Rotate((at.1 - c.1).atan2(at.0 - c.0), s.view.angle)
+}
+
+/// The view's angle for a turn by hand: as far round as the pointer has gone since the drag
+/// began (`a`, the view at `from`), snapping to upright, sideways and upside down when
+/// near; with `steps` (Shift), 15° at a time.
+pub fn turned_angle(a: f32, now: f32, from: f32, steps: bool) -> f32 {
+    use std::f32::consts::{FRAC_PI_2, TAU};
+    let want = (from + now - a).rem_euclid(TAU);
+    let step = if steps { 15f32.to_radians() } else { FRAC_PI_2 };
+    let near = (want / step).round() * step;
+    if steps || (want - near).abs() < TURN_SNAP {
+        near.rem_euclid(TAU)
+    } else {
+        want
+    }
+}
+
+/// The view turned by hand to follow the pointer at `at` (see [`turned_angle`]), about the
+/// card's centre.
+fn turn_view(s: &mut State, cr: Rect, at: (f32, f32), a: f32, from: f32, steps: bool) {
+    let c = (cr.x + cr.w / 2.0, cr.y + cr.h / 2.0);
+    let now = (at.1 - c.1).atan2(at.0 - c.0);
+    let to = turned_angle(a, now, from, steps);
+    let by = to - s.view.angle;
+    if by.abs() > 1e-6 {
+        s.view.rotate_about(cr, c, by);
+    }
 }
 
 /// Ctrl+Z held: how long before it keeps undoing (so a key held a little long undoes once),
@@ -2674,6 +3052,40 @@ fn held_after_key(
         (mods.shift, mods.alt, mods.ctrl)
     } else {
         held
+    }
+}
+
+/// A stroke or shape ended: the on-screen Shift, unless locked on, lets go (#1163).
+fn touch_shift_done(s: &mut State) {
+    if s.tooling.touch_shift && !s.tooling.touch_shift_locked {
+        s.tooling.touch_shift = false;
+    }
+}
+
+/// In a Live collaboration session with a saved project: it's kept as drawn with the others
+/// (once each time who's there changes, not every pass).
+fn note_drawn_together(s: &State) {
+    thread_local! {
+        static LAST: std::cell::RefCell<Option<(std::path::PathBuf, Vec<String>)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    let (Some(info), Some(path)) = (&s.together.info, &s.project.path) else {
+        return;
+    };
+    let with: Vec<String> = info
+        .members
+        .iter()
+        .filter(|m| m.id != info.me.id)
+        .map(|m| m.name.clone())
+        .filter(|n| !n.trim().is_empty())
+        .collect();
+    let now = Some((path.clone(), with.clone()));
+    if LAST.with(|l| *l.borrow() == now) {
+        return;
+    }
+    LAST.with(|l| *l.borrow_mut() = now);
+    if !with.is_empty() {
+        crate::drawn_together::note(path, &s.project.name, &with);
     }
 }
 
@@ -2762,6 +3174,23 @@ fn to_shell(ev: krayumi_window::InputEvent, k: f64) -> krayumi_window::InputEven
             x: x / k,
             y: y / k,
             time_ms,
+        }),
+        InputEvent::Pointer(PointerEvent::Pinch {
+            phase,
+            dx,
+            dy,
+            scale,
+            rotation,
+            x,
+            y,
+        }) => InputEvent::Pointer(PointerEvent::Pinch {
+            phase,
+            dx: dx / k,
+            dy: dy / k,
+            scale,
+            rotation,
+            x: x / k,
+            y: y / k,
         }),
         InputEvent::Pen(mut p) => {
             p.sample.x /= k;
@@ -3055,6 +3484,8 @@ fn run_window_once(
     }
     let mut r = Renderer2d::new(&gpu)?;
     let mut ui = Ui::new(win.scale() as f32 * s.settings.ui_scale);
+    // cards, pop-ups and menus slide in and out (Reduce motion: at once)
+    ui.motion = true;
     // the pose room's own window, while it's open
     let mut pose_win: Option<pose_window::PoseWindow> = None;
     // (checks: `KRAYUMI_POSE_WINDOW` opens the pose room in its own window at start)
@@ -3116,6 +3547,29 @@ fn run_window_once(
     // the touch screen's fingers
     let mut touches = touch::Touches::default();
     let (mut space, mut shift, mut alt, mut ctrl) = (false, false, false, false);
+    // (the on-screen Shift's hold put on the keys' Shift, #1163)
+    let mut touch_shift_applied = false;
+    // (Shift as the keys have it, apart from the on-screen one)
+    let mut key_shift = false;
+    // the turn key held (D, Settings › Keyboard shortcuts can change it): a drag turns the view
+    let mut turn_key = false;
+    // Z held: a drag zooms the view (#1112)
+    let mut zoom_key = false;
+    // a touchpad pinch: its scale at the last update (#1107)
+    let mut pinch_scale = 1.0f64;
+    // the pen's readings this stroke, for the log (#1105: a tablet whose pressure is lost
+    // shows it there): the most pressure, and how many samples; said once a run each
+    let mut pen_stroke = (0.0f32, 0u32);
+    let mut pen_logged = (false, false);
+    let mut pad_logged = false;
+    // the pen near the screen, and when it last went (palm rejection, #1132)
+    let mut pen_near = false;
+    let mut pen_left_ms = 0u32;
+    // Wintab as last asked of the window, and when the tablets were last looked at
+    let mut wintab_asked = false;
+    // (the tablet's mapping as last given to the window, #1130)
+    let mut mapping_given: Option<krayumi_window::TabletMapping> = None;
+    let mut tablets_at = std::time::Instant::now() - std::time::Duration::from_secs(10);
     // Ctrl+Z held: when it went down and the last undo (after a moment it keeps undoing)
     let mut undo_hold: Option<(std::time::Instant, std::time::Instant)> = None;
     // game controllers (their own thread, waking the window) and what their controls do
@@ -3330,6 +3784,12 @@ fn run_window_once(
                 for ev in win.take_input() {
                     match to_shell(ev, s.settings.ui_scale as f64) {
                         InputEvent::Touch(t) => {
+                            // (palm rejection, and touch Off: #1132)
+                            let now_ms = (krayumi_window::clock::now_ns() / 1_000_000) as u32;
+                            let since = now_ms.wrapping_sub(pen_left_ms);
+                            if !touch::takes(&t, &s.settings.fingers, pen_near, since) {
+                                continue;
+                            }
                             let fingers = touch::Fingers::of(&s.settings.fingers);
                             for o in touches.feed(t, fingers, s.settings.tap_gestures) {
                                 items.push(match o {
@@ -3339,8 +3799,16 @@ fn run_window_once(
                             }
                         }
                         ev => {
-                            if matches!(ev, InputEvent::Pen(_)) {
+                            if let InputEvent::Pen(p) = &ev {
                                 touches.pen_seen = true;
+                                // (the pen near the screen: palms rejected)
+                                if p.phase == krayumi_window::PenPhase::Leave {
+                                    pen_near = false;
+                                    pen_left_ms =
+                                        (krayumi_window::clock::now_ns() / 1_000_000) as u32;
+                                } else {
+                                    pen_near = true;
+                                }
                             }
                             items.push(Ok(ev));
                         }
@@ -3391,7 +3859,22 @@ fn run_window_once(
                         devices.rx.try_iter().collect();
                     items.retain(|it| match it {
                         Ok(InputEvent::Pad(p)) => {
-                            devs.push(crate::devices::from_pad(*p));
+                            // (the tablet's own buttons reached the app: said once a run,
+                            // #1105)
+                            if !pad_logged {
+                                pad_logged = true;
+                                crate::applog::info(format!("tablet pad: first use {p:?}"));
+                            }
+                            // (named after the tablet when there's one, unless its pad
+                            // was set up under the old name)
+                            let mut d = crate::devices::from_pad(*p);
+                            if let [one] = s.devices.tablets.as_slice()
+                                && !one.name.is_empty()
+                                && !s.settings.device_maps.contains_key(crate::devices::TABLET_PAD)
+                            {
+                                d.device = format!("{} pad", one.name);
+                            }
+                            devs.push(d);
                             false
                         }
                         _ => true,
@@ -3471,6 +3954,12 @@ fn run_window_once(
                                 key(&mut items, &mut s, &action, true);
                                 key(&mut items, &mut s, &action, false);
                             }
+                            // a remote's dial turned to another mode: said on its card
+                            Out::Mode { device, mode } => {
+                                s.devices.dial_mode = Some((device, mode.to_string()));
+                                s.devices.card_until =
+                                    Some(now + std::time::Duration::from_secs(2));
+                            }
                         }
                     }
                     // the gallery's files dragged out of the window: the system's drag
@@ -3484,6 +3973,12 @@ fn run_window_once(
                     }
                 }
                 for item in items {
+                    // the on-screen Shift (#1163): as if the key were held while it's on
+                    if s.tooling.touch_shift != touch_shift_applied {
+                        shift = key_shift || s.tooling.touch_shift;
+                        touch_shift_applied = s.tooling.touch_shift;
+                        s.tooling.shift = shift;
+                    }
                     let ev = match item {
                         Ok(ev) => ev,
                         Err(g) => {
@@ -3532,7 +4027,9 @@ fn run_window_once(
                                                 s.actions.push(Action::Other("Clear".into()))
                                             }
                                             gestures::Run::Key(k) => s.key_taps.push(k),
-                                            gestures::Run::EraserHeld | gestures::Run::Nothing => {}
+                                            gestures::Run::EraserHeld
+                                            | gestures::Run::PanHeld
+                                            | gestures::Run::Nothing => {}
                                         }
                                     }
                                 }
@@ -3573,12 +4070,29 @@ fn run_window_once(
                         }
                         engine::paint3d::press_on(s, x as f32, y as f32)
                     };
+                    // a light source's handle: it's dragged whatever the tool (the Hand and
+                    // Review too, whose presses move the view elsewhere, #1175)
+                    let lamp_here = |x: f64, y: f64, s: &State, ui: &Ui| {
+                        !s.home.shown
+                            && !s.panel.commenting
+                            && !ui.over_overlay(x as f32, y as f32)
+                            && !s.canvas_ui.iter().any(|r| r.contains(x as f32, y as f32))
+                            && cr.contains(x as f32, y as f32)
+                            && engine::tools::over_lamp(
+                                s,
+                                s.view.doc_w as f32,
+                                s.view.doc_h as f32,
+                                s.view.to_doc(cr, x as f32, y as f32),
+                            )
+                    };
                     let engine_here = |x: f64, y: f64, s: &State, ui: &Ui| {
                         model_here(x, y, s, ui).is_some()
+                            || lamp_here(x, y, s, ui)
                             || (engine::Engine::takes_canvas_input(s)
                                 // (the start page over it: its clicks are its own)
                                 && !s.home.shown
-                                && !ui.overlay_open()
+                                // (a menu open: a press off it, on the canvas, closes it and
+                                // draws, #1111; on it, it's the menu's)
                                 && !ui.over_overlay(x as f32, y as f32)
                                 && !s.canvas_ui.iter().any(|r| r.contains(x as f32, y as f32))
                                 && cr.contains(x as f32, y as f32))
@@ -3623,6 +4137,15 @@ fn run_window_once(
                             cursor_at = Some((x as f32, y as f32));
                             cursor_moved = true;
                             match drag {
+                                Drag::Zoom(x0, y0, from) => {
+                                    let z = view::View::zoom_dragged(
+                                        from,
+                                        x as f32 - x0,
+                                        y as f32 - y0,
+                                    );
+                                    s.view.zoom_at(cr, (x0, y0), z / s.view.zoom.max(1e-6));
+                                    view_moved = true;
+                                }
                                 Drag::Size(x0, _, from) => {
                                     s.brush_scale = engine::brushes::size_dragged(
                                         from,
@@ -3652,12 +4175,9 @@ fn run_window_once(
                                     view_moved = true;
                                     drag = Drag::Pan(x as f32, y as f32);
                                 }
-                                Drag::Rotate(a) => {
-                                    let c = (cr.x + cr.w / 2.0, cr.y + cr.h / 2.0);
-                                    let now = (y as f32 - c.1).atan2(x as f32 - c.0);
-                                    s.view.rotate_about(cr, c, now - a);
+                                Drag::Rotate(a, from) => {
+                                    turn_view(&mut s, cr, (x as f32, y as f32), a, from, shift);
                                     view_moved = true;
-                                    drag = Drag::Rotate(now);
                                 }
                                 Drag::None => ui.pointer_moved(x as f32, y as f32),
                             }
@@ -3694,17 +4214,27 @@ fn run_window_once(
                                 // Ctrl+Alt+drag: the brush's size, watching its outline
                                 drag = Drag::Size(x as f32, y as f32, s.brush_scale);
                             } else if pressed
+                                && !middle
+                                && zoom_key
                                 && view_here(x, y, &s, &ui)
                                 && !on_canvas_ui(&s, x, y)
-                                && (middle || moves_view(&s, space))
                             {
-                                drag = if shift && !middle {
-                                    let c = (cr.x + cr.w / 2.0, cr.y + cr.h / 2.0);
-                                    Drag::Rotate((y as f32 - c.1).atan2(x as f32 - c.0))
+                                drag = Drag::Zoom(x as f32, y as f32, s.view.zoom);
+                            } else if pressed
+                                && view_here(x, y, &s, &ui)
+                                && !on_canvas_ui(&s, x, y)
+                                && (middle
+                                    || turn_key
+                                    || (moves_view(&s, space)
+                                        && (space || !lamp_here(x, y, &s, &ui))))
+                            {
+                                drag = if (shift && !middle) || (turn_key && !middle) {
+                                    rotate_start(&s, cr, (x as f32, y as f32))
                                 } else {
                                     Drag::Pan(x as f32, y as f32)
                                 };
                             } else if pressed && !middle && engine_here(x, y, &s, &ui) {
+                                menus_give_way(&mut ui, &s);
                                 s.paint3d.pen_on = model_here(x, y, &s, &ui);
                                 s.paint3d.last = s.paint3d.pen_on.and_then(|a| {
                                     engine::paint3d::canvas_point(&s, a, x as f32, y as f32)
@@ -3720,6 +4250,9 @@ fn run_window_once(
                                         (shift, alt, ctrl);
                                     s.tooling.pen_input = false;
                                     s.tooling.twist = 0.0;
+                                    // (a card open over the canvas goes away as the stroke
+                                    // starts: the same tap draws)
+                                    corner_cards::close();
                                     e.pointer(&mut s, engine::Phase::Down, p);
                                     drew = true;
                                     drag = Drag::Engine;
@@ -3730,6 +4263,7 @@ fn run_window_once(
                                 {
                                     let p = sample(&s, x, y, 0.5, (0.0, 0.0), time_ms);
                                     e.pointer(&mut s, engine::Phase::Up, p);
+                                    touch_shift_done(&mut s);
                                 }
                                 drag = Drag::None;
                             } else if !middle {
@@ -3756,6 +4290,41 @@ fn run_window_once(
                             } else if pressed {
                                 ui.pointer_moved(x as f32, y as f32);
                                 ui.pointer_context();
+                            }
+                        }
+                        // a touchpad pinch (#1107): zooms by its fingers, turns as they turn
+                        // and moves as they move, about the pointer, over the drawing
+                        InputEvent::Pointer(PointerEvent::Pinch {
+                            phase,
+                            dx,
+                            dy,
+                            scale,
+                            rotation,
+                            x,
+                            y,
+                        }) => {
+                            use krayumi_window::PinchPhase;
+                            match phase {
+                                PinchPhase::Begin => pinch_scale = 1.0,
+                                PinchPhase::End => pinch_scale = 1.0,
+                                PinchPhase::Update
+                                    if view_here(x, y, &s, &ui) && !on_canvas_ui(&s, x, y) =>
+                                {
+                                    let at = (x as f32, y as f32);
+                                    let factor = (scale / pinch_scale.max(1e-3)) as f32;
+                                    pinch_scale = scale;
+                                    s.view.glide = None;
+                                    if (factor - 1.0).abs() > 1e-4 {
+                                        s.view.zoom_at(cr, at, factor);
+                                    }
+                                    if rotation.abs() > 1e-4 {
+                                        s.view.rotate_about(cr, at, (rotation as f32).to_radians());
+                                    }
+                                    s.view.pan_by(dx as f32, dy as f32);
+                                    view_moved = true;
+                                    tour::did(&mut s, "gesture:touchpad-pinch");
+                                }
+                                PinchPhase::Update => pinch_scale = scale,
                             }
                         }
                         InputEvent::Pointer(PointerEvent::Scroll {
@@ -3799,13 +4368,68 @@ fn run_window_once(
                             }
                         }
                         InputEvent::Pen(p) => {
+                            // the eraser end as Settings says: an XP-Pen's second side
+                            // button often comes as an eraser (Auto: a side button there)
+                            let mut p = p;
+                            let as_button = devices_ui::eraser_is_button(
+                                &s.settings.pen_eraser_end,
+                                &s.devices.tablets,
+                            );
+                            if as_button && p.tool == krayumi_window::PenTool::Eraser {
+                                p.tool = krayumi_window::PenTool::Pen;
+                                p.buttons |= 2;
+                            }
                             // (the Pen test, while it's up, reads every reading)
                             if let Some(t) = &mut s.pen_test {
                                 let now = (krayumi_window::clock::now_ns() / 1_000_000) as u32;
                                 t.record(&p, now);
                                 dirty = true;
                             }
-                            let (x, y) = (p.sample.x, p.sample.y);
+                            // calibrating the pen (#1131): a press is a tap on a target
+                            if s.pen_calibrate.is_some() {
+                                if p.phase == PenPhase::Down {
+                                    // (the targets are over the canvas's whole area, as drawn)
+                                    pen_calibrate::tap(
+                                        &mut s,
+                                        cr,
+                                        p.sample.x as f32,
+                                        p.sample.y as f32,
+                                    );
+                                }
+                                dirty = true;
+                                continue;
+                            }
+                            // (the calibration's offset: where the pen's tip really is)
+                            let off = s.settings.pen_offset;
+                            let (x, y) = (p.sample.x + off[0] as f64, p.sample.y + off[1] as f64);
+                            // (what the pen sends, for the log: a stroke with no pressure,
+                            // and the first stroke's range, once a run)
+                            match p.phase {
+                                PenPhase::Down => pen_stroke = (p.sample.pressure, 1),
+                                PenPhase::Move => {
+                                    pen_stroke.0 = pen_stroke.0.max(p.sample.pressure);
+                                    pen_stroke.1 += 1;
+                                }
+                                PenPhase::Up if pen_stroke.1 > 8 => {
+                                    let (most, n) = pen_stroke;
+                                    if most <= 0.001 && !pen_logged.0 {
+                                        pen_logged.0 = true;
+                                        crate::applog::warn(format!(
+                                            "pen: a stroke of {n} samples came with no pressure \
+                                             ({:?}, pressure in Settings {})",
+                                            p.tool, s.settings.pen_pressure
+                                        ));
+                                    } else if !pen_logged.1 {
+                                        pen_logged.1 = true;
+                                        crate::applog::info(format!(
+                                            "pen: first stroke, {n} samples, pressure up to {most:.3} \
+                                             ({:?})",
+                                            p.tool
+                                        ));
+                                    }
+                                }
+                                _ => {}
+                            }
                             // the pen's twist (pens that read it turn a flat tip with it)
                             s.tooling.twist = if s.settings.pen_pressure {
                                 p.sample.rotation
@@ -3852,6 +4476,8 @@ fn run_window_once(
                             let newly = p.buttons & !pen_buttons;
                             let let_go = pen_buttons & !p.buttons;
                             pen_buttons = p.buttons;
+                            // (Settings' live test of the pen's buttons, #1162)
+                            gestures::pen_seen(p.buttons, newly);
                             // each button's action (Settings): the ring's buttons open it
                             // while hovering; the eraser and eyedropper are held; any other
                             // runs once when pressed
@@ -3865,6 +4491,9 @@ fn run_window_once(
                             let ring_bits = mask_of(&|r| matches!(r, gestures::Run::Ring));
                             let held_bits =
                                 mask_of(&|r| matches!(r, gestures::Run::EraserHeld | gestures::Run::Pick));
+                            // (held: the pen moves the canvas, as Space held, #1162)
+                            let pan_bits = mask_of(&|r| matches!(r, gestures::Run::PanHeld));
+                            let pen_pans = p.buttons & pan_bits != 0;
                             // held: the eraser or the eyedropper while it's down
                             if newly & held_bits != 0 && held_tool.is_none() {
                                 let k = (newly & held_bits).trailing_zeros() as usize;
@@ -3917,7 +4546,8 @@ fn run_window_once(
                                 ring_by_button = None;
                             }
                             // (a button held for the eraser or eyedropper still draws)
-                            let down = p.phase == PenPhase::Down && p.buttons & !held_bits == 0;
+                            let down = p.phase == PenPhase::Down
+                                && p.buttons & !(held_bits | pan_bits) == 0;
                             let up = matches!(p.phase, PenPhase::Up | PenPhase::Leave);
                             if (down || up)
                                 && drag == Drag::None
@@ -3935,12 +4565,27 @@ fn run_window_once(
                             {
                                 drag = Drag::Size(x as f32, y as f32, s.brush_scale);
                             } else if down
+                                && zoom_key
                                 && view_here(x, y, &s, &ui)
-                                && moves_view(&s, space)
                                 && !on_canvas_ui(&s, x, y)
                             {
-                                drag = Drag::Pan(x as f32, y as f32);
+                                drag = Drag::Zoom(x as f32, y as f32, s.view.zoom);
+                            } else if down
+                                && view_here(x, y, &s, &ui)
+                                && (turn_key
+                                    || pen_pans
+                                    || (moves_view(&s, space)
+                                        && (space || !lamp_here(x, y, &s, &ui))))
+                                && !on_canvas_ui(&s, x, y)
+                            {
+                                // (the turn key held, or Space and Shift: the view turns)
+                                drag = if turn_key || (space && shift) {
+                                    rotate_start(&s, cr, (x as f32, y as f32))
+                                } else {
+                                    Drag::Pan(x as f32, y as f32)
+                                };
                             } else if down && engine_here(x, y, &s, &ui) {
+                                menus_give_way(&mut ui, &s);
                                 s.paint3d.pen_on = model_here(x, y, &s, &ui);
                                 s.paint3d.last = s.paint3d.pen_on.and_then(|a| {
                                     engine::paint3d::canvas_point(&s, a, x as f32, y as f32)
@@ -3968,6 +4613,9 @@ fn run_window_once(
                                         };
                                         let smp = sample(&s, x, y, pressure, tilt, p.time_ms);
                                         if phase == engine::Phase::Down {
+                                            // (the pen on the canvas: a card open goes away
+                                            // and the stroke starts, as a click's does)
+                                            corner_cards::close();
                                             (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
                                                 (shift, alt, ctrl);
                                             s.tooling.pen_input = true;
@@ -3986,6 +4634,7 @@ fn run_window_once(
                                     }
                                     if matches!(p.phase, PenPhase::Up | PenPhase::Leave) {
                                         drag = Drag::None;
+                                        touch_shift_done(&mut s);
                                     }
                                 }
                                 (Drag::Pan(lx, ly), PenPhase::Move) => {
@@ -3997,6 +4646,14 @@ fn run_window_once(
                                     drag = Drag::None
                                 }
                                 (Drag::Pan(..), PenPhase::Down) => {}
+                                (Drag::Rotate(a, from), PenPhase::Move) => {
+                                    turn_view(&mut s, cr, (x as f32, y as f32), a, from, shift);
+                                    view_moved = true;
+                                }
+                                (Drag::Rotate(..), PenPhase::Up | PenPhase::Leave) => {
+                                    drag = Drag::None
+                                }
+                                (Drag::Rotate(..), PenPhase::Down) => {}
                                 (Drag::Size(x0, _, from), PenPhase::Move) => {
                                     s.brush_scale = engine::brushes::size_dragged(
                                         from,
@@ -4008,6 +4665,19 @@ fn run_window_once(
                                     drag = Drag::None
                                 }
                                 (Drag::Size(..), PenPhase::Down) => {}
+                                (Drag::Zoom(x0, y0, from), PenPhase::Move) => {
+                                    let z = view::View::zoom_dragged(
+                                        from,
+                                        x as f32 - x0,
+                                        y as f32 - y0,
+                                    );
+                                    s.view.zoom_at(cr, (x0, y0), z / s.view.zoom.max(1e-6));
+                                    view_moved = true;
+                                }
+                                (Drag::Zoom(..), PenPhase::Up | PenPhase::Leave) => {
+                                    drag = Drag::None
+                                }
+                                (Drag::Zoom(..), PenPhase::Down) => {}
                                 _ => {
                                     // the interface: the pen's side button right-clicks
                                     ui.pointer_moved(x as f32, y as f32);
@@ -4038,6 +4708,8 @@ fn run_window_once(
                             // held: every stroke a straight line from the last one)
                             (shift, alt, ctrl) =
                                 held_after_key((shift, alt, ctrl), &k.name, k.pressed, k.mods);
+                            key_shift = shift;
+                            shift = shift || s.tooling.touch_shift;
                             // (a selection tool's +/− badge follows the keys: a frame for it)
                             if canvas::selecting(&s) {
                                 cursor_moved = true;
@@ -4078,6 +4750,25 @@ fn run_window_once(
                                 && !(k.pressed && (k.mods.shift || k.mods.ctrl))
                             {
                                 space = k.pressed;
+                            }
+                            // the turn key: held, a drag with the mouse or the pen turns the
+                            // view (its usual key, after the keymap's routing)
+                            if k.name.eq_ignore_ascii_case(shortcuts::TURN_KEY)
+                                && !ui.typing()
+                                && !k.mods.ctrl
+                                && !k.mods.alt
+                            {
+                                turn_key = k.pressed;
+                                cursor_moved = true;
+                            }
+                            // Z held: a drag with the mouse or the pen zooms (not while
+                            // typing, not with Ctrl or Alt: Ctrl+Z is Undo)
+                            // (let go of, it's off whatever else is held)
+                            if k.name.eq_ignore_ascii_case("z")
+                                && (!k.pressed || (!ui.typing() && !k.mods.ctrl && !k.mods.alt))
+                            {
+                                zoom_key = k.pressed;
+                                cursor_moved = true;
                             }
                             // flipping, as animators flip paper: R held (Shift+R: the keys and
                             // breakdowns); let go, back (not while typing, not with Ctrl or Alt)
@@ -4231,6 +4922,8 @@ fn run_window_once(
                         // and on getting the keyboard back): the word that counts
                         InputEvent::Mods(m) => {
                             (shift, alt, ctrl) = (m.shift, m.alt, m.ctrl);
+                            key_shift = shift;
+                            shift = shift || s.tooling.touch_shift;
                             if !ctrl {
                                 undo_hold = None;
                             }
@@ -4248,9 +4941,15 @@ fn run_window_once(
                         // eraser press pick the paper's white instead of erasing)
                         InputEvent::Focus(false) => {
                             has_focus = false;
+                            s.xp.clock
+                                .focus(crate::shell::engine::drawtime::clock(), false);
                             a11y.focused(false);
                             mapper.release();
                             (shift, alt, ctrl, space) = (false, false, false, false);
+                            key_shift = shift;
+                            shift = shift || s.tooling.touch_shift;
+                            turn_key = false;
+                            zoom_key = false;
                             undo_hold = None;
                             size_hold = None;
                             (s.tooling.shift, s.tooling.alt, s.tooling.ctrl) =
@@ -4258,6 +4957,8 @@ fn run_window_once(
                         }
                         InputEvent::Focus(true) => {
                             has_focus = true;
+                            s.xp.clock
+                                .focus(crate::shell::engine::drawtime::clock(), true);
                             a11y.focused(true);
                         }
                         InputEvent::Paste(text) => {
@@ -4411,11 +5112,43 @@ fn run_window_once(
             _ => woke,
         };
         slept_for = None;
+        // the pen tablets the system knows, looked at every couple of seconds, and Wintab as
+        // Settings asks (Windows; #1105, #1130)
+        if s.settings.pen_wintab != wintab_asked {
+            wintab_asked = s.settings.pen_wintab;
+            s.devices.wintab_on = win.set_wintab(wintab_asked);
+        }
+        // what a screenless tablet covers (Wintab's; on Wayland the compositor's)
+        let mapping = crate::shell::devices_ui::tablet_mapping(&s.settings);
+        if s.devices.wintab_on && mapping_given != Some(mapping) && win.set_tablet_mapping(mapping)
+        {
+            mapping_given = Some(mapping);
+        } else if !s.devices.wintab_on {
+            mapping_given = None;
+        }
+        if tablets_at.elapsed() >= std::time::Duration::from_secs(2) {
+            tablets_at = std::time::Instant::now();
+            let now = win.tablets();
+            if now != s.devices.tablets {
+                for t in now.iter().filter(|t| !s.devices.tablets.contains(t)) {
+                    crate::applog::info(format!(
+                        "tablet: {} ({:04x}:{:04x}, {})",
+                        t.name,
+                        t.vid,
+                        t.pid,
+                        t.brand().unwrap_or("maker not known")
+                    ));
+                }
+                s.devices.tablets = now;
+            }
+        }
         let (lw, lh) = win.logical_size();
         // (Settings' size of everything: laid out smaller, drawn bigger)
         let k = s.settings.ui_scale;
         ui.scale = win.scale() as f32 * k;
         ui.tooltips = s.settings.tooltips;
+        ui.no_keys = s.settings.no_keyboard;
+        ui.frosted = !s.settings.reduce_transparency && !s.settings.high_contrast;
         if let Some(d) = system_dark.take() {
             system = d;
         }
@@ -4617,6 +5350,8 @@ fn run_window_once(
             let quitting = s.quit_now;
             s.drawtime
                 .save(crate::shell::engine::drawtime::clock(), quitting);
+            crate::shell::xp_ui::keep(&mut s, quitting);
+            crate::shell::courses_ui::keep(&mut s);
         }
         if std::mem::take(&mut s.quit_now) {
             eprintln!("krayumi: quitting");
@@ -4782,13 +5517,18 @@ fn run_window_once(
             Drag::Size(x, y, _) => Some((x, y)),
             _ => cursor_at,
         };
-        let over_ui = cursor_at.is_some_and(|(x, y)| ui.over_overlay(x, y));
+        // (over the interface on the canvas too: the timeline, its cards and buttons show the
+        // system's arrow, never the brush's outline or icon; mid-stroke the outline stays)
+        let over_ui = cursor_at.is_some_and(|(x, y)| {
+            ui.over_overlay(x, y)
+                || (drag != Drag::Engine && s.canvas_ui.iter().any(|r| r.contains(x, y)))
+        });
         let mut outline_quads = canvas::cursor_quads(
             &s,
             canvas_rect,
             outline_at,
             drag == Drag::Engine,
-            space || over_ui,
+            space || over_ui || zoom_key,
             ui.scale,
         );
         // (a steadied stroke: where its line is heading, under the outline)
@@ -4797,6 +5537,12 @@ fn run_window_once(
             _ => None,
         };
         let mut trail_quads = canvas::steady_preview_quads(&s, canvas_rect, trail, ui.scale);
+        // (the pen held at a stroke's end: the hold's ring filling round it, #1128)
+        let hold = match (&eng, drag) {
+            (Some(e), Drag::Engine) => e.shape_hold_ring(),
+            _ => None,
+        };
+        trail_quads.extend(canvas::hold_ring_quads(&s, canvas_rect, hold, ui.scale));
         // (the line drawn ahead of the pen, a refresh's worth: under the rest)
         let ahead_ms = (pacer.refresh_ns() as f32 / 1e6).min(16.7);
         let tail = match (&eng, drag) {
@@ -4822,7 +5568,7 @@ fn run_window_once(
                 &s,
                 canvas_rect,
                 outline_at,
-                space,
+                space || turn_key || zoom_key,
                 ui.scale,
             ));
         }
@@ -4834,6 +5580,8 @@ fn run_window_once(
         outline_quads.extend(canvas::loupe_quads(&s, cursor_at, ui.scale));
         // (the left-right arrows over a timeline cel's edge)
         win.set_cursor_resize(ui.resize_cursor());
+        // a text field being typed in: the system's on-screen keyboard (#1163)
+        win.set_text_input(ui.focused());
         win.set_cursor_hidden(
             !badge_only
                 || (drag == Drag::Engine && canvas::wants_cursor(&s, canvas_rect, outline_at)),
@@ -5204,16 +5952,21 @@ mod tab_tests {
         e.painter.rgba().chunks(4).filter(|p| p[0] < 200).count()
     }
 
-    #[test]
-    fn two_projects_keep_their_own_drawing_and_undo() {
-        // (two whole engines and their tabs moved about: more than a test thread's usual
-        // 2 MB of stack in a debug build, where every frame keeps room for all its locals)
+    /// Runs `test` with room for two whole engines and their tabs moved about: more than a
+    /// test thread's usual 2 MB of stack in a debug build, where every frame keeps room for
+    /// all its locals.
+    fn roomy(test: fn()) {
         std::thread::Builder::new()
             .stack_size(16 << 20)
-            .spawn(two_projects_keep_their_own_drawing_and_undo_body)
+            .spawn(test)
             .unwrap()
             .join()
             .unwrap();
+    }
+
+    #[test]
+    fn two_projects_keep_their_own_drawing_and_undo() {
+        roomy(two_projects_keep_their_own_drawing_and_undo_body);
     }
 
     fn two_projects_keep_their_own_drawing_and_undo_body() {
@@ -5291,6 +6044,10 @@ mod tab_tests {
     /// shows.
     #[test]
     fn a_frame_goes_to_a_tab_and_back_into_its_sketchbook() {
+        roomy(a_frame_goes_to_a_tab_and_back_into_its_sketchbook_body);
+    }
+
+    fn a_frame_goes_to_a_tab_and_back_into_its_sketchbook_body() {
         let mut s = State::blank(Default::default());
         s.workspace = crate::state::Workspace::Draw;
         let mut e = engine::Engine::new(400, 300);
@@ -5364,6 +6121,10 @@ mod tab_tests {
 
     #[test]
     fn a_layer_dropped_on_another_tab_is_copied_there() {
+        roomy(a_layer_dropped_on_another_tab_is_copied_there_body);
+    }
+
+    fn a_layer_dropped_on_another_tab_is_copied_there_body() {
         let mut s = State::blank(Default::default());
         s.workspace = crate::state::Workspace::Draw;
         let mut e = engine::Engine::new(400, 300);
@@ -5431,5 +6192,35 @@ mod tab_tests {
             .map(|t| (t.name.as_str(), t.unsaved))
             .collect();
         assert_eq!(n, [("Forest", true), ("River", false)]);
+    }
+}
+
+#[cfg(test)]
+mod turn_tests {
+    use super::turned_angle;
+
+    fn deg(r: f32) -> f32 {
+        r.to_degrees()
+    }
+
+    /// Turning by hand follows the pointer smoothly, settles upright (and at 90°, 180°,
+    /// 270°) near it, and goes in 15° steps with Shift.
+    #[test]
+    fn the_view_turns_with_the_pointer_and_snaps_near_upright() {
+        let r = f32::to_radians;
+        // the pointer 40° further round: the view 40° turned
+        assert!((deg(turned_angle(r(10.0), r(50.0), 0.0, false)) - 40.0).abs() < 0.01);
+        // smooth: a little further is a little further (no steps)
+        let a = deg(turned_angle(0.0, r(40.3), 0.0, false));
+        assert!((a - 40.3).abs() < 0.01, "{a}");
+        // near upright (and the other quarters): snapped
+        assert!(deg(turned_angle(0.0, r(1.5), 0.0, false)).abs() < 1e-3);
+        assert!((deg(turned_angle(0.0, r(91.8), 0.0, false)) - 90.0).abs() < 1e-3);
+        // from a turned view, back past upright the other way: wraps round
+        let b = deg(turned_angle(0.0, r(-30.0), r(10.0), false));
+        assert!((b - 340.0).abs() < 0.01, "{b}");
+        // Shift: 15° steps
+        assert!((deg(turned_angle(0.0, r(37.0), 0.0, true)) - 30.0).abs() < 1e-3);
+        assert!((deg(turned_angle(0.0, r(38.0), 0.0, true)) - 45.0).abs() < 1e-3);
     }
 }

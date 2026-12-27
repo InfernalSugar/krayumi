@@ -308,6 +308,48 @@ fn every_new_kind_reads_with_its_files() {
         ),
     );
     assert!(read_pack(&d, Source::User).unwrap_err().contains(".ttf"));
+
+    // courses (S17-T13): weeks of lessons and drills, a checkpoint each, a final project
+    let course = json!({
+        "id": "perspective", "name": "Perspective", "about": "Boxes to streets", "version": 2,
+        "weeks": [{
+            "title": "One point",
+            "steps": [{ "lesson": "perspective-basics" }, { "drill": "cube-in-perspective" }],
+            "checkpoint": { "drill": "cube-in-perspective", "min": 6.0 }
+        }],
+        "final": { "prompt": "A street corner", "how": "Two vanishing points", "minutes": 30, "bar": 7 }
+    });
+    let d = write(
+        &root,
+        "courses",
+        pack("courses", "courses", json!([course.clone()])),
+    );
+    let Items::Courses(c) = read_pack(&d, Source::User).unwrap().items else {
+        panic!()
+    };
+    assert_eq!(
+        (c[0].id.as_str(), c[0].version, c[0].weeks.len()),
+        ("perspective", 2, 1)
+    );
+    assert_eq!(
+        c[0].weeks[0].steps[0],
+        packs::CourseStep::Lesson("perspective-basics".into())
+    );
+    assert_eq!(c[0].final_project.bar, 7.0);
+    assert_eq!(c[0].def, course, "kept as it was");
+    // (a checkpoint without a score to reach: refused)
+    let mut bad = course.clone();
+    bad["weeks"][0]["checkpoint"] = json!({ "lesson": "perspective-basics" });
+    let d = write(
+        &root,
+        "courses-bad",
+        pack("courses-bad", "courses", json!([bad])),
+    );
+    assert!(
+        read_pack(&d, Source::User)
+            .unwrap_err()
+            .contains("checkpoint")
+    );
 }
 
 #[test]

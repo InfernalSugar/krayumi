@@ -140,7 +140,7 @@ notes = [
   "Each sound has its own row on the timeline, so its level, mute and solo are that row's.",
   "A solo on a muted sound doesn't count: unmute it to hear it alone.",
   "Volume keys are kept on frames of the sound itself, so they move with it when you drag it along the timeline.",
-  "Drawing together doesn't share fades, keys or solo yet: each person keeps their own mix.",
+  "Live collaboration doesn't share fades, keys or solo yet: each person keeps their own mix.",
 ]
 tips = [
   "Keep the Master meter's peak below 0 dB: turn the loudest sound down rather than everything up.",

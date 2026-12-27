@@ -318,3 +318,106 @@ fn scaled_projective_pieces_and_lines_land_where_they_should() {
     assert_eq!(s.at(86, 20), BLUE, "moved piece: its right half");
     assert_eq!(s.at(50, 56), [0, 0, 0], "the line, scaled");
 }
+
+/// #1151: a frosted panel over the canvas shows it blurred (coral's sharp edge with blue
+/// turns into a blend under it) and tinted, and nothing changes outside it; with no canvas
+/// it's its tint, solid.
+#[test]
+fn a_frosted_panel_blurs_and_tints_what_is_behind() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer2d::new(&gpu).unwrap();
+    let mut canvas = Canvas::new(&gpu, W, H).unwrap();
+    canvas.upload_all(&picture());
+    let frame = FrameImage::offscreen(&gpu, W, H).unwrap();
+    // over the coral | blue edge at x 128, rows 40–90; a light tint at 30 %
+    let panel = Quad::frosted(96.0, 40.0, 64.0, 50.0, [1.0, 1.0, 1.0, 0.3], 10.0).radius(8.0);
+    r.draw_layered(&gpu, &frame, PAPER, &[plain(), panel], Some(&mut canvas))
+        .unwrap();
+    let s = Shot(gpu.read_back(&frame).unwrap(), W);
+    // outside: as it was
+    assert_eq!(s.at(40, 64), CORAL, "outside the panel");
+    assert_eq!(s.at(190, 64), BLUE);
+    // at the edge under it: neither coral nor blue, a mix of them (blurred), lightened
+    let e = s.at(128, 64);
+    assert!(e != CORAL && e != BLUE, "blurred at the edge: {e:?}");
+    assert!(
+        e[0] > BLUE[0] && e[2] > CORAL[2],
+        "both colours in it: {e:?}"
+    );
+    // well inside the coral part under it: coral, tinted lighter
+    let c = s.at(104, 64);
+    assert!(
+        c[1] > CORAL[1] + 20 && c[2] > CORAL[2] + 20,
+        "tinted: {c:?}"
+    );
+    // no canvas drawn: the tint, solid
+    let frame2 = FrameImage::offscreen(&gpu, W, H).unwrap();
+    let alone = Quad::frosted(10.0, 10.0, 40.0, 40.0, [0.2, 0.4, 0.8, 0.5], 10.0);
+    r.draw(&gpu, &frame2, PAPER, &[alone]).unwrap();
+    let s2 = Shot(gpu.read_back(&frame2).unwrap(), W);
+    near(s2.at(30, 30), [51, 102, 204], 2, "solid tint");
+}
+
+/// The canvas's edge under a frosted panel is blurred as the drawing is: a soft fade, no
+/// hard line across the panel.
+#[test]
+fn the_canvas_edge_is_soft_under_a_frosted_panel() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer2d::new(&gpu).unwrap();
+    let (cw, ch) = (W / 2, H);
+    let mut canvas = Canvas::new(&gpu, cw, ch).unwrap();
+    canvas.upload_all(&vec![255u8; (cw * ch * 4) as usize]);
+    let frame = FrameImage::offscreen(&gpu, W, H).unwrap();
+    // the canvas fills the frame's left half; a dark panel lies across its right edge
+    let sheet = Quad::canvas(
+        [0.0, 0.0, W as f32, H as f32],
+        [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        [cw as f32, ch as f32],
+        PAPER,
+        false,
+    );
+    let e = cw as f32;
+    let panel = Quad::frosted(e - 50.0, 20.0, 100.0, 60.0, [0.1, 0.1, 0.12, 0.8], 12.0);
+    r.draw_layered(&gpu, &frame, PAPER, &[sheet, panel], Some(&mut canvas))
+        .unwrap();
+    let s = Shot(gpu.read_back(&frame).unwrap(), W);
+    let row: Vec<i32> = (cw - 40..cw + 40).map(|x| s.at(x, 50)[0] as i32).collect();
+    assert!(row[0] > row[79] + 8, "the paper shows through: {row:?}");
+    let step = row.windows(2).map(|p| (p[0] - p[1]).abs()).max().unwrap();
+    assert!(step <= 3, "no hard line: {step} in {row:?}");
+}
+
+/// #1167: a dark menu frosted over white paper stays dark (its words, light grey, stay
+/// readable): the drawing is a hint in what shows through, not the paper at full strength;
+/// and drawn for a screen at twice the scale it's the same (its fade isn't a length).
+#[test]
+fn a_dark_frosted_menu_over_white_paper_stays_dark() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer2d::new(&gpu).unwrap();
+    let mut canvas = Canvas::new(&gpu, W, H).unwrap();
+    canvas.upload_all(&vec![255u8; (W * H * 4) as usize]);
+    let dark = [0.11, 0.11, 0.13, 1.0];
+    let tint = [dark[0], dark[1], dark[2], 0.8];
+    for scale in [1.0f32, 2.0] {
+        let frame = FrameImage::offscreen(&gpu, W, H).unwrap();
+        let menu = Quad::frosted(
+            40.0 / scale,
+            20.0 / scale,
+            120.0 / scale,
+            60.0 / scale,
+            tint,
+            12.0,
+        )
+        .radius(10.0)
+        .scaled(scale);
+        r.draw_layered(&gpu, &frame, PAPER, &[plain(), menu], Some(&mut canvas))
+            .unwrap();
+        let s = Shot(gpu.read_back(&frame).unwrap(), W);
+        let c = s.at(100, 50);
+        assert!(
+            c.iter().all(|&v| v < 60),
+            "dark over white paper at scale {scale}: {c:?}"
+        );
+        assert_eq!(s.at(10, 10), [255, 255, 255], "the paper outside it");
+    }
+}

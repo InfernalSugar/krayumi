@@ -45,4 +45,6 @@ pub mod win32;
 #[cfg(windows)]
 mod win32_drag;
 #[cfg(windows)]
+mod win32_wintab;
+#[cfg(windows)]
 pub use win32::*;

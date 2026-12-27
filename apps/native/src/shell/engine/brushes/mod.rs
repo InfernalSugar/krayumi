@@ -789,8 +789,26 @@ pub fn texture_now(s: &crate::state::State) -> Texture {
     let mut t = texture(s.paint_brush());
     if let Some(e) = s.tooling.engine_try.as_deref() {
         t.engine = brush::engines::Engine::parse(e).map(|e| e.spec());
+    } else if s.tool == crate::state::Tool::Smudge && s.brush_px() >= SMEAR_FROM {
+        t.engine = Some(smudge_engine(s).spec());
     }
     t
+}
+
+/// From this size (px across) the Smudge tool smears (#1122): a smudging brush picks a
+/// colour up and lays it down, which at big sizes paints flat blobs of one muddy colour.
+/// Below it, the brush's own smudge, its tip and texture showing.
+pub const SMEAR_FROM: f32 = 60.0;
+
+/// The Smudge tool's way at big sizes: a smear, each step blending in the paint a step
+/// behind, so the colours are dragged along as they are. Its Strength: how far the paint is
+/// carried.
+pub fn smudge_engine(s: &crate::state::State) -> brush::engines::Engine {
+    let k = s.tooling.smudge_strength.clamp(0.0, 1.0);
+    brush::engines::Engine::Deform {
+        mode: brush::engines::Deform::Smear,
+        strength: 0.15 + 0.85 * k,
+    }
 }
 
 /// The painter's next strokes textured as `t` says (the current app's `styleStrokes`):
@@ -806,6 +824,33 @@ pub fn style(p: &mut Painter, t: &Texture, ids: &mut HashMap<String, u32>) {
 }
 
 /// The brushes of a category, in the library's order.
+/// The Sketching set (#1159): the brushes most people reach for first, for rough sketches
+/// and construction lines, gathered from the material sets (a set lists brushes, it
+/// doesn't move them). Its id in the Brushes card.
+pub const SKETCHING: &str = "sketching";
+pub const SKETCHING_NAME: &str = "Sketching";
+pub const SKETCHING_BRUSHES: [&str; 14] = [
+    "aotz-001-sketch",
+    "deevad-2b-pencil",
+    "aotz-002-sketch-b",
+    "aotz-003-sketch-6b",
+    "aotz-004-sketch-f",
+    "deevad-4h-pencil",
+    "ramon-sketch-1",
+    "kaerhon-v1-sketcher2-sk",
+    "dirty-finesketch",
+    "dirty-rough-pencil",
+    "pencilpilot-rough-pencil",
+    "deevad-chalk",
+    "dirty-calligraphy-sketch",
+    "aotz-040-marker",
+];
+
+/// The Sketching set's brushes there are (in its order).
+pub fn sketching() -> impl Iterator<Item = &'static Bundled> {
+    SKETCHING_BRUSHES.iter().filter_map(|id| bundled(id))
+}
+
 pub fn in_category(cat: &str) -> impl Iterator<Item = &'static Bundled> + '_ {
     brushes().iter().filter(move |b| b.category == cat)
 }
@@ -930,23 +975,34 @@ pub fn set_taper(s: &mut State, px: f32) {
 }
 
 /// Whether the picked brush glazes (a stroke stays one even opacity where it crosses
-/// itself) rather than building up.
+/// itself, never past the opacity set) rather than building up: every brush does unless
+/// Build up is picked for it (#1142: at 5 % a stroke's dabs built up to almost solid).
 pub fn glazes(s: &State) -> bool {
-    s.settings.brush_glazes.contains(s.paint_brush())
+    glaze_of(&s.settings, s.paint_brush())
+}
+
+/// Whether brush `id` glazes ([`glazes`]).
+pub fn glaze_of(st: &crate::settings::Settings, id: &str) -> bool {
+    !st.brush_builds.contains(id)
 }
 
 /// Whether the next stroke glazes: the Brush (not the eraser, smudge or clone) with a
 /// glazing brush.
 pub fn glazes_now(s: &State) -> bool {
-    s.tool == crate::state::Tool::Brush && glazes(s)
+    // (at full opacity a glaze is the stroke as it builds up: it stays an editable stroke)
+    s.tool == crate::state::Tool::Brush
+        && glazes(s)
+        && crate::shell::engine::tools::stroke_opacity(s) < 0.995
 }
 
 pub fn set_glaze(s: &mut State, on: bool) {
     let id = s.paint_brush().to_string();
     if on {
+        s.settings.brush_builds.remove(&id);
         s.settings.brush_glazes.insert(id);
     } else {
         s.settings.brush_glazes.remove(&id);
+        s.settings.brush_builds.insert(id);
     }
 }
 
@@ -1038,6 +1094,28 @@ pub fn check_override(s: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1159: the Sketching set's brushes are all in the library, the default brush is
+    /// one of them, and each stays in its own set too.
+    #[test]
+    fn the_sketching_set_is_whole_and_holds_the_default_brush() {
+        assert_eq!(
+            sketching().count(),
+            SKETCHING_BRUSHES.len(),
+            "every Sketching brush exists"
+        );
+        assert!(
+            SKETCHING_BRUSHES.contains(&DEFAULT_BRUSH),
+            "new drawings start on a sketching pencil"
+        );
+        for b in sketching() {
+            assert!(
+                in_category(b.category).any(|x| x.id == b.id),
+                "{} stays in its set",
+                b.id
+            );
+        }
+    }
 
     /// A brush engine goes with a line stroke and comes back (so it's redrawn, and drawn
     /// by peers, by the engine); Deform's strokes stay pixels; a live preview's engine is

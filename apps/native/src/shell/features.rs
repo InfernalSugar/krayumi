@@ -1,5 +1,5 @@
 //! Optional extras (S18-T50, #625): the specialist parts of the app a new person may never
-//! want (line layers, screentone, pixel art, the AI critique, drawing together). Each can be
+//! want (vector layers, screentone, pixel art, the AI critique, drawing together). Each can be
 //! turned off: its tools, menu items, buttons and help then don't show. Turning one off
 //! never deletes anything: a project that uses it still opens and shows its layers, and the
 //! app offers to turn it back on.
@@ -11,7 +11,6 @@
 //! These are Krayumi's own parts, not plugins: one "is it on" check ([`on`]) serves every
 //! place that shows one.
 
-use krayumi_gpu::Quad;
 use krayumi_ui::a11y::Role;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
@@ -39,8 +38,8 @@ pub const TOGETHER: &str = "together";
 pub const FEATURES: [Feature; 5] = [
     Feature {
         id: LINES,
-        name: "Line layers",
-        about: "Strokes kept as editable lines: Select line, smoothing and tapering a line after it's drawn, a scan or a rough traced into lines.",
+        name: "Vector layers",
+        about: "Strokes kept as editable lines: Vector select, smoothing and tapering a line after it's drawn, a scan or a rough traced into lines.",
         help: &[
             "tool.select-line",
             "tool.line-correction",
@@ -50,7 +49,7 @@ pub const FEATURES: [Feature; 5] = [
             "colour.line-colour",
             "sel.wand-lines",
         ],
-        items: &["New line layer", crate::shell::engine::scan_lines::OPEN],
+        items: &["New vector layer", crate::shell::engine::scan_lines::OPEN],
     },
     Feature {
         id: TONE,
@@ -72,13 +71,13 @@ pub const FEATURES: [Feature; 5] = [
     Feature {
         id: AI,
         name: "AI critique",
-        about: "Check my drawing with AI: a teacher's critique from your own ChatGPT or API key. Check with maths stays either way.",
+        about: "Drawing review with AI: a teacher's critique from your own ChatGPT or API key. Check with maths stays either way.",
         help: &[],
         items: &[],
     },
     Feature {
         id: TOGETHER,
-        name: "Drawing together",
+        name: "Live collaboration",
         about: "Draw live with friends on one canvas: host a session or join one with a code.",
         help: &["together"],
         items: &[],
@@ -102,7 +101,7 @@ pub fn set(st: &mut Settings, id: &str, want: bool) {
     }
 }
 
-/// Is the tool shown (on the rail, by its key)? Select line is the line layers'.
+/// Is the tool shown (on the rail, by its key)? Vector select is the vector layers'.
 pub fn tool_on(st: &Settings, t: Tool) -> bool {
     t != Tool::Lines || on(st, LINES)
 }
@@ -183,6 +182,52 @@ pub fn basics(st: &mut Settings) {
     st.features_off = FEATURES.iter().map(|x| x.id.to_string()).collect();
 }
 
+/// What someone can be here for (#1141): the setting's id and the choice's words.
+pub const HERE_FOR: [(&str, &str); 3] = [
+    ("draw", "Draw"),
+    ("animate", "Animate"),
+    ("learn", "Learn to draw"),
+];
+
+/// Only here to draw (or learn to): animation's practice, sizes and tours step back.
+pub fn drawing_only(st: &Settings) -> bool {
+    !st.here_for.is_empty() && !st.here_for.iter().any(|x| x == "animate")
+}
+
+const HERE_ROW: f32 = 60.0;
+
+/// "I'm here to: Draw · Animate · Learn to draw" (#1141), more than one allowed; none
+/// picked is all of it.
+fn here_row(f: &mut Frame, st: &mut Settings, x: f32, y: f32, key: &str) {
+    let t = f.theme();
+    let l = f.lay_out(
+        "I'm here to",
+        &krayumi_ui::text::Style::body(15.0, t.ink).weight(700),
+        None,
+    );
+    f.put_text(&l, x, y + (44.0 - l.height) / 2.0);
+    let mut bx = x + l.width + 16.0;
+    for (id, text) in HERE_FOR {
+        let w = kit::pill_width(f, text);
+        let on = st.here_for.iter().any(|x| x == id);
+        if kit::pill(
+            f,
+            &format!("{key}/here/{id}"),
+            Rect::new(bx, y, w, 44.0),
+            text,
+            if on { Kind::Primary } else { Kind::Secondary },
+            true,
+        ) {
+            if on {
+                st.here_for.retain(|x| x != id);
+            } else {
+                st.here_for.push(id.to_string());
+            }
+        }
+        bx += w + 10.0;
+    }
+}
+
 /// The setup finished (Done, or its window closed): what's ticked is kept as it is, the
 /// tour is offered next.
 pub fn finish_setup(s: &mut State) {
@@ -225,8 +270,10 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) -> bool {
 pub fn setup(f: &mut Frame, win: Rect, s: &mut State) {
     let mut open = true;
     let mut was = s.features.was;
-    let size = (620.0, 214.0 + MODE_ROW + FEATURES.len() as f32 * ROW);
-    let inner = kit::modal_content(win, size);
+    let size = (
+        620.0,
+        214.0 + HERE_ROW + MODE_ROW + FEATURES.len() as f32 * ROW,
+    );
     let st = &mut s.settings;
     let mut done = false;
     kit::modal(
@@ -238,48 +285,36 @@ pub fn setup(f: &mut Frame, win: Rect, s: &mut State) {
         size,
         "Welcome to Krayumi",
         |f| {
-            let t = f.theme();
-            let _ = f.alloc(0.0, inner.h);
-            let mut y = inner.y;
             let intro = "Krayumi has a few specialist extras. Turn on the ones you want now; the rest stay out of the way until you ask for them (File › Settings… › Features).";
+            let iw = f.remaining().w;
             let l = f.lay_out(
                 intro,
                 &krayumi_ui::text::Style::body(14.0, kit::subtle()),
-                Some(inner.w),
+                Some(iw),
             );
-            f.put_text(&l, inner.x, y);
+            let needed = l.height + 16.0 + HERE_ROW + MODE_ROW + FEATURES.len() as f32 * ROW;
+            let top = f.alloc(0.0, needed);
+            let mut y = top.y;
+            f.put_text(&l, top.x, y);
             y += l.height + 16.0;
-            mode_row(f, st, inner.x, y, "setup");
+            here_row(f, st, top.x, y, "setup");
+            y += HERE_ROW;
+            mode_row(f, st, top.x, y, "setup");
             y += MODE_ROW;
-            rows(f, st, inner.x, y, inner.w, "setup");
-            y += FEATURES.len() as f32 * ROW + 8.0;
-            f.put(Quad::rect(inner.x, y, inner.w, 1.0, t.line));
-            y += 16.0;
-            let mut x = inner.x;
-            for (name, text, kind) in [
-                ("setup/everything", "Turn on everything", Kind::Secondary),
-                ("setup/basics", "Just the basics", Kind::Ghost),
-            ] {
-                let w = kit::pill_width(f, text);
-                if kit::pill(f, name, Rect::new(x, y, w, 44.0), text, kind, true) {
-                    if name == "setup/everything" {
-                        everything(st);
-                    } else {
-                        basics(st);
-                    }
-                }
-                x += w + 10.0;
-            }
-            let w = kit::pill_width(f, "Done");
-            if kit::pill(
+            rows(f, st, top.x, y, iw, "setup");
+            // (always in view: in a short window the extras scroll over them)
+            match kit::footer(
                 f,
-                "setup/done",
-                Rect::new(inner.right() - w, y, w, 44.0),
-                "Done",
-                Kind::Primary,
-                true,
+                &[
+                    ("setup/everything", "Turn on everything", Kind::Secondary),
+                    ("setup/basics", "Just the basics", Kind::Secondary),
+                    ("setup/done", "Done", Kind::Primary),
+                ],
             ) {
-                done = true;
+                Some(0) => everything(st),
+                Some(1) => basics(st),
+                Some(_) => done = true,
+                None => {}
             }
         },
     );
@@ -329,37 +364,6 @@ fn mode_row(f: &mut Frame, st: &mut Settings, x: f32, y: f32, key: &str) {
     }
 }
 
-/// "Interface: Canvas first | Classic" (S18-T51), in Settings › Features.
-fn interface_row(f: &mut Frame, st: &mut Settings, x: f32, y: f32) {
-    let t = f.theme();
-    let l = f.lay_out(
-        "Interface",
-        &krayumi_ui::text::Style::body(15.0, t.ink).weight(700),
-        None,
-    );
-    f.put_text(&l, x, y + (44.0 - l.height) / 2.0);
-    let mut bx = x + l.width + 16.0;
-    for (name, text, value) in [
-        ("canvas-first", "Canvas first", crate::settings::CORNERS),
-        ("classic", "Classic", crate::settings::CLASSIC),
-    ] {
-        let w = kit::pill_width(f, text);
-        let on = (st.interface == crate::settings::CLASSIC) == (value == crate::settings::CLASSIC);
-        let kind = if on { Kind::Primary } else { Kind::Secondary };
-        if kit::pill(
-            f,
-            &format!("dialog/settings/interface/{name}"),
-            Rect::new(bx, y, w, 44.0),
-            text,
-            kind,
-            true,
-        ) {
-            st.interface = value.into();
-        }
-        bx += w + 10.0;
-    }
-}
-
 /// The extras' rows from `y`: name, line, switch (shared by the setup and Settings).
 fn rows(f: &mut Frame, st: &mut Settings, x: f32, y: f32, w: f32, key: &str) {
     let t = f.theme();
@@ -397,12 +401,12 @@ pub fn section(f: &mut Frame, st: &mut Settings) {
         400,
     );
     let _ = f.alloc(0.0, 8.0);
+    // what you're here for (Practice and the start page follow it), then Simple or Studio
+    let r = f.alloc(0.0, HERE_ROW);
+    here_row(f, st, r.x, r.y, "dialog/settings");
     // Simple or Studio mode (the header's switch too)
     let r = f.alloc(0.0, MODE_ROW);
     mode_row(f, st, r.x, r.y, "dialog/settings");
-    // the interface: canvas first (the corners), or the classic header, rail and panel
-    let r = f.alloc(0.0, MODE_ROW);
-    interface_row(f, st, r.x, r.y);
     let w = f.remaining().w;
     let r = f.alloc(0.0, FEATURES.len() as f32 * ROW);
     rows(f, st, r.x, r.y, w, "dialog/settings");
@@ -491,7 +495,7 @@ mod tests {
         }
         assert!(!tool_on(&st, Tool::Lines));
         assert!(tool_on(&st, Tool::Brush));
-        assert!(hides_item(&st, "New line layer"));
+        assert!(hides_item(&st, "New vector layer"));
         assert!(hidden_help(&st).contains(&"tool.select-line"));
     }
 
@@ -518,7 +522,7 @@ mod tests {
         let mut st = Settings::fresh_install();
         set(&mut st, LINES, true);
         assert!(on(&st, LINES));
-        assert!(!hides_item(&st, "New line layer"));
+        assert!(!hides_item(&st, "New vector layer"));
         set(&mut st, LINES, false);
         set(&mut st, LINES, false);
         assert_eq!(st.features_off.iter().filter(|x| *x == LINES).count(), 1);
@@ -535,7 +539,7 @@ mod tests {
         let items = vec![
             it("Rename…"),
             it("-"),
-            it("New line layer"),
+            it("New vector layer"),
             it(crate::shell::panel::TONE_NEW),
             it("-"),
             it("Delete layer"),

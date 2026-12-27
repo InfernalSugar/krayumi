@@ -19,6 +19,14 @@ const SIZE: (f32, f32) = (640.0, 780.0);
 const NAME: &str = "dialog/share";
 /// The window's tabs.
 pub const TABS: [&str; 2] = ["Share", "Your links"];
+/// The tabs with their icons (as [`TABS`] names them).
+const TAB_ICONS: [(&str, &str); 2] = [
+    ("M15 5l4 4-4 4 M19 9H9a5 5 0 0 0 0 10h2", "Share"),
+    (
+        "M9 15l6-6 M8 11l-2 2a3 3 0 0 0 4 4l2-2 M14 13l2-2a3 3 0 0 0-4-4l-2 2",
+        "Your links",
+    ),
+];
 const KINDS: [Kind; 3] = [Kind::Picture, Kind::Animation, Kind::Timelapse];
 
 /// Where a share stands.
@@ -303,8 +311,8 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             done = kit::button(f, "dialog/share/close", "Close", Button::Secondary, true);
             return;
         }
-        let r = f.alloc(w, 48.0);
-        kit::choices(f, "dialog/share/tab", r, &TABS, &mut u.tab);
+        let r = f.alloc(w, 74.0);
+        kit::icon_choices(f, "dialog/share/tab", r, &TAB_ICONS, &mut u.tab);
         if u.tab == 1 {
             links_tab(f, u, &mut browse, &mut copy, &mut changes, &mut remove);
             done = kit::button(f, "dialog/share/close", "Close", Button::Secondary, true);

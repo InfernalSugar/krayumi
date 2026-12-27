@@ -207,7 +207,7 @@ fn mask_refs(
 /// Editable strokes (the current app's line data, `lines/<drawing>`) that no longer match
 /// their drawing's pixels, so the current app mustn't draw from them again: the names of
 /// the drawings whose pixels changed here, to be left out of the file. Every other drawing's
-/// line data stays as the file had it, byte for byte. A line layer one of whose drawings
+/// line data stays as the file had it, byte for byte. A vector layer one of whose drawings
 /// changed becomes a plain layer (the painter already makes it one when paint lands on it;
 /// one whose pixels changed some other way is made plain here): the current app draws a line
 /// layer's drawings from their strokes, and this app doesn't record strokes as line data. A
@@ -260,12 +260,30 @@ pub fn project(
     m.timeline.fps = s.fps.clamp(1, 120);
 
     // ---- layers: the painter's, bottom first, keeping what the file had for each ----
-    let mut next_id = base.layers.iter().map(|l| l.id).max().unwrap_or(0) + 1;
+    // (each layer its own id in the file: one already given to another layer of this save,
+    // or never given, gets a new one above every id the file or the map has used; an id
+    // given out twice lost a layer's drawing on the next open)
+    let mut next_id = base
+        .layers
+        .iter()
+        .map(|l| l.id)
+        .chain(doc.layer_ids.values().copied())
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let mut taken = std::collections::HashSet::new();
     for pl in e.painter.layers() {
-        doc.layer_ids.entry(pl.id).or_insert_with(|| {
-            next_id += 1;
-            next_id - 1
-        });
+        if e.frames.previews.contains(&pl.id) {
+            continue;
+        }
+        match doc.layer_ids.get(&pl.id) {
+            Some(&f) if taken.insert(f) => {}
+            _ => {
+                doc.layer_ids.insert(pl.id, next_id);
+                taken.insert(next_id);
+                next_id += 1;
+            }
+        }
     }
     let fid = |pid: u32| doc.layer_ids.get(&pid).copied().unwrap_or(0);
     m.layers = e
@@ -291,7 +309,7 @@ pub fn project(
             l.clip = pl.props.clip;
             l.group = pl.group();
             // what the painter keeps of the current app's own (an adjustment's settings, a
-            // style, a text or line layer: painting on those makes them plain layers)
+            // style, a text or vector layer: painting on those makes them plain layers)
             l.adjust = pl
                 .props
                 .adjust
@@ -1165,7 +1183,7 @@ pub fn project(
             (was != now).then_some(name)
         })
         .collect();
-    // ...but a line layer's drawing changed only by line strokes painted here stays a line
+    // ...but a vector layer's drawing changed only by line strokes painted here stays a line
     // drawing: its line data is the file's and those strokes after it
     for (d, layer) in &drawings {
         let name = name_of(*d);
@@ -1268,7 +1286,7 @@ pub fn project(
             .insert(name, super::super::lines::encode(&strokes, None));
     }
     p.lines_left_out = stale_lines(&mut m.layers, &on_layer, &changed);
-    // a line layer converted to pixels: its drawings' line data goes (its pixels are the
+    // a vector layer converted to pixels: its drawings' line data goes (its pixels are the
     // drawings now, not its strokes drawn again)
     for l in &m.layers {
         let was_lines = base.layers.iter().any(|b| b.id == l.id && b.lines);

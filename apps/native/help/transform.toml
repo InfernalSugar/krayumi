@@ -239,7 +239,7 @@ where = [
   "window:Canvas size",
 ]
 about = [
-  "Shift+C (or Crop on the canvas… in File › Canvas size…) puts a frame over the drawing. Drag inside it to move it, its edges and corners to size it, and the round handle above it to turn it; it snaps to the canvas's middle and, upright, to its edges, and turning pulls it to every 15°. Its bar has the angle to type, the shape (free, the canvas's own, square, 4:3, 16:9, 3:2), Resample (a pixel size for the new canvas: what's inside is stretched to it) and Crop / Cancel. Enter crops, Escape puts the frame away.",
+  "Shift+C (or Crop on the canvas… in File › Canvas size…) puts a frame over the drawing. Drag inside it to move it, its edges and corners to size it, and the round handle above it to turn it; it snaps to the canvas's middle and, upright, to its edges, and turning pulls it to every 15°. Its bar has the angle to type, the shape (free, the canvas's own, square, 4:3, 16:9, 3:2), Resample (a pixel size for the new canvas: what's inside is stretched to it) and Crop / Cancel. Enter crops, Escape puts the frame away. Hold Shift while turning it for 15° steps.",
   "Cropping changes every frame of every layer, the masks, the editable strokes, the guides, the cameras, the text and the shapes together, as one undo step.",
   "Flip horizontally and Flip vertically (File › Canvas size…) mirror the whole drawing the same way: every layer, every frame, the guides and the cameras, as one undo step. Text stays readable: its box moves, its letters aren't mirrored.",
 ]

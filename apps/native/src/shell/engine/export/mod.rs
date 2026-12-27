@@ -259,7 +259,7 @@ pub fn format_of_key(k: &str) -> (Format, Files) {
 }
 
 /// What an export says about the work (Settings' credits; none when off), as the current
-/// app's `exportText`: the app and its version, the author (the Draw together name), who
+/// app's `exportText`: the app and its version, the author (the Live collaboration name), who
 /// drew it with them, when.
 pub fn credits(s: &State) -> Vec<(String, String)> {
     if !s.settings.export_credits {

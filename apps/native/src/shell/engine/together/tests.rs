@@ -26,6 +26,8 @@ fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
 struct App {
     e: Engine,
     s: State,
+    /// a GPU making its pictures, as on screen (the stress test)
+    gpu: Option<crate::shell::engine::GpuLink>,
 }
 
 impl App {
@@ -38,7 +40,107 @@ impl App {
         e.together.stats_on = true;
         e.together.identity = Some(krayumi_share::Identity::generate());
         e.tick(&mut s, Instant::now());
-        App { e, s }
+        App { e, s, gpu: None }
+    }
+
+    /// An app whose pictures the GPU makes, frame by frame, as on screen.
+    fn with_gpu(name: &str, g: &std::rc::Rc<krayumi_gpu::Gpu>) -> App {
+        let mut a = App::new(name);
+        let (w, h) = (a.e.painter.width(), a.e.painter.height());
+        let comp = krayumi_gpu::Compositor::new(g, w, h, brush::srgb_table(), 256 << 20)
+            .expect("a compositor");
+        let link = crate::shell::engine::GpuLink {
+            gpu: g.clone(),
+            comp: std::rc::Rc::new(std::cell::RefCell::new(Some(comp))),
+        };
+        a.e.gpu_link = Some(link.clone());
+        a.gpu = Some(link);
+        a.frame();
+        a
+    }
+
+    /// A frame, as the window makes one: what's waiting painted, the picture composited,
+    /// a stroke's last tiles read back with it.
+    fn frame(&mut self) {
+        let Some(link) = self.gpu.clone() else {
+            return;
+        };
+        self.e.pen_flush();
+        let mut c = link.comp.borrow_mut();
+        let comp = c.as_mut().unwrap();
+        let _ = self.e.picture_gpu(&self.s, &link.gpu, comp);
+        let _ = comp.composite_pending(&link.gpu);
+    }
+
+    /// Where the GPU's copy of a layer (what shows) differs from the painter's (what's
+    /// kept, saved and sent): (layer name, tiles).
+    fn shown_vs_kept(&mut self) -> Vec<(String, usize)> {
+        let Some(link) = self.gpu.clone() else {
+            return Vec::new();
+        };
+        self.e.gpu_late_now();
+        let mut c = link.comp.borrow_mut();
+        let comp = c.as_mut().unwrap();
+        let (w, h) = (
+            self.e.painter.width() as i32,
+            self.e.painter.height() as i32,
+        );
+        let keys: Vec<(i32, i32)> = (0..(h + 63) / 64)
+            .flat_map(|y| (0..(w + 63) / 64).map(move |x| (x, y)))
+            .collect();
+        let blank = |px: &krayumi_gpu::TilePx| px.iter().flatten().all(|p| p[3] == 0);
+        let mut out = Vec::new();
+        let layers: Vec<(u32, String)> = self
+            .e
+            .painter
+            .layers()
+            .iter()
+            .map(|l| (l.id, l.props.name.clone()))
+            .collect();
+        for (id, name) in layers {
+            let src = crate::shell::engine::frames::gpu::stroke_source(&self.e.painter, id);
+            if !comp.has(src) || comp.is_parked(src) {
+                continue;
+            }
+            let Ok(tiles) = comp.read_tiles(&link.gpu, src, &keys) else {
+                continue;
+            };
+            let n = tiles
+                .iter()
+                .filter(|(k, g)| {
+                    let here = self.e.painter.layer_tile(id, *k).filter(|p| !blank(p));
+                    let there = g.as_deref().filter(|p| !blank(p));
+                    match (here, there) {
+                        (None, None) => false,
+                        (Some(a), Some(b)) => a != b,
+                        _ => true,
+                    }
+                })
+                .count();
+            if n > 0 {
+                let d = self.e.painter.layer_drawing(id);
+                let detail: Vec<String> = tiles
+                    .iter()
+                    .filter_map(|(k, g)| {
+                        let here = self.e.painter.layer_tile(id, *k).filter(|p| !blank(p));
+                        let there = g.as_deref().filter(|p| !blank(p));
+                        let what = match (here, there) {
+                            (None, Some(_)) => "only on the GPU",
+                            (Some(_), None) => "only kept",
+                            (Some(a), Some(b)) if a != b => "both, differing",
+                            _ => return None,
+                        };
+                        Some(format!("{k:?} {what}"))
+                    })
+                    .collect();
+                eprintln!(
+                    "{name}: drawing {d}, source {src:#x}, frame {}: {detail:?}",
+                    self.s.frame
+                );
+                out.push((name, n));
+            }
+        }
+        out
     }
 
     fn tick(&mut self) {
@@ -47,6 +149,7 @@ impl App {
             self.e.apply(&mut self.s, &a);
         }
         self.e.tick(&mut self.s, Instant::now());
+        self.frame();
     }
 
     fn picture(&mut self) -> Vec<u8> {
@@ -127,7 +230,10 @@ fn state_of(apps: &[&App]) -> String {
             .map(|e| format!("{}({} tiles)", e.kind, e.tiles))
             .collect();
         out.push_str(&format!(
-            "\n  app {k}: frame {}, synced {}, live sent {}, tiles sent {}, edits in [{}]",
+            "\n  app {k}: stroking {}, asks waiting {}, live {}; frame {}, synced {}, live sent {}, tiles sent {}, edits in [{}]",
+            a.e.is_stroking(),
+            a.e.together.asks.len(),
+            a.e.together.live(),
             a.s.frame,
             a.e.together.synced(),
             st.live_sent,
@@ -830,6 +936,305 @@ fn notes_go_round_while_drawing_together() {
     });
 }
 
+/// A picture's file, unlike any other `seed`'s.
+fn a_png(seed: u8, side: u32) -> Vec<u8> {
+    let img = image::RgbImage::from_fn(side, side, |x, y| {
+        let n = (x.wrapping_mul(7919) ^ y.wrapping_mul(104_729)) as u8;
+        image::Rgb([n, n.wrapping_add(seed), seed])
+    });
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+fn ref_names(a: &App) -> Vec<String> {
+    let mut n: Vec<String> =
+        a.s.tooling
+            .refs
+            .pics
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
+    n.sort();
+    n
+}
+
+/// References are everyone's: the host's reach whoever joins, the guest's reach the host,
+/// a big one too; no one's view moves; taking back one's own takes it from all, taking
+/// away someone else's only hides it here.
+#[test]
+fn reference_pictures_are_shared_both_ways() {
+    let _one = one_at_a_time();
+    let mut host = App::new("Ana");
+    // (there before anyone joins)
+    host.s.tooling.refs.add("pose.png", a_png(1, 64)).unwrap();
+    host.e.together.auto = Some(Start::Host);
+    until(&mut [&mut host], 20, "hosting", |a| {
+        a[0].s.together.info.is_some() && a[0].e.together.synced()
+    });
+    let code = host.s.together.info.as_ref().unwrap().invite.clone();
+    let mut guest = App::new("Ben");
+    guest.e.together.auto = Some(Start::Join(code));
+    until(
+        &mut [&mut host, &mut guest],
+        30,
+        "the host's one there",
+        |a| ref_names(a[1]) == ["pose.png"],
+    );
+    // the guest adds a big one of their own: the host keeps looking at theirs
+    let big = a_png(2, 1000);
+    assert!(big.len() > 1 << 20);
+    guest.s.tooling.refs.add("sword.png", big).unwrap();
+    until(
+        &mut [&mut host, &mut guest],
+        30,
+        "the guest's one back",
+        |a| ref_names(a[0]) == ["pose.png", "sword.png"],
+    );
+    assert_eq!(host.s.tooling.refs.current().unwrap().name, "pose.png");
+    // the host takes the guest's away: only here, and it doesn't come back
+    host.s.tooling.refs.pics.retain(|p| p.name != "sword.png");
+    settle(&mut [&mut host, &mut guest], 400);
+    assert_eq!(ref_names(&host), ["pose.png"]);
+    assert_eq!(ref_names(&guest), ["pose.png", "sword.png"]);
+    // the host takes back their own: gone for both, the guest's view as it was
+    guest.s.tooling.refs.at = 1;
+    host.s.tooling.refs.pics.clear();
+    host.s.tooling.refs.at = 0;
+    until(&mut [&mut host, &mut guest], 20, "taken back", |a| {
+        ref_names(a[1]) == ["sword.png"]
+    });
+    assert_eq!(guest.s.tooling.refs.current().unwrap().name, "sword.png");
+}
+
+/// A picture of one colour, its corner another (so a turned or shifted copy shows).
+fn a_picture(w: u32, h: u32, red: u8) -> Vec<u8> {
+    let mut px = [red, 90, 200, 255].repeat((w * h) as usize);
+    for y in 0..h / 4 {
+        for x in 0..w / 4 {
+            let i = ((y * w + x) * 4) as usize;
+            px[i..i + 4].copy_from_slice(&[220, 40, 40, 255]);
+        }
+    }
+    px
+}
+
+/// A picture pasted by either of them shows on the other's canvas: at once, before it's
+/// kept where it was moved to, and where it was put after.
+#[test]
+fn a_pasted_picture_goes_round_while_drawing_together() {
+    let _one = one_at_a_time();
+    use crate::shell::engine::tools;
+    let (mut host, mut guest) = host_and_guest();
+    for from_guest in [true, false] {
+        let who = if from_guest { "guest" } else { "host" };
+        let (a, b) = if from_guest {
+            (&mut guest, &mut host)
+        } else {
+            (&mut host, &mut guest)
+        };
+        let blank = b.picture();
+        let px = a_picture(400, 300, if from_guest { 30 } else { 160 });
+        tools::import_picture(&mut a.e, &mut a.s, "Pasted picture", 400, 300, px);
+        a.tick();
+        // (not kept yet: whoever pasted it is still placing it)
+        let t = Instant::now();
+        while b.picture() == blank {
+            assert!(
+                t.elapsed() < Duration::from_secs(SAME_WITHIN),
+                "the {who}'s picture never showed before Enter{}",
+                state_of(&[&*a, &*b])
+            );
+            a.tick();
+            b.tick();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        a.s.actions.push(Action::Other("Transform: commit".into()));
+        a.tick();
+        same(a, b, "the picture kept");
+        assert!(b.picture() != blank, "the {who}'s picture is there");
+    }
+}
+
+/// Through iroh's public relays with no direct way (needs the internet; not run in CI):
+/// how soon a pasted photo shows on the other's screen, and is whole, and how long strokes
+/// drawn meanwhile take to get there.
+///
+/// ```sh
+/// KRAYUMI_RELAY_ONLY=1 cargo test -p krayumi-native a_photo_by_relay -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "uses the internet and iroh's public relays"]
+fn a_photo_by_relay() {
+    let _one = one_at_a_time();
+    let mut host = App::new("Ana");
+    host.e.together.offline = false;
+    host.e.together.auto = Some(Start::Host);
+    until(&mut [&mut host], 20, "hosting", |a| {
+        a[0].s.together.info.is_some() && a[0].e.together.synced()
+    });
+    let code = host.s.together.info.as_ref().unwrap().invite.clone();
+    let mut guest = App::new("Ben");
+    guest.e.together.offline = false;
+    guest.e.together.auto = Some(Start::Join(code));
+    until(&mut [&mut host, &mut guest], 60, "joining", |a| {
+        a[1].e.together.synced() && a[0].shared() == 5 && a[1].shared() == 5
+    });
+    settle(&mut [&mut host, &mut guest], 3000);
+    eprintln!("reached: {:?}", guest.s.together.way);
+    // a photo's worth of detail: smooth shading with grain
+    let (w, h) = (560u32, 480u32);
+    let px: Vec<u8> = (0..w * h)
+        .flat_map(|i| {
+            let (x, y) = (i % w, i / w);
+            let g = (i.wrapping_mul(2_654_435_761) >> 29) as u8;
+            [(x / 3) as u8 + g, (y / 3) as u8 + g, 120 + g, 255]
+        })
+        .collect();
+    let blank = host.picture();
+    let t = Instant::now();
+    crate::shell::engine::tools::import_picture(&mut guest.e, &mut guest.s, "Photo", w, h, px);
+    guest.tick();
+    let there = guest.picture();
+    let iw = guest.e.painter.width() as usize;
+    let all = differ(&there, &blank, iw).0;
+    let (mut shown, mut whole) = (None, None);
+    let mut said = 0;
+    let sent0 = guest.e.together.net.as_ref().map_or(0, |n| {
+        n.bytes.sent.load(std::sync::atomic::Ordering::Relaxed)
+    });
+    let got0 = host.e.together.received();
+    let (mut sent_at, mut waits): (Option<Instant>, Vec<u128>) = (None, Vec::new());
+    let mut last = Instant::now();
+    while t.elapsed() < Duration::from_secs(40) && whole.is_none() {
+        guest.tick();
+        host.tick();
+        // (a pointer's news each way takes the strokes' way: how long it's under way)
+        if sent_at.is_none() && last.elapsed() > Duration::from_millis(400) {
+            last = Instant::now();
+            let n = waits.len() as f32;
+            guest.s.together.pointer = Some((n + 1.0, 7.0));
+            sent_at = Some(Instant::now());
+        }
+        let n = waits.len() as f32;
+        if let Some(at) = sent_at
+            && host.s.together.cursors.iter().any(|c| c.x == n + 1.0)
+        {
+            waits.push(at.elapsed().as_millis());
+            sent_at = None;
+        }
+        // (a look twice a second: making the whole picture here holds the app's answers up)
+        if t.elapsed().as_millis() / 500 != said {
+            said = t.elapsed().as_millis() / 500;
+            let p = host.picture();
+            if said.is_multiple_of(4) {
+                let sent = guest.e.together.net.as_ref().map_or(0, |n| {
+                    n.bytes.sent.load(std::sync::atomic::Ordering::Relaxed)
+                });
+                eprintln!(
+                    "{:.1?}: {} of {all} px show, {} still rough; {} KB queued, {} KB came",
+                    t.elapsed(),
+                    differ(&p, &blank, iw).0,
+                    differ(&p, &there, iw).0,
+                    (sent - sent0) >> 10,
+                    (host.e.together.received() - got0) >> 10
+                );
+            }
+            if shown.is_none() && differ(&p, &blank, iw).0 * 100 >= all * 95 {
+                shown = Some(t.elapsed());
+            }
+            if differ(&p, &there, iw).0 == 0 {
+                whole = Some(t.elapsed());
+            }
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    waits.sort();
+    eprintln!(
+        "shows after {shown:?}, whole after {whole:?}; strokes meanwhile: usually {:?} ms, at worst {:?} ms ({} looked at)",
+        waits.get(waits.len() / 2),
+        waits.last(),
+        waits.len()
+    );
+    assert!(shown.is_some() && whole.is_some());
+}
+
+/// A stroke held into a circle and moved about, then its handle dragged: the other sees
+/// the shape at most a few times, not once a move, and ends with the same picture.
+#[test]
+fn a_snapped_shape_isnt_drawn_over_and_over_there() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    host.s.tool = Tool::Brush;
+    host.s.settings.quick_shape = true;
+    host.s.settings.shape_hold_ms = 300;
+    // (on a layer of the host's own that takes paint)
+    host.s.actions.push(Action::NewLayer);
+    until(&mut [&mut host, &mut guest], 20, "a layer", |a| {
+        a[0].shared() == 6 && a[1].shared() == 6
+    });
+    settle(&mut [&mut host, &mut guest], 200);
+    let at = |x: f32, y: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    let round = |i: i32| {
+        let a = i as f32 / 60.0 * std::f32::consts::TAU;
+        (600.0 + 150.0 * a.cos(), 400.0 + 150.0 * a.sin())
+    };
+    let (x, y) = round(0);
+    host.e.pointer(&mut host.s, Phase::Down, at(x, y, 0));
+    for i in 1..=60 {
+        let (x, y) = round(i);
+        host.e
+            .pointer(&mut host.s, Phase::Move, at(x, y, i as u32 * 8));
+        host.tick();
+    }
+    let t = Instant::now();
+    while !host.e.shape.snapped {
+        assert!(t.elapsed() < Duration::from_secs(10), "it snaps");
+        host.tick();
+        guest.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // held, and moved about a little for a second and a half
+    let before = host.e.together.stats.live_sent;
+    for i in 0..150u32 {
+        let (x, y) = (750.0 + (i % 30) as f32, 400.0 + (i % 7) as f32);
+        host.e
+            .pointer(&mut host.s, Phase::Move, at(x, y, 2000 + i * 10));
+        host.tick();
+        guest.tick();
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    let sent = host.e.together.stats.live_sent - before;
+    assert!(sent < 60, "{sent} messages for one held shape");
+    host.e
+        .pointer(&mut host.s, Phase::Up, at(770.0, 403.0, 4000));
+    same(&mut host, &mut guest, "the circle there");
+    // a handle dragged: the pixels go once it's let go
+    let h = host.e.shape_edit.as_ref().map(super::super::edit_handles);
+    let h = h.expect("its handles")[0];
+    settle(&mut [&mut host, &mut guest], 300);
+    let tiles = guest.e.together.stats.edits.len();
+    host.e.pointer(&mut host.s, Phase::Down, at(h.0, h.1, 5000));
+    for i in 1..60u32 {
+        let d = i as f32;
+        host.e
+            .pointer(&mut host.s, Phase::Move, at(h.0 + d, h.1 + d, 5000 + i * 8));
+        host.tick();
+        guest.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(guest.e.together.stats.edits.len(), tiles, "nothing yet");
+    host.e
+        .pointer(&mut host.s, Phase::Up, at(h.0 + 60.0, h.1 + 60.0, 6000));
+    same(&mut host, &mut guest, "the reshaped circle there");
+}
+
 /// Focus lines made by the host reach the guest as the same picture, and so does a drag of
 /// their handle (the lines drawn again there, kept as one step).
 #[test]
@@ -883,4 +1288,794 @@ fn speed_lines_go_round_while_drawing_together() {
         .unwrap();
     assert_eq!(moved.lines.centre, [c[0] + 60.0, c[1] + 30.0]);
     same(&mut host, &mut guest, "the moved lines on the guest");
+}
+
+/// Undo and redo here change the others' pictures too: the guest's and the host's.
+#[test]
+fn undo_and_redo_go_round() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    undo_and_redo(&mut host, &mut guest);
+}
+
+fn undo_and_redo(host: &mut App, guest: &mut App) {
+    let (host, guest) = (host, guest);
+    let blank = guest.picture();
+    guest.stroke(700.0);
+    same(host, guest, "the guest's stroke is on the host");
+    assert!(guest.picture() != blank, "the stroke is there");
+    guest.s.actions.push(Action::Undo);
+    guest.tick();
+    assert!(guest.picture() == blank, "undone here");
+    same(host, guest, "the guest's undo is on the host");
+    guest.s.actions.push(Action::Redo);
+    guest.tick();
+    same(host, guest, "the guest's redo is on the host");
+    host.stroke(500.0);
+    same(host, guest, "the host's stroke is on the guest");
+    host.s.actions.push(Action::Undo);
+    host.tick();
+    same(host, guest, "the host's undo is on the guest");
+    // two undos in a row, quickly
+    guest.s.actions.push(Action::Undo);
+    guest.tick();
+    host.s.actions.push(Action::Undo);
+    host.tick();
+    same(host, guest, "both undid again");
+}
+
+/// Both drawing on one layer (the host let the guest draw on it): each one's undo takes
+/// back their own stroke only, everywhere, and the other's stays.
+#[test]
+fn undo_on_a_shared_layer_takes_back_only_your_own() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    let clean_of = |a: &App| a.s.layers.iter().position(|l| l.name == "Clean").unwrap();
+    let ci = clean_of(&guest);
+    let lid = guest.s.together.access[ci].as_ref().unwrap().lid.clone();
+    guest
+        .s
+        .actions
+        .push(Action::Other(format!("{}{lid}", ops::ASK)));
+    until(&mut [&mut host, &mut guest], 20, "the ask", |a| {
+        a[0].s.together.rows.iter().any(|r| !r.asks.is_empty())
+    });
+    let who = guest.e.together.me.clone();
+    host.s
+        .actions
+        .push(Action::Other(format!("{}{lid} {who}", ops::LET)));
+    until(&mut [&mut host, &mut guest], 20, "let draw", |a| {
+        let i = a[1]
+            .s
+            .layers
+            .iter()
+            .position(|l| l.name == "Clean")
+            .unwrap();
+        !a[1].s.layers[i].locked
+    });
+    for a in [&mut host, &mut guest] {
+        let i = clean_of(a);
+        let id = a.s.sheet.tracks[i].layer;
+        crate::shell::engine::frames::catch_up(&mut a.e, &a.s);
+        a.e.painter.set_active_layer(id);
+        a.s.active_layer = i;
+        crate::shell::engine::frames::sheet_changed(&mut a.e, &mut a.s);
+    }
+    settle(&mut [&mut host, &mut guest], 300);
+    let before = host.picture();
+    host.stroke(500.0);
+    same(&mut host, &mut guest, "the host's stroke");
+    let host_only = host.picture();
+    // (strokes 12 px apart: their tiles are the same ones)
+    guest.stroke(512.0);
+    same(&mut host, &mut guest, "the guest's stroke");
+    guest.s.actions.push(Action::Undo);
+    guest.tick();
+    same(&mut host, &mut guest, "the guest's undo");
+    let w = host.e.painter.width() as usize;
+    let (n, at) = differ(&host.picture(), &host_only, w);
+    assert_eq!(
+        n, 0,
+        "the guest's undo left the host's stroke as it was ({at:?})"
+    );
+    host.s.actions.push(Action::Undo);
+    host.tick();
+    same(&mut host, &mut guest, "the host's undo");
+    let (n, at) = differ(&host.picture(), &before, w);
+    assert_eq!(n, 0, "both undone: as before ({at:?})");
+}
+
+/// Both drawing at once, as people do: strokes on their own layers at the same time (each
+/// app taking the other's changes mid-stroke), undos between; the drawings end the same.
+#[test]
+fn drawing_at_once_ends_the_same() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    let mut ms = 0u32;
+    for round in 0..12u32 {
+        let (hy, gy) = (200.0 + round as f32 * 37.0, 260.0 + round as f32 * 41.0);
+        let at = |x: f32, y: f32, ms: u32| Sample {
+            x,
+            y,
+            pressure: 0.7,
+            tilt: (0.0, 0.0),
+            ms,
+        };
+        host.s.tool = Tool::Brush;
+        guest.s.tool = Tool::Brush;
+        host.e.pointer(&mut host.s, Phase::Down, at(100.0, hy, ms));
+        guest
+            .e
+            .pointer(&mut guest.s, Phase::Down, at(1200.0, gy, ms));
+        for i in 1..60u32 {
+            ms += 8;
+            let f = i as f32;
+            host.e.pointer(
+                &mut host.s,
+                Phase::Move,
+                at(100.0 + f * 14.0, hy + (f * 0.3).sin() * 40.0, ms),
+            );
+            guest.e.pointer(
+                &mut guest.s,
+                Phase::Move,
+                at(1200.0 - f * 13.0, gy + (f * 0.2).cos() * 50.0, ms),
+            );
+            // (each app's window loops on while the pen moves: the other's changes come in)
+            if i % 3 == 0 {
+                host.tick();
+                guest.tick();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        ms += 8;
+        host.e.pointer(&mut host.s, Phase::Up, at(940.0, hy, ms));
+        // (the guest lifts a moment later)
+        host.tick();
+        guest.tick();
+        guest
+            .e
+            .pointer(&mut guest.s, Phase::Up, at(430.0, gy, ms + 30));
+        host.tick();
+        guest.tick();
+        if round % 4 == 3 {
+            guest.s.actions.push(Action::Undo);
+            host.s.actions.push(Action::Undo);
+        }
+    }
+    same(&mut host, &mut guest, "drawing at once");
+}
+
+/// Another project while drawing together: asked first; Stay keeps the session, Leave
+/// leaves it and goes on (a new project here).
+#[test]
+fn a_new_project_asks_then_leaves_the_session() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    use crate::shell::engine::files;
+    guest.s.actions.push(Action::File(files::NEW.into()));
+    guest.tick();
+    let q = guest.s.project.asking.clone().expect("asked first");
+    assert_eq!(q.title, "Leave Live collaboration?");
+    // Stay: still drawing together
+    guest
+        .s
+        .actions
+        .push(Action::File(files::CONFIRM_CANCEL.into()));
+    guest.tick();
+    assert!(guest.s.project.asking.is_none());
+    assert!(guest.e.together.live(), "stayed");
+    // the start page asks too
+    crate::shell::header::file_item(&mut guest.s, crate::shell::header::START_PAGE.into());
+    guest.tick();
+    assert!(guest.s.project.asking.is_some(), "the start page asks");
+    assert!(!guest.s.home.shown, "not yet");
+    guest
+        .s
+        .actions
+        .push(Action::File(files::CONFIRM_CANCEL.into()));
+    guest.tick();
+    // Leave: out of the session, then the new project
+    let doc = guest.s.doc_id;
+    guest.s.actions.push(Action::File(files::NEW.into()));
+    guest.tick();
+    guest
+        .s
+        .actions
+        .push(Action::File(files::LEAVE_TOGETHER.into()));
+    guest.tick();
+    assert!(!guest.e.together.live(), "left");
+    // (the demo project has changes: then asked to save them, as without the session)
+    if guest.s.project.asking.is_some() {
+        guest
+            .s
+            .actions
+            .push(Action::File(files::CONFIRM_DISCARD.into()));
+        guest.tick();
+    }
+    assert_ne!(guest.s.doc_id, doc, "a new project");
+    until(
+        &mut [&mut host, &mut guest],
+        20,
+        "the host sees it go",
+        |a| a[0].s.together.info.as_ref().unwrap().members.len() == 1,
+    );
+}
+
+/// Pixels in a band across the picture (rows `y-4..=y+4`, x 300..900) that differ from
+/// `blank`: a stroke there shows.
+fn inked(pic: &[u8], blank: &[u8], w: usize, y: usize) -> usize {
+    let mut n = 0;
+    for row in y.saturating_sub(4)..=y + 4 {
+        for x in 300..900 {
+            let i = (row * w + x) * 4;
+            if pic[i..i + 4]
+                .iter()
+                .zip(&blank[i..i + 4])
+                .any(|(a, b)| a.abs_diff(*b) > 30)
+            {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+/// Both drawing at the same moment (each one's live stroke painting on the other's
+/// preview while their own goes), then one erasing: every stroke lands whole in BOTH apps,
+/// the drawer's own included, and the two pictures end the same.
+#[test]
+fn drawing_at_the_same_moment_lands_whole_in_both() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    let w = host.e.painter.width() as usize;
+    let blank = host.picture();
+    let pen = |a: &mut App, ph: Phase, x: f32, y: f32, ms: u32| {
+        a.e.pointer(
+            &mut a.s,
+            ph,
+            Sample {
+                x,
+                y,
+                pressure: 0.8,
+                tilt: (0.0, 0.0),
+                ms,
+            },
+        );
+    };
+    let rows: Vec<(f32, f32)> = (0..6)
+        .map(|r| (120.0 + r as f32 * 70.0, 150.0 + r as f32 * 70.0))
+        .collect();
+    for &(yh, yg) in &rows {
+        host.s.tool = Tool::Brush;
+        guest.s.tool = Tool::Brush;
+        pen(&mut host, Phase::Down, 300.0, yh, 0);
+        pen(&mut guest, Phase::Down, 300.0, yg, 0);
+        for i in 1..75u32 {
+            let x = 300.0 + i as f32 * 8.0;
+            pen(&mut host, Phase::Move, x, yh, i * 8);
+            pen(&mut guest, Phase::Move, x, yg, i * 8);
+            host.tick();
+            guest.tick();
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        pen(&mut host, Phase::Up, 900.0, yh, 600);
+        pen(&mut guest, Phase::Up, 900.0, yg, 600);
+        host.tick();
+        guest.tick();
+    }
+    settle(&mut [&mut host, &mut guest], 600);
+    same(&mut host, &mut guest, "both strokes everywhere");
+    let (ph, pg) = (host.picture(), guest.picture());
+    for &(yh, yg) in &rows {
+        for (who, pic) in [("host", &ph), ("guest", &pg)] {
+            for (whose, y) in [("host's", yh), ("guest's", yg)] {
+                assert!(
+                    inked(pic, &blank, w, y as usize) > 600 * 3,
+                    "{whose} stroke at y {y} shows whole on the {who}: {} pixels",
+                    inked(pic, &blank, w, y as usize)
+                );
+            }
+        }
+    }
+
+    // the guest erases its own strokes while the host draws: gone in both, the host's stay
+    for &(yh, yg) in &rows[..3] {
+        host.s.tool = Tool::Brush;
+        guest.s.tool = Tool::Eraser;
+        pen(&mut host, Phase::Down, 300.0, yh + 30.0, 0);
+        pen(&mut guest, Phase::Down, 300.0, yg, 0);
+        for i in 1..75u32 {
+            let x = 300.0 + i as f32 * 8.0;
+            pen(&mut host, Phase::Move, x, yh + 30.0, i * 8);
+            pen(&mut guest, Phase::Move, x, yg, i * 8);
+            host.tick();
+            guest.tick();
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        pen(&mut host, Phase::Up, 900.0, yh + 30.0, 600);
+        pen(&mut guest, Phase::Up, 900.0, yg, 600);
+        host.tick();
+        guest.tick();
+    }
+    settle(&mut [&mut host, &mut guest], 600);
+    same(&mut host, &mut guest, "after erasing");
+    // the checks, through all that and a quiet while after: never a difference
+    settle(&mut [&mut host, &mut guest], 6000);
+    for a in [&host, &guest] {
+        assert_eq!(
+            a.e.together.stats.differed, 0,
+            "a check found a difference where there was none"
+        );
+    }
+}
+
+/// Hiding, showing, undoing and redoing on one's own layer: the other app ends the same
+/// after each (the owner's report 12-21: a friend hid his layer and the other screen showed
+/// it in tile-sized pieces).
+#[test]
+fn hiding_showing_and_undo_stay_the_same_in_both() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    let w = host.e.painter.width() as usize;
+    let blank = host.picture();
+    for y in [200.0, 260.0, 320.0, 380.0] {
+        guest.stroke(y);
+        host.stroke(y + 30.0);
+    }
+    same(&mut host, &mut guest, "the strokes");
+    let own = guest.e.painter.active_layer();
+    let name = guest
+        .e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == own)
+        .unwrap()
+        .props
+        .name
+        .clone();
+    let row = |a: &App| a.s.layers.iter().position(|l| l.name == name).unwrap();
+    // the guest hides its layer: gone from both pictures
+    let i = row(&guest);
+    guest.s.layers[i].visible = false;
+    settle(&mut [&mut host, &mut guest], 400);
+    same(&mut host, &mut guest, "hidden");
+    assert_eq!(
+        inked(&host.picture(), &blank, w, 200),
+        0,
+        "the hidden layer shows nowhere on the host"
+    );
+    // the host draws while it's hidden; then the guest shows it again
+    host.stroke(500.0);
+    let i = row(&guest);
+    guest.s.layers[i].visible = true;
+    settle(&mut [&mut host, &mut guest], 400);
+    same(&mut host, &mut guest, "shown again");
+    assert!(inked(&host.picture(), &blank, w, 200) > 600 * 3);
+    // undo and redo on each side
+    guest.s.actions.push(Action::Undo);
+    host.s.actions.push(Action::Undo);
+    settle(&mut [&mut host, &mut guest], 400);
+    same(&mut host, &mut guest, "after undo");
+    guest.s.actions.push(Action::Redo);
+    settle(&mut [&mut host, &mut guest], 400);
+    same(&mut host, &mut guest, "after redo");
+    // hidden while drawing on it is refused here; hidden then undone: the same
+    let i = row(&guest);
+    guest.s.layers[i].visible = false;
+    guest.s.actions.push(Action::Undo);
+    settle(&mut [&mut host, &mut guest], 400);
+    same(&mut host, &mut guest, "hidden and undone");
+}
+
+/// A copy that went wrong is put right by itself: the guest loses its copy of the host's
+/// layer (as if tiles never came); the host's next check, while it's quiet, shows the
+/// difference and the guest gets the layer again. Then the same by the Resync button.
+#[test]
+fn a_copy_that_differs_is_put_right_by_the_checks() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    host.stroke(300.0);
+    host.stroke(360.0);
+    same(&mut host, &mut guest, "the host's strokes");
+    let lid = host
+        .e
+        .together
+        .lid_of(host.e.painter.active_layer())
+        .unwrap()
+        .clone();
+    guest.e.together.send(Cmd::LoseLayer(lid.clone()));
+    settle(&mut [&mut host, &mut guest], 300);
+    let w = host.e.painter.width() as usize;
+    let (a, b) = (host.picture(), guest.picture());
+    // (on a busy machine a check may have put it right already)
+    assert!(
+        differ(&a, &b, w).0 > 0 || guest.e.together.stats.mended > 0,
+        "the guest's copy is lost"
+    );
+    until(
+        &mut [&mut host, &mut guest],
+        20,
+        "put right by a check",
+        |a| a[1].e.together.stats.mended > 0,
+    );
+    assert!(guest.e.together.stats.differed > 0);
+    same(&mut host, &mut guest, "the same again");
+
+    // the Resync button does it at once
+    guest.e.together.send(Cmd::LoseLayer(lid));
+    settle(&mut [&mut host, &mut guest], 200);
+    let before = guest.e.together.stats.mended;
+    guest.s.actions.push(Action::Other(ops::RESYNC.into()));
+    until(
+        &mut [&mut host, &mut guest],
+        20,
+        "put right by Resync",
+        |a| a[1].e.together.stats.mended > before,
+    );
+    same(&mut host, &mut guest, "the same after Resync");
+}
+
+/// The stress test, on the machine's GPU (skipped without one, as on CI): two apps drawing
+/// together, each with its pictures made by the GPU as on screen, doing many things at the
+/// same moment (strokes with the brush and the eraser, hiding and showing, undo and redo).
+/// At the end both pictures are the same, and in each app what shows on the GPU is what's
+/// kept (saved and sent). `KRAYUMI_STRESS_ROUNDS` runs longer (default 40);
+/// `KRAYUMI_STRESS_OPS` picks the kinds (stroke, hide, undo, frame, layer).
+#[test]
+fn stress_two_apps_on_the_gpu_end_the_same() {
+    let _one = one_at_a_time();
+    let g = match krayumi_gpu::Gpu::new() {
+        Ok(g) => std::rc::Rc::new(g),
+        Err(err) => {
+            eprintln!("skipped: no GPU ({err})");
+            return;
+        }
+    };
+    let mut host = App::with_gpu("Ana", &g);
+    host.e.together.auto = Some(Start::Host);
+    until(&mut [&mut host], 20, "hosting", |a| {
+        a[0].s.together.info.is_some() && a[0].e.together.synced()
+    });
+    let code = host.s.together.info.as_ref().unwrap().invite.clone();
+    let mut guest = App::with_gpu("Ben", &g);
+    guest.e.together.auto = Some(Start::Join(code));
+    until(&mut [&mut host, &mut guest], 30, "joining", |a| {
+        a[1].e.together.synced() && a[0].shared() == 5 && a[1].shared() == 5
+    });
+    settle(&mut [&mut host, &mut guest], 200);
+
+    let rounds: u32 = std::env::var("KRAYUMI_STRESS_ROUNDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(40);
+    let (w, h) = (
+        host.e.painter.width() as f32,
+        host.e.painter.height() as f32,
+    );
+    // (a fixed seed: a failure comes back the same)
+    let mut seed: u64 = 0x5eed_1145;
+    let mut rnd = move |n: u32| {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((seed >> 33) % n as u64) as u32
+    };
+    let pen = |a: &mut App, ph: Phase, x: f32, y: f32, ms: u32| {
+        a.e.pointer(
+            &mut a.s,
+            ph,
+            Sample {
+                x,
+                y,
+                pressure: 0.8,
+                tilt: (0.0, 0.0),
+                ms,
+            },
+        );
+    };
+    let own_row = |a: &App| {
+        let own = a.e.painter.active_layer();
+        let name =
+            a.e.painter
+                .layers()
+                .iter()
+                .find(|l| l.id == own)
+                .map(|l| l.props.name.clone())
+                .unwrap_or_default();
+        a.s.layers.iter().position(|l| l.name == name)
+    };
+    #[derive(Clone, Copy, Debug)]
+    enum Do {
+        Stroke {
+            eraser: bool,
+            x: f32,
+            y: f32,
+            dx: f32,
+            dy: f32,
+        },
+        Hide,
+        Undo,
+        Redo,
+        Frame(u32),
+        NewLayer,
+    }
+    let mut log = Vec::new();
+    for round in 0..rounds {
+        let pick = |rnd: &mut dyn FnMut(u32) -> u32| match rnd(13) {
+            10 | 11 => Do::Frame(rnd(4)),
+            12 if rnd(3) == 0 => Do::NewLayer,
+            12 => Do::Undo,
+            0..=5 => Do::Stroke {
+                eraser: rnd(4) == 0,
+                x: 40.0 + rnd((w - 300.0) as u32) as f32,
+                y: 40.0 + rnd((h - 300.0) as u32) as f32,
+                dx: rnd(9) as f32 - 4.0,
+                dy: rnd(9) as f32 - 4.0,
+            },
+            6 => Do::Hide,
+            7 | 8 => Do::Undo,
+            _ => Do::Redo,
+        };
+        // (`KRAYUMI_STRESS_OPS`: only these kinds, e.g. "stroke,frame", to narrow one down.
+        // New layers are left out unless asked for: both people adding layers while drawing
+        // can still stall one app's session thread waiting on the window, 12-21; open)
+        let allowed = |d: &Do| {
+            std::env::var("KRAYUMI_STRESS_OPS").map_or(!matches!(d, Do::NewLayer), |o| {
+                let k = match d {
+                    Do::Stroke { .. } => "stroke",
+                    Do::Hide => "hide",
+                    Do::Undo | Do::Redo => "undo",
+                    Do::Frame(_) => "frame",
+                    Do::NewLayer => "layer",
+                };
+                o.split(',').any(|x| x == k)
+            })
+        };
+        let job = |rnd: &mut dyn FnMut(u32) -> u32| loop {
+            let d = pick(rnd);
+            if allowed(&d) {
+                return d;
+            }
+        };
+        let jobs = [job(&mut rnd), job(&mut rnd)];
+        log.push((round, jobs));
+        // the two at the same moment, point by point, frames between
+        let mut apps = [&mut host, &mut guest];
+        for (a, job) in apps.iter_mut().zip(jobs) {
+            match job {
+                Do::Stroke { eraser, x, y, .. } => {
+                    a.s.tool = if eraser { Tool::Eraser } else { Tool::Brush };
+                    pen(a, Phase::Down, x, y, 0);
+                }
+                Do::Hide => {
+                    if let Some(i) = own_row(a) {
+                        a.s.layers[i].visible = !a.s.layers[i].visible;
+                    }
+                }
+                Do::Undo => a.s.actions.push(Action::Undo),
+                Do::Redo => a.s.actions.push(Action::Redo),
+                Do::Frame(f) => a.s.actions.push(Action::GoToFrame(f)),
+                Do::NewLayer => a.s.actions.push(Action::NewLayer),
+            }
+        }
+        for i in 1..40u32 {
+            for (a, job) in apps.iter_mut().zip(jobs) {
+                if let Do::Stroke { x, y, dx, dy, .. } = job {
+                    let t = i as f32;
+                    pen(a, Phase::Move, x + t * (6.0 + dx), y + t * dy * 3.0, i * 8);
+                }
+                a.tick();
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        for (a, job) in apps.iter_mut().zip(jobs) {
+            if let Do::Stroke { x, y, dx, dy, .. } = job {
+                pen(
+                    a,
+                    Phase::Up,
+                    x + 40.0 * (6.0 + dx),
+                    y + 40.0 * dy * 3.0,
+                    330,
+                );
+            }
+            a.tick();
+        }
+    }
+    // quiet: the checks (both kinds) have their go, then everything has arrived
+    settle(&mut [&mut host, &mut guest], 6000);
+    same(&mut host, &mut guest, "after the stress");
+    for (who, a) in [("host", &mut host), ("guest", &mut guest)] {
+        let off = a.shown_vs_kept();
+        assert!(
+            off.is_empty(),
+            "{who}: what shows differs from what's kept: {off:?}; {} rounds: {log:?}",
+            rounds
+        );
+        eprintln!(
+            "{who}: {} tiles put right from the GPU, {} layers put right from their drawer",
+            a.e.gpu_mended, a.e.together.stats.mended
+        );
+    }
+}
+
+/// A room on a server (S17-T06): a session moved into it goes on when whoever started it
+/// leaves; empty, it's kept on disk; opened again another day, the project's all there and
+/// can be drawn on; what was drawn is recorded.
+#[test]
+fn a_room_keeps_the_project_between_sessions() {
+    use crate::room::{Room, read_kept};
+    let _one = one_at_a_time();
+    let dir = crate::paths::test_root().join("room-between-sessions");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ask = |adopt: Option<String>| {
+        let a = crate::room::Ask {
+            name: "Studio".into(),
+            limit: 12,
+            adopt,
+            idle: 600,
+            offline: true,
+        };
+        std::fs::write(dir.join("room.json"), serde_json::to_string(&a).unwrap()).unwrap();
+    };
+    // (the room beside the apps, turn by turn)
+    fn with(
+        room: &mut Room,
+        apps: &mut [&mut App],
+        secs: u64,
+        what: &str,
+        done: impl Fn(&Room, &[&mut App]) -> bool,
+    ) {
+        let t = Instant::now();
+        while !done(room, apps) {
+            assert!(
+                t.elapsed() < Duration::from_secs(secs * SLOW),
+                "timed out: {what}{}",
+                state_of(&apps.iter().map(|a| &**a).collect::<Vec<_>>())
+            );
+            assert!(room.turn().unwrap(), "{what}: the room stays");
+            for a in apps.iter_mut() {
+                a.tick();
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    let people = |r: &Room| r.s.together.info.as_ref().map_or(0, |i| i.members.len());
+
+    let mut ana = App::new("Ana");
+    ana.e.together.auto = Some(Start::Host);
+    until(&mut [&mut ana], 20, "hosting", |a| a[0].e.together.synced());
+    ana.stroke(500.0);
+    settle(&mut [&mut ana], 200);
+    let drawn = ana.picture();
+    let shared = ana.shared();
+
+    // the room takes it in; Ana comes back to it as a guest
+    ask(Some(ana.s.together.info.as_ref().unwrap().invite.clone()));
+    let mut room = Room::open(&dir).unwrap();
+    with(&mut room, &mut [&mut ana], 30, "the room has it", |r, _| {
+        r.e.together.synced()
+    });
+    with(&mut room, &mut [&mut ana], 30, "kept on disk", |_, _| {
+        read_kept(&dir).unwrap().is_some()
+    });
+    let invite = room.s.together.info.as_ref().unwrap().invite.clone();
+    super::move_to_room(&mut ana.e, &mut ana.s, "kr-test", &invite);
+    with(
+        &mut room,
+        &mut [&mut ana],
+        40,
+        "Ana's back in the room",
+        |r, a| {
+            a[0].e.together.synced()
+                && r.s.together.info.as_ref().is_some_and(|i| i.host)
+                && !a[0].s.together.info.as_ref().unwrap().host
+        },
+    );
+    assert_eq!(ana.shared(), shared, "the room adds no layer of its own");
+    let w = ana.e.painter.width() as usize;
+    assert_eq!(
+        differ(&ana.picture(), &drawn, w).0,
+        0,
+        "nothing lost on the way"
+    );
+
+    // her layers are still hers: what she draws now reaches the room
+    let before = room.e.together.received();
+    ana.stroke(650.0);
+    with(&mut room, &mut [&mut ana], 20, "her stroke", |r, _| {
+        r.e.together.received() > before
+    });
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_millis(5200) {
+        assert!(room.turn().unwrap());
+        ana.tick();
+        if t.elapsed().as_millis() % 900 < 10 {
+            ana.stroke(700.0 + t.elapsed().as_millis() as f32 / 60.0);
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let last = ana.picture();
+
+    // everyone goes; the room is kept, and shuts
+    super::leave(&mut ana.e, &mut ana.s, None);
+    let t = Instant::now();
+    while people(&room) > 1 {
+        assert!(t.elapsed() < Duration::from_secs(30 * SLOW), "she's gone");
+        assert!(room.turn().unwrap());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    room.turn().unwrap();
+    room.close().unwrap();
+    let rec = std::fs::read_dir(dir.join("recordings"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let r: crate::room::Recording =
+        serde_json::from_slice(&std::fs::read(rec.join("recording.json")).unwrap()).unwrap();
+    assert!(r.frames >= 3 && r.people == ["Ana"], "{r:?}");
+    assert!(rec.join(format!("{:06}.jpg", r.frames)).exists());
+
+    // another day: the room opens from the disk, and someone else finds it all there
+    ask(None);
+    let mut room = Room::open(&dir).unwrap();
+    let t = Instant::now();
+    while !room.e.together.synced() {
+        assert!(t.elapsed() < Duration::from_secs(30 * SLOW), "it opens");
+        assert!(room.turn().unwrap());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    // (its address changed with the restart: the website gives the invite as it is now)
+    let invite = room.s.together.info.as_ref().unwrap().invite.clone();
+    let mut ben = App::new("Ben");
+    super::enter_room(&mut ben.e, &mut ben.s, "kr-test", &invite);
+    with(&mut room, &mut [&mut ben], 40, "Ben's in", |_, a| {
+        a[0].e.together.synced() && a[0].shared() == shared + 1
+    });
+    ben.s.frame = ana.s.frame;
+    let t = Instant::now();
+    while differ(&ben.picture(), &last, w).0 > 0 {
+        assert!(
+            t.elapsed() < Duration::from_secs(SAME_WITHIN),
+            "the project as it was left: {:?}",
+            differ(&ben.picture(), &last, w)
+        );
+        room.turn().unwrap();
+        ben.tick();
+    }
+    // Ana comes back too, to her own layers, and what she draws then counts
+    if let Some(saved) = ana.e.together.saved.clone() {
+        assert!(saved.room, "it's the room she comes back to");
+    }
+    super::back_to_room(&mut ana.e, &mut ana.s, "kr-test", &invite);
+    with(
+        &mut room,
+        &mut [&mut ben, &mut ana],
+        40,
+        "Ana's in",
+        |_, a| a[1].e.together.synced(),
+    );
+    ana.s.frame = ben.s.frame;
+    ana.stroke(300.0);
+    let t = Instant::now();
+    loop {
+        let (a, b) = (ana.picture(), ben.picture());
+        if differ(&a, &b, w).0 == 0 && differ(&a, &last, w).0 > 0 {
+            break;
+        }
+        assert!(
+            t.elapsed() < Duration::from_secs(SAME_WITHIN),
+            "her new stroke reaches Ben"
+        );
+        room.turn().unwrap();
+        ana.tick();
+        ben.tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    super::leave(&mut ana.e, &mut ana.s, None);
+    super::leave(&mut ben.e, &mut ben.s, None);
+    room.close().unwrap();
 }

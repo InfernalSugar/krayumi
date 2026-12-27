@@ -1,4 +1,4 @@
-//! Check my drawing on screen (S15-T01): the card beside the canvas with what the checks
+//! Drawing review on screen (S15-T01): the card beside the canvas with what the checks
 //! found, their marks over the canvas (never on the picture), the key (Ctrl+Shift+K), and
 //! Settings › Drawing checks. The engine runs the checks ([`crate::shell::engine::check`]).
 
@@ -14,7 +14,7 @@ use crate::shell::engine::check::CheckUi;
 use crate::state::{Action, State};
 
 /// The Help menu's item.
-pub const ITEM: &str = "Check my drawing";
+pub const ITEM: &str = "Drawing review";
 /// Settings' section.
 pub const SECTION: &str = "Drawing checks";
 
@@ -116,6 +116,59 @@ fn proportions(f: &mut Frame, x: f32, y: f32, w: f32, c: &CheckUi, acts: &mut Ve
         px += bw + 4.0;
     }
     y += 40.0;
+    // a figure: how it's seen and posed (heads tall is a straight-on, standing measure,
+    // #1140); Auto takes the perspective guide's horizon
+    if c.prop_body {
+        use crate::shell::engine::check::{PROP_POSED, PROP_VIEW};
+        let mut px = x;
+        let views = std::iter::once((None, "Auto view")).chain(
+            critique::proportions::View::ALL
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (Some(i), v.name())),
+        );
+        for (i, name) in views {
+            let bw = kit::pill_width(f, name) - 8.0;
+            if px + bw > x + w {
+                px = x;
+                y += 38.0;
+            }
+            let tag = i.map_or("auto".to_string(), |i| i.to_string());
+            if kit::pill(
+                f,
+                &format!("check/view-{tag}"),
+                Rect::new(px, y, bw, 32.0),
+                name,
+                if c.prop_view == i {
+                    Kind::Primary
+                } else {
+                    Kind::Ghost
+                },
+                true,
+            ) {
+                acts.push(Action::Other(format!("{PROP_VIEW}{tag}")));
+            }
+            px += bw + 4.0;
+        }
+        y += 38.0;
+        let name = "Sitting, crouching or bending";
+        let bw = (kit::pill_width(f, name) - 8.0).min(w);
+        if kit::pill(
+            f,
+            "check/posed",
+            Rect::new(x, y, bw, 32.0),
+            name,
+            if c.prop_posed {
+                Kind::Primary
+            } else {
+                Kind::Ghost
+            },
+            true,
+        ) {
+            acts.push(Action::Other(PROP_POSED.into()));
+        }
+        y += 40.0;
+    }
     if c.marking {
         let steps = c.steps();
         let i = c.taps.len().min(steps.len() - 1);
@@ -248,14 +301,16 @@ fn para(
 
 fn panel(f: &mut Frame, card: Rect, s: &mut State) {
     let ui = crate::shell::corners::clear_of(card);
-    let w = (ui.w * 0.34).clamp(340.0, 440.0);
+    let w = (ui.w * 0.34).clamp(356.0, 456.0);
     // (short while there's nothing to show but where to turn checks on)
     let nothing =
         s.check.maths.is_none() && s.check.ai.is_none() && !s.check.ai_busy && !s.check.maths_busy;
+    // (down over the timeline where the canvas is short)
+    let room = f.window().bottom() - ui.y - 24.0;
     let h = if nothing {
-        560.0f32.min(ui.h - 32.0)
+        580.0f32.min(room)
     } else {
-        (ui.h - 32.0).clamp(320.0, 820.0)
+        (ui.h - 32.0).max(480.0).min(room).min(820.0)
     };
     let rect = Rect::new(ui.right() - w - 16.0, ui.y + 16.0, w, h);
     let rect = crate::shell::corners::clear_of_cards(rect, s);
@@ -265,26 +320,15 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
     f.overlay(|f| {
         let t = f.theme();
         f.block(rect);
-        f.put(
-            Quad::rect(rect.x + 2.0, rect.y + 8.0, rect.w, rect.h, alpha(t.ink, 0.14))
-                .radius(22.0)
-                .shadow(18.0),
-        );
-        f.put(
-            Quad::rect(rect.x, rect.y, rect.w, rect.h, t.card)
-                .radius(22.0)
-                .border(1.0, t.line),
-        );
-        let inner = rect.inset(18.0);
-        let l = f.lay_out(ITEM, &Style::display(18.0, t.ink).weight(800), None);
-        f.put_text(&l, inner.x, inner.y + 4.0);
-        // close
-        let cr = Rect::new(inner.right() - 32.0, inner.y, 32.0, 32.0);
-        if kit::pill(f, "check/close", cr, "×", Kind::Ghost, true) || crate::shell::kit::esc(f) {
+        kit::card_seen(rect);
+        kit::glass(f, rect, kit::WINDOW_RADIUS);
+        f.name_rect("window/Drawing review", rect);
+        let (inner, shut) = crate::shell::panel::window_head(f, rect, ITEM, "check/close");
+        if shut || kit::esc(f) {
             acts.push(Action::Other("Check: close".into()));
         }
         f.describe("check/close", krayumi_ui::a11y::Role::Button, "Close the check");
-        let mut y = inner.y + 44.0;
+        let mut y = inner.y;
         // nothing switched on: where to turn it on
         if c.maths.is_none() && c.ai.is_none() && !c.ai_busy && !c.maths_busy {
             y += para(
@@ -323,6 +367,18 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
             acts.push(Action::Other("Check: marks".into()));
         }
         y += 48.0;
+        // two tabs: the app's own rules, and the AI's eye
+        let mut ctab = f.value("check/tab", 0.0) as usize;
+        if kit::icon_choices(
+            f,
+            "check/tabs",
+            Rect::new(inner.x, y, inner.w, 74.0),
+            &CHECK_TABS,
+            &mut ctab,
+        ) {
+            f.set_value("check/tab", ctab as f32);
+        }
+        y += 84.0;
         // the results scroll
         let body = Rect::new(inner.x, y, inner.w, (inner.bottom() - y).max(40.0));
         let key = "check/body/height";
@@ -334,6 +390,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
                 let mut y = top;
                 let x = body.x;
                 let w = body.w - 12.0;
+                if ctab == 0 {
                 y += proportions(f, x, y, w, &c, &mut acts);
                 if let Some(m) = &c.maths {
                     y += para(f, x, y, w, "With maths", 15.0, t.ink, 800) + 6.0;
@@ -350,6 +407,20 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
                 }
                 if c.maths_busy {
                     y += para(f, x, y, w, "Checking…", 14.0, kit::subtle(), 600) + 8.0;
+                }
+                }
+                if ctab == 1 {
+                if c.ai.is_none() && !c.ai_busy {
+                    y += para(
+                        f,
+                        x,
+                        y,
+                        w,
+                        "A teacher's eye on the whole drawing, using your own ChatGPT subscription or API key: turn it on in Settings › Drawing checks.",
+                        13.0,
+                        kit::subtle(),
+                        500,
+                    ) + 6.0;
                 }
                 if c.ai_busy {
                     y += para(f, x, y, w, &format!("Asking {}… (it can take a minute)", c.ai_name), 14.0, kit::subtle(), 600) + 8.0;
@@ -371,6 +442,7 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
                     }
                     None => {}
                 }
+                }
                 let _ = f.alloc(0.0, (y - top).max(0.0));
                 measured = y - top + 12.0;
             });
@@ -383,6 +455,15 @@ fn panel(f: &mut Frame, card: Rect, s: &mut State) {
     }
     s.actions.extend(acts);
 }
+
+/// The results' tabs: the app's own rules, and the AI's eye.
+const CHECK_TABS: [(&str, &str); 2] = [
+    ("M4 6h16 M4 11h16 M4 16h10", "With maths"),
+    (
+        "M12 3l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z",
+        "With AI",
+    ),
+];
 
 /// A numbered finding: its number in a dot of `c`, its title, its tip. Its height.
 #[allow(clippy::too_many_arguments)]
@@ -427,11 +508,12 @@ pub fn section(f: &mut Frame, st: &mut Settings, c: &mut CheckUi, acts: &mut Vec
     let w = f.remaining().w.max(300.0);
     kit::text(
         f,
-        "Check my drawing (Help › Check my drawing, or Ctrl+Shift+K) looks at a drawing you made yourself, with no reference, and says what to fix next. Both kinds of check are off until you turn them on.",
+        "Drawing review (Help › Drawing review, or Ctrl+Shift+K) looks at a drawing you made yourself, with no reference, and says what to fix next. Both kinds of check are off until you turn them on.",
         13.0,
         kit::subtle(),
         400,
     );
+    kit::group(f, "Maths");
     kit::setting(
         f,
         "Check with maths",
@@ -466,6 +548,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, c: &mut CheckUi, acts: &mut Vec
         );
         return;
     }
+    kit::group(f, "AI");
     kit::setting(
         f,
         "Check with AI",
@@ -639,7 +722,7 @@ pub fn section(f: &mut Frame, st: &mut Settings, c: &mut CheckUi, acts: &mut Vec
     );
     kit::text(
         f,
-        "Only the picture of your drawing (shrunk) and its size go to the service you chose, and only when you press Check my drawing.",
+        "Only the picture of your drawing (shrunk) and its size go to the service you chose, and only when you press Drawing review.",
         12.0,
         kit::subtle(),
         400,

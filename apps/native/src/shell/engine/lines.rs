@@ -1,6 +1,6 @@
-//! Strokes on a line layer kept as the current app keeps them: editable strokes (its line
-//! data, `lines/<drawing>` in the file), so a line layer stays one. The current app draws a
-//! line layer's drawings from their strokes on every line edit, so a stroke painted here must
+//! Strokes on a vector layer kept as the current app keeps them: editable strokes (its line
+//! data, `lines/<drawing>` in the file), so a vector layer stays one. The current app draws a
+//! vector layer's drawings from their strokes on every line edit, so a stroke painted here must
 //! be one it can draw again exactly: it's painted with the brush as the current app sets one
 //! up to replay a stroke (the brush file's own pressure and smoothing; size, opacity and colour
 //! as it sets them), its brush state seeded, and its points (x, y, pressure, tilt, time) kept.
@@ -28,7 +28,7 @@ pub struct Added {
     pub done: bool,
 }
 
-/// A stroke being painted on a line layer.
+/// A stroke being painted on a vector layer.
 #[derive(Debug, Clone)]
 pub struct Recording {
     pub stroke: LineStroke,
@@ -237,7 +237,7 @@ pub fn new_stroke(
     }
 }
 
-/// Whether `strokes`, drawn again as the current app draws a line layer's drawing (from
+/// Whether `strokes`, drawn again as the current app draws a vector layer's drawing (from
 /// nothing, in order), make `rgba` (straight RGBA8, `w`×`h`), within the file's rounding.
 /// None when one can't be drawn here (a brush this app hasn't, a cut piece). A textured
 /// stroke is drawn textured, as the live stroke and the redraw texture it.

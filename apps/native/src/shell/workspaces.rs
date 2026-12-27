@@ -119,14 +119,6 @@ pub struct CustomiseWin {
     pub at: usize,
 }
 
-const BARS: [(&str, &str); 5] = [
-    ("Tool options bar", "options"),
-    ("Brush options bar", "context"),
-    ("Timeline", "bottom"),
-    ("Side panel", "dock"),
-    ("Tools", "rail"),
-];
-
 /// Customise workspaces: the one in use (or another), its name, the bars and panels it
 /// opens with, its side panel's tab, its tools; a new one, a copy, put back or taken away.
 pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
@@ -206,60 +198,21 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
                     }
                 });
             });
-            // the bars and panels it opens with
+            // the tools its Tools card offers (their keys work either way)
             let l = f.lay_out(
-                "Bars and panels",
+                "Tools in the Tools card",
                 &Style::body(13.0, t.ink).weight(700),
                 None,
             );
             let lr = f.alloc(0.0, 20.0);
             f.put_text(&l, lr.x, lr.y);
-            let labels: Vec<&str> = BARS.iter().map(|b| b.0).collect();
-            for range in toggle_rows(f, &labels) {
-                f.row(32.0, |f| {
-                    for &(label, key) in &BARS[range.clone()] {
-                        let v = match key {
-                            "options" => &mut w.layout.options,
-                            "context" => &mut w.layout.context,
-                            "bottom" => &mut w.layout.bottom,
-                            "dock" => &mut w.layout.dock,
-                            _ => &mut w.layout.rail,
-                        };
-                        if f.toggle(&format!("workspaces/bar/{key}"), label, v).changed {
-                            changed = true;
-                        }
-                    }
-                });
-            }
-            // its side panel's tab
-            let tabs = super::panel::tabs_for(base);
-            if !tabs.is_empty() {
-                let l = f.lay_out(
-                    "The side panel opens on",
-                    &Style::body(13.0, t.ink).weight(700),
-                    None,
-                );
-                let lr = f.alloc(0.0, 20.0);
-                f.put_text(&l, lr.x, lr.y);
-                let names: Vec<&str> = tabs.iter().map(|t| t.0).collect();
-                let mut ti = w.tab.min(names.len() - 1);
-                f.row(36.0, |f| {
-                    if f.tabs("workspaces/tab", &names, &mut ti).changed {
-                        w.tab = ti;
-                        changed = true;
-                    }
-                });
-            }
-            // the tools on its strip (their keys work either way)
-            let l = f.lay_out(
-                "Tools on the strip",
-                &Style::body(13.0, t.ink).weight(700),
-                None,
-            );
-            let lr = f.alloc(0.0, 20.0);
-            f.put_text(&l, lr.x, lr.y);
+            // (none chosen: every tool, as the Tools card offers them)
             let mut on: Vec<String> = if w.tools.is_empty() {
-                rail_tools(base).iter().map(|t| tool_id(*t)).collect()
+                super::tools::ALL_TOOLS
+                    .iter()
+                    .filter(|t| !matches!(t, crate::state::Tool::Hand | crate::state::Tool::Shape))
+                    .map(|t| tool_id(*t))
+                    .collect()
             } else {
                 w.tools.clone()
             };

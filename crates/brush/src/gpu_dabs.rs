@@ -300,6 +300,7 @@ fn warp_words(w: &crate::engines::Warp) -> [u32; SMUDGE_WORDS] {
         Deform::Grow => 1,
         Deform::Shrink => 2,
         Deform::Swirl => 3,
+        Deform::Smear => 4,
     };
     o[6] = f(w.strength);
     o[7] = f(w.dir[0]);

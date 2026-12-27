@@ -74,10 +74,12 @@ pub enum Kind {
     Templates,
     /// fonts for the Text tool
     Fonts,
+    /// courses: multi-week paths through the lessons and drills (S17-T13)
+    Courses,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 10] = [
+    pub const ALL: [Kind; 11] = [
         Kind::Palettes,
         Kind::Guides,
         Kind::Projects,
@@ -88,6 +90,7 @@ impl Kind {
         Kind::Poses,
         Kind::Templates,
         Kind::Fonts,
+        Kind::Courses,
     ];
     pub fn id(self) -> &'static str {
         match self {
@@ -101,6 +104,7 @@ impl Kind {
             Kind::Poses => "poses",
             Kind::Templates => "templates",
             Kind::Fonts => "fonts",
+            Kind::Courses => "courses",
         }
     }
     /// What it's called in a sentence ("3 palettes").
@@ -116,6 +120,7 @@ impl Kind {
             Kind::Poses => "poses",
             Kind::Templates => "templates",
             Kind::Fonts => "fonts",
+            Kind::Courses => "courses",
         }
     }
     pub fn from_id(s: &str) -> Option<Kind> {
@@ -130,6 +135,9 @@ pub enum Tier {
     Free,
     /// Subscribers: downloaded into their own packs folder.
     Subscription,
+    /// Made by someone in the community and shared in the Hub (made in Krayumi, checked and
+    /// signed by krayumi.com): anyone who got it.
+    Community,
 }
 
 /// Where a pack was found.
@@ -217,6 +225,165 @@ pub struct Template {
     pub grey: bool,
 }
 
+/// A course (S17-T13): weeks of lessons and drills in order, each week ending with a
+/// checkpoint drill, then a final project scored by Check my drawing. Its JSON is kept as it
+/// was (`def`): someone who started it keeps that version's requirements when it's updated.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Course {
+    pub id: String,
+    pub name: String,
+    pub about: String,
+    pub version: u32,
+    pub weeks: Vec<CourseWeek>,
+    pub final_project: FinalProject,
+    pub def: Value,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CourseWeek {
+    pub title: String,
+    pub steps: Vec<CourseStep>,
+    /// a drill scored at least `min` (its average)
+    pub checkpoint: CourseStep,
+}
+
+/// One step: a lesson to read, or a drill to finish (at least `min` on average, if given).
+#[derive(Debug, Clone, PartialEq)]
+pub enum CourseStep {
+    Lesson(String),
+    /// one of the app's practice tasks, done (`set/n`: Help › Practice…'s set and its task)
+    Practice(String),
+    Drill {
+        id: String,
+        min: Option<f32>,
+    },
+}
+
+/// The final project: a drawing from a prompt in a time, scored by Check my drawing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FinalProject {
+    pub prompt: String,
+    pub how: String,
+    pub minutes: u32,
+    /// the score (out of 10) to pass
+    pub bar: f32,
+}
+
+/// Courses: at most so many weeks and steps a week.
+pub const COURSE_WEEKS: usize = 12;
+pub const COURSE_STEPS: usize = 20;
+
+fn course_step(v: &Value) -> Result<CourseStep, String> {
+    let id_ok = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 80
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    };
+    if let Some(t) = v.get("practice").and_then(Value::as_str) {
+        let ok = t
+            .split_once('/')
+            .is_some_and(|(set, n)| id_ok(set) && n.parse::<u16>().is_ok());
+        return ok
+            .then(|| CourseStep::Practice(t.to_string()))
+            .ok_or_else(|| format!("practice {t:?}: set/number"));
+    }
+    if let Some(l) = v.get("lesson").and_then(Value::as_str) {
+        return id_ok(l)
+            .then(|| CourseStep::Lesson(l.to_string()))
+            .ok_or_else(|| format!("lesson {l:?}"));
+    }
+    if let Some(d) = v.get("drill").and_then(Value::as_str) {
+        if !id_ok(d) {
+            return Err(format!("drill {d:?}"));
+        }
+        let min = v.get("min").and_then(Value::as_f64).map(|m| m as f32);
+        if min.is_some_and(|m| !(1.0..=10.0).contains(&m)) {
+            return Err("min: 1 to 10".into());
+        }
+        return Ok(CourseStep::Drill {
+            id: d.to_string(),
+            min,
+        });
+    }
+    Err("a step is a lesson, a drill or a practice task".into())
+}
+
+/// A course from its JSON (a pack's item, or one kept with someone's progress).
+pub fn parse_course(v: &Value) -> Result<Course, String> {
+    course(v)
+}
+
+fn course(v: &Value) -> Result<Course, String> {
+    let name = named(v)?;
+    let id = v.get("id").and_then(Value::as_str).unwrap_or_default();
+    if id.is_empty()
+        || id.len() > 60
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        return Err("id: lowercase letters, digits and -".into());
+    }
+    let weeks_v = v
+        .get("weeks")
+        .and_then(Value::as_array)
+        .filter(|w| !w.is_empty() && w.len() <= COURSE_WEEKS)
+        .ok_or_else(|| format!("weeks: 1 to {COURSE_WEEKS}"))?;
+    let mut weeks = Vec::new();
+    for (i, w) in weeks_v.iter().enumerate() {
+        let steps_v = w
+            .get("steps")
+            .and_then(Value::as_array)
+            .filter(|s| !s.is_empty() && s.len() <= COURSE_STEPS)
+            .ok_or_else(|| format!("week {}: steps, 1 to {COURSE_STEPS}", i + 1))?;
+        let steps = steps_v
+            .iter()
+            .map(course_step)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("week {}: {e}", i + 1))?;
+        let checkpoint = w
+            .get("checkpoint")
+            .ok_or_else(|| format!("week {}: no checkpoint", i + 1))
+            .and_then(|c| course_step(c).map_err(|e| format!("week {} checkpoint: {e}", i + 1)))?;
+        if !matches!(checkpoint, CourseStep::Drill { min: Some(_), .. }) {
+            return Err(format!(
+                "week {}: the checkpoint is a drill with a min",
+                i + 1
+            ));
+        }
+        weeks.push(CourseWeek {
+            title: text(w.get("title"), 80),
+            steps,
+            checkpoint,
+        });
+    }
+    let f = v.get("final").ok_or("no final project")?;
+    let prompt = text(f.get("prompt"), TEXT_MAX);
+    if prompt.is_empty() {
+        return Err("final: a prompt".into());
+    }
+    let minutes = f.get("minutes").and_then(Value::as_u64).unwrap_or(30);
+    let bar = f.get("bar").and_then(Value::as_f64).unwrap_or(7.0) as f32;
+    if !(5..=180).contains(&minutes) || !(1.0..=10.0).contains(&bar) {
+        return Err("final: minutes 5 to 180, bar 1 to 10".into());
+    }
+    Ok(Course {
+        id: id.to_string(),
+        name,
+        about: text(v.get("about"), TEXT_MAX),
+        version: v.get("version").and_then(Value::as_u64).unwrap_or(1) as u32,
+        weeks,
+        final_project: FinalProject {
+            prompt,
+            how: text(f.get("how"), TEXT_MAX),
+            minutes: minutes as u32,
+            bar,
+        },
+        def: v.clone(),
+    })
+}
+
 /// A font file (`.ttf` or `.otf`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Font {
@@ -243,6 +410,7 @@ pub enum Items {
     Poses(Vec<Pose>),
     Templates(Vec<Template>),
     Fonts(Vec<Font>),
+    Courses(Vec<Course>),
 }
 
 impl Items {
@@ -258,10 +426,31 @@ impl Items {
             Items::Poses(v) => v.len(),
             Items::Templates(v) => v.len(),
             Items::Fonts(v) => v.len(),
+            Items::Courses(v) => v.len(),
         }
     }
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// Each item's name, in order (a pack's page lists them).
+    pub fn names(&self) -> Vec<String> {
+        fn n<T>(v: &[T], f: impl Fn(&T) -> &String) -> Vec<String> {
+            v.iter().map(|x| f(x).clone()).collect()
+        }
+        match self {
+            Items::Palettes(v) => n(v, |x| &x.name),
+            Items::Guides(v) => n(v, |x| &x.name),
+            Items::Projects(v) => n(v, |x| &x.name),
+            Items::Masks(v) => n(v, |x| &x.name),
+            Items::Papers(v) => n(v, |x| &x.name),
+            Items::Tones(v) => n(v, |x| &x.name),
+            Items::Hoses(v) => n(v, |x| &x.name),
+            Items::Poses(v) => n(v, |x| &x.name),
+            Items::Templates(v) => n(v, |x| &x.name),
+            Items::Fonts(v) => n(v, |x| &x.name),
+            Items::Courses(v) => n(v, |x| &x.name),
+        }
     }
 }
 
@@ -291,7 +480,10 @@ impl Pack {
     /// Whether this person can use it: free packs and monthly packs (theirs to keep) always;
     /// subscription packs while `subscribed`.
     pub fn usable(&self, subscribed: bool) -> bool {
-        self.tier == Tier::Free || self.month.is_some() || subscribed
+        self.tier == Tier::Free
+            || self.tier == Tier::Community
+            || self.month.is_some()
+            || subscribed
     }
 }
 
@@ -340,6 +532,14 @@ fn inside(dir: &Path, rel: &str) -> Result<PathBuf, String> {
     let full = dir.join(p);
     if !full.is_file() {
         return Err(format!("{rel}: missing"));
+    }
+    // (really inside: a link in a pack someone shared can't stand for a file elsewhere)
+    let within = dir
+        .canonicalize()
+        .and_then(|d| full.canonicalize().map(|f| f.starts_with(d)))
+        .unwrap_or(false);
+    if !within {
+        return Err(format!("{rel:?}: a file in the pack's folder"));
     }
     Ok(full)
 }
@@ -401,6 +601,7 @@ pub fn read_pack(dir: &Path, source: Source) -> Result<Pack, String> {
     let tier = match head.tier.as_str() {
         "free" => Tier::Free,
         "subscription" => Tier::Subscription,
+        "community" => Tier::Community,
         t => return Err(format!("tier {t:?}")),
     };
     // the app's own folder ships with the open-source app: free packs only
@@ -466,6 +667,7 @@ pub fn read_pack(dir: &Path, source: Source) -> Result<Pack, String> {
                 file: file_of(dir, x, &["ttf", "otf"])?,
             })
         })?),
+        Kind::Courses => Items::Courses(each(&head.items, "course", course)?),
     };
     let month = match v.get("month").and_then(Value::as_str) {
         Some(m) if valid_month(m) => Some(m.to_string()),

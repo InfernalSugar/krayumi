@@ -6,6 +6,66 @@
 /// Every lesson file, built in (a test keeps the list the folder's).
 const FILES: &[(&str, &str)] = &[
     (
+        "acting-and-staging",
+        include_str!("../../../content/lessons/acting-and-staging.md"),
+    ),
+    (
+        "anatomy-abdomen",
+        include_str!("../../../content/lessons/anatomy-abdomen.md"),
+    ),
+    (
+        "anatomy-back",
+        include_str!("../../../content/lessons/anatomy-back.md"),
+    ),
+    (
+        "anatomy-chest",
+        include_str!("../../../content/lessons/anatomy-chest.md"),
+    ),
+    (
+        "anatomy-for-artists",
+        include_str!("../../../content/lessons/anatomy-for-artists.md"),
+    ),
+    (
+        "anatomy-forearm",
+        include_str!("../../../content/lessons/anatomy-forearm.md"),
+    ),
+    (
+        "anatomy-hips",
+        include_str!("../../../content/lessons/anatomy-hips.md"),
+    ),
+    (
+        "anatomy-in-motion",
+        include_str!("../../../content/lessons/anatomy-in-motion.md"),
+    ),
+    (
+        "anatomy-landmarks",
+        include_str!("../../../content/lessons/anatomy-landmarks.md"),
+    ),
+    (
+        "anatomy-lower-leg",
+        include_str!("../../../content/lessons/anatomy-lower-leg.md"),
+    ),
+    (
+        "anatomy-neck",
+        include_str!("../../../content/lessons/anatomy-neck.md"),
+    ),
+    (
+        "anatomy-shoulder",
+        include_str!("../../../content/lessons/anatomy-shoulder.md"),
+    ),
+    (
+        "anatomy-simplify",
+        include_str!("../../../content/lessons/anatomy-simplify.md"),
+    ),
+    (
+        "anatomy-thigh",
+        include_str!("../../../content/lessons/anatomy-thigh.md"),
+    ),
+    (
+        "anatomy-upper-arm",
+        include_str!("../../../content/lessons/anatomy-upper-arm.md"),
+    ),
+    (
         "animal-construction",
         include_str!("../../../content/lessons/animal-construction.md"),
     ),
@@ -38,12 +98,21 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../content/lessons/anime-turned-head.md"),
     ),
     (
+        "anticipation-and-follow-through",
+        include_str!("../../../content/lessons/anticipation-and-follow-through.md"),
+    ),
+    ("arcs", include_str!("../../../content/lessons/arcs.md")),
+    (
         "atmospheric-perspective",
         include_str!("../../../content/lessons/atmospheric-perspective.md"),
     ),
     (
         "big-shapes-first",
         include_str!("../../../content/lessons/big-shapes-first.md"),
+    ),
+    (
+        "buildings-and-streets",
+        include_str!("../../../content/lessons/buildings-and-streets.md"),
     ),
     (
         "cartoon-exaggeration",
@@ -58,12 +127,28 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../content/lessons/checking-as-you-go.md"),
     ),
     (
+        "colour-harmonies",
+        include_str!("../../../content/lessons/colour-harmonies.md"),
+    ),
+    (
+        "colour-in-shadows",
+        include_str!("../../../content/lessons/colour-in-shadows.md"),
+    ),
+    (
+        "colour-scripts-and-mood",
+        include_str!("../../../content/lessons/colour-scripts-and-mood.md"),
+    ),
+    (
         "comparing-width-and-height",
         include_str!("../../../content/lessons/comparing-width-and-height.md"),
     ),
     (
         "composition-and-cropping",
         include_str!("../../../content/lessons/composition-and-cropping.md"),
+    ),
+    (
+        "depth-in-layers",
+        include_str!("../../../content/lessons/depth-in-layers.md"),
     ),
     (
         "draw-what-you-see",
@@ -74,6 +159,10 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../content/lessons/drawing-ellipses.md"),
     ),
     (
+        "drawing-from-imagination",
+        include_str!("../../../content/lessons/drawing-from-imagination.md"),
+    ),
+    (
         "drawing-from-the-shoulder",
         include_str!("../../../content/lessons/drawing-from-the-shoulder.md"),
     ),
@@ -82,12 +171,36 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../content/lessons/drawing-hands-simply.md"),
     ),
     (
+        "drawing-nature",
+        include_str!("../../../content/lessons/drawing-nature.md"),
+    ),
+    (
+        "ease-in-and-out",
+        include_str!("../../../content/lessons/ease-in-and-out.md"),
+    ),
+    (
+        "eye-level-and-scale",
+        include_str!("../../../content/lessons/eye-level-and-scale.md"),
+    ),
+    (
         "finding-angles",
         include_str!("../../../content/lessons/finding-angles.md"),
     ),
     (
+        "folds-and-drapery",
+        include_str!("../../../content/lessons/folds-and-drapery.md"),
+    ),
+    (
+        "foreshortening",
+        include_str!("../../../content/lessons/foreshortening.md"),
+    ),
+    (
         "gesture-and-flow",
         include_str!("../../../content/lessons/gesture-and-flow.md"),
+    ),
+    (
+        "hands-and-feet",
+        include_str!("../../../content/lessons/hands-and-feet.md"),
     ),
     (
         "hard-and-soft-edges",
@@ -98,28 +211,88 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../content/lessons/hatching.md"),
     ),
     (
+        "hue-value-saturation",
+        include_str!("../../../content/lessons/hue-value-saturation.md"),
+    ),
+    (
+        "interiors",
+        include_str!("../../../content/lessons/interiors.md"),
+    ),
+    (
+        "keys-breakdowns-inbetweens",
+        include_str!("../../../content/lessons/keys-breakdowns-inbetweens.md"),
+    ),
+    (
         "light-and-form-shadow",
         include_str!("../../../content/lessons/light-and-form-shadow.md"),
+    ),
+    (
+        "limited-palettes",
+        include_str!("../../../content/lessons/limited-palettes.md"),
+    ),
+    (
+        "line-of-action",
+        include_str!("../../../content/lessons/line-of-action.md"),
+    ),
+    (
+        "line-of-action-animation",
+        include_str!("../../../content/lessons/line-of-action-animation.md"),
+    ),
+    (
+        "line-of-action-pose",
+        include_str!("../../../content/lessons/line-of-action-pose.md"),
     ),
     (
         "line-weight",
         include_str!("../../../content/lessons/line-weight.md"),
     ),
     (
+        "lip-sync-and-dialogue",
+        include_str!("../../../content/lessons/lip-sync-and-dialogue.md"),
+    ),
+    (
+        "local-colour-and-light",
+        include_str!("../../../content/lessons/local-colour-and-light.md"),
+    ),
+    (
+        "materials-and-texture",
+        include_str!("../../../content/lessons/materials-and-texture.md"),
+    ),
+    (
         "measuring-with-units",
         include_str!("../../../content/lessons/measuring-with-units.md"),
+    ),
+    (
+        "multiple-lights",
+        include_str!("../../../content/lessons/multiple-lights.md"),
     ),
     (
         "negative-space",
         include_str!("../../../content/lessons/negative-space.md"),
     ),
     (
+        "occlusion-and-contact",
+        include_str!("../../../content/lessons/occlusion-and-contact.md"),
+    ),
+    (
         "one-confident-stroke",
         include_str!("../../../content/lessons/one-confident-stroke.md"),
     ),
     (
+        "overlap-and-contour",
+        include_str!("../../../content/lessons/overlap-and-contour.md"),
+    ),
+    (
+        "overlapping-action",
+        include_str!("../../../content/lessons/overlapping-action.md"),
+    ),
+    (
         "perspective-basics",
         include_str!("../../../content/lessons/perspective-basics.md"),
+    ),
+    (
+        "planes-and-form",
+        include_str!("../../../content/lessons/planes-and-form.md"),
     ),
     (
         "planning-the-page",
@@ -130,8 +303,24 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../content/lessons/proportions-of-the-face.md"),
     ),
     (
+        "proportions-of-the-figure",
+        include_str!("../../../content/lessons/proportions-of-the-figure.md"),
+    ),
+    (
+        "saturation-and-focus",
+        include_str!("../../../content/lessons/saturation-and-focus.md"),
+    ),
+    (
+        "secondary-action-and-appeal",
+        include_str!("../../../content/lessons/secondary-action-and-appeal.md"),
+    ),
+    (
         "seeing-the-whole-subject",
         include_str!("../../../content/lessons/seeing-the-whole-subject.md"),
+    ),
+    (
+        "shading-basic-forms",
+        include_str!("../../../content/lessons/shading-basic-forms.md"),
     ),
     (
         "simplifying-into-shapes",
@@ -142,12 +331,60 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../content/lessons/squint-for-values.md"),
     ),
     (
+        "storytelling-environments",
+        include_str!("../../../content/lessons/storytelling-environments.md"),
+    ),
+    (
+        "the-bouncing-ball",
+        include_str!("../../../content/lessons/the-bouncing-ball.md"),
+    ),
+    (
+        "the-five-tones",
+        include_str!("../../../content/lessons/the-five-tones.md"),
+    ),
+    (
+        "the-mannequin-figure",
+        include_str!("../../../content/lessons/the-mannequin-figure.md"),
+    ),
+    (
+        "the-walk-cycle",
+        include_str!("../../../content/lessons/the-walk-cycle.md"),
+    ),
+    (
+        "three-point-perspective",
+        include_str!("../../../content/lessons/three-point-perspective.md"),
+    ),
+    (
+        "time-of-day-light",
+        include_str!("../../../content/lessons/time-of-day-light.md"),
+    ),
+    (
+        "timing-and-spacing",
+        include_str!("../../../content/lessons/timing-and-spacing.md"),
+    ),
+    (
         "two-point-perspective",
         include_str!("../../../content/lessons/two-point-perspective.md"),
     ),
     (
+        "value-composition",
+        include_str!("../../../content/lessons/value-composition.md"),
+    ),
+    (
         "value-range",
         include_str!("../../../content/lessons/value-range.md"),
+    ),
+    (
+        "warm-and-cool-light",
+        include_str!("../../../content/lessons/warm-and-cool-light.md"),
+    ),
+    (
+        "weight-and-force",
+        include_str!("../../../content/lessons/weight-and-force.md"),
+    ),
+    (
+        "what-animation-is",
+        include_str!("../../../content/lessons/what-animation-is.md"),
     ),
 ];
 
@@ -161,6 +398,21 @@ pub enum Block {
     Diagram {
         svg: String,
         label: String,
+    },
+    /// a picture to learn from (a public-domain plate, a photo): its address, its page, its
+    /// credit (always shown under it), and what it shows
+    Photo {
+        src: String,
+        page: String,
+        credit: String,
+        alt: String,
+    },
+    /// a practice from references: Find references opened on `query` in `category`, and
+    /// what to draw from them
+    References {
+        query: String,
+        category: String,
+        text: String,
     },
 }
 
@@ -184,13 +436,17 @@ pub struct Lesson {
 }
 
 /// The skills as the lessons group them, in the website's order (id, name).
-pub const SKILLS: [(&str, &str); 6] = [
+pub const SKILLS: [(&str, &str); 10] = [
     ("placement", "Size & placement"),
     ("proportions", "Proportions & angles"),
     ("silhouette", "Big shapes"),
     ("outline", "Outlines"),
     ("tone", "Light & dark"),
     ("line_confidence", "Line confidence"),
+    ("colour", "Colour"),
+    ("environment", "Environments"),
+    ("animation", "Animation"),
+    ("figure", "Figure & anatomy"),
 ];
 
 /// Every lesson, by title (as the website lists them).
@@ -269,21 +525,57 @@ fn diagram(svg: &str) -> Block {
     Block::Diagram { svg: styled, label }
 }
 
+/// An attribute's value in a tag (`name="…"`), entities in it undone.
+fn attr(tag: &str, name: &str) -> String {
+    tag.split(&format!("{name}=\""))
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .unwrap_or("")
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+}
+
 fn blocks(text: &str) -> Vec<Block> {
     let mut out = Vec::new();
     let mut rest = text;
-    // diagrams first, in place
+    // diagrams, pictures and reference practices, in place
     loop {
-        let Some(s) = rest.find("<svg") else {
+        let next = ["<svg", "<photo", "<references"]
+            .iter()
+            .filter_map(|t| rest.find(t).map(|i| (i, *t)))
+            .min();
+        let Some((s, tag)) = next else {
             out.extend(prose(rest));
             break;
         };
         out.extend(prose(&rest[..s]));
-        let Some(e) = rest[s..].find("</svg>") else {
+        let close = match tag {
+            "<svg" => "</svg>",
+            "<photo" => "/>",
+            _ => "</references>",
+        };
+        let Some(e) = rest[s..].find(close) else {
             break;
         };
-        out.push(diagram(&rest[s..s + e + 6]));
-        rest = &rest[s + e + 6..];
+        let whole = &rest[s..s + e + close.len()];
+        out.push(match tag {
+            "<svg" => diagram(whole),
+            "<photo" => Block::Photo {
+                src: attr(whole, "src"),
+                page: attr(whole, "page"),
+                credit: attr(whole, "credit"),
+                alt: attr(whole, "alt"),
+            },
+            _ => {
+                let open = whole.find('>').unwrap_or(0);
+                Block::References {
+                    query: attr(&whole[..open], "query"),
+                    category: attr(&whole[..open], "category"),
+                    text: plain(whole[open + 1..whole.len() - close.len()].trim()),
+                }
+            }
+        });
+        rest = &rest[s + e + close.len()..];
     }
     out
 }
@@ -415,6 +707,52 @@ mod tests {
                 l.id
             );
         }
+    }
+
+    #[test]
+    fn photos_keep_their_credit_and_references_their_topic() {
+        for l in lessons() {
+            for b in l.steps.iter().flat_map(|s| &s.blocks) {
+                match b {
+                    Block::Photo {
+                        src,
+                        page,
+                        credit,
+                        alt,
+                    } => {
+                        assert!(
+                            src.starts_with("https://") && page.starts_with("https://"),
+                            "{}",
+                            l.id
+                        );
+                        assert!(
+                            credit.contains("ublic domain") || credit.contains("CC BY"),
+                            "{}: {credit}",
+                            l.id
+                        );
+                        assert!(!alt.is_empty(), "{}", l.id);
+                    }
+                    Block::References {
+                        query,
+                        category,
+                        text,
+                    } => {
+                        assert!(!query.is_empty() && !text.is_empty(), "{}", l.id);
+                        assert!(
+                            ["Real life", "Animals", "Environment", "Master studies"]
+                                .contains(&category.as_str()),
+                            "{}: {category}",
+                            l.id
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let l = lesson("anatomy-shoulder").unwrap();
+        let blocks: Vec<&Block> = l.steps.iter().flat_map(|s| &s.blocks).collect();
+        assert!(blocks.iter().any(|b| matches!(b, Block::Photo { .. })));
+        assert!(blocks.iter().any(|b| matches!(b, Block::References { .. })));
     }
 
     #[test]

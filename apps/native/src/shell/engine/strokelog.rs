@@ -7,7 +7,7 @@
 use serde_json::{Value, json};
 
 /// Notes this keeps in the painter's history are numbered from here (the timeline's are
-/// small, the line layers' from 0x4000_0000).
+/// small, the vector layers' from 0x4000_0000).
 const NOTE_BASE: u32 = 0x2000_0000;
 
 /// A stroke as the log keeps it (painter ids: the file's are given when saving).

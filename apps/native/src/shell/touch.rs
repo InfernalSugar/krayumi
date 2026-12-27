@@ -15,6 +15,20 @@ use std::collections::BTreeMap;
 
 use krayumi_window::{PointerEvent, TouchEvent, TouchPhase};
 
+/// Palm rejection (#1132): a finger coming down while the pen is near the screen, or this
+/// soon after it went, is a resting palm, never a touch; and touch Off takes none.
+pub const PALM_AFTER_PEN_MS: u32 = 400;
+
+/// Whether a touch `t` is taken: not with touch Off, and a new finger not while the pen is
+/// near (`pen_near`) or was within [`PALM_AFTER_PEN_MS`] (`since_pen_ms`); a finger already
+/// down goes on (its lifting is its).
+pub fn takes(t: &TouchEvent, fingers_setting: &str, pen_near: bool, since_pen_ms: u32) -> bool {
+    if fingers_setting == "off" {
+        return false;
+    }
+    !(t.phase == TouchPhase::Down && (pen_near || since_pen_ms < PALM_AFTER_PEN_MS))
+}
+
 /// What one finger does (Settings, the current app's `fingers`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fingers {
@@ -832,5 +846,36 @@ mod tests {
             "no extra undo on lifting"
         );
         assert_eq!(t.next_at(), None);
+    }
+
+    /// #1132: a palm coming down while the pen is near, or just after, is left out; a
+    /// finger already down goes on; touch Off takes nothing.
+    #[test]
+    fn palms_are_rejected_while_the_pen_is_near() {
+        let t = |phase| TouchEvent {
+            id: 1,
+            phase,
+            x: 10.0,
+            y: 10.0,
+            time_ms: 0,
+        };
+        assert!(takes(&t(TouchPhase::Down), "auto", false, 10_000));
+        assert!(
+            !takes(&t(TouchPhase::Down), "auto", true, 10_000),
+            "pen near"
+        );
+        assert!(
+            !takes(&t(TouchPhase::Down), "auto", false, 100),
+            "just after"
+        );
+        assert!(
+            takes(&t(TouchPhase::Move), "auto", true, 0),
+            "a finger down goes on"
+        );
+        assert!(takes(&t(TouchPhase::Up), "auto", true, 0));
+        assert!(
+            !takes(&t(TouchPhase::Move), "off", false, 10_000),
+            "touch off"
+        );
     }
 }

@@ -14,6 +14,7 @@ use krayumi_ui::theme::{alpha, hex};
 use krayumi_ui::ui::{Frame, Rect, id};
 
 use crate::shell::engine::frames::Thumb;
+use crate::shell::kit::POPOVER_RADIUS;
 use crate::state::{Action, Note, State, Workspace};
 
 // (the theme's colours: light or dark, as Settings says)
@@ -48,6 +49,8 @@ const NOTE_MENU: &str = "panel/note-menu";
 pub(crate) const LAYER_MENU: &str = "panel/layer-menu";
 pub(crate) const GROUP_MENU: &str = "panel/group-menu";
 const BLEND_MENU: &str = "panel/blend-menu";
+/// A layer's blend mode badge pressed (#1117): its blend modes and its opacity, right there.
+pub(crate) const MODE_POP: &str = "panel/layer-mode-pop";
 /// A group's own blend mode (its menu's item, the menu, pass-through's name).
 const GROUP_BLEND_MENU: &str = "panel/group-blend-menu";
 pub const GROUP_BLEND_ITEM: &str = "Blend mode…";
@@ -143,7 +146,7 @@ pub struct PanelState {
     pub sheet: Sheet,
     /// what the open right-click menu is for (a brush, colour, note or layer index, a
     /// group's id)
-    menu_for: usize,
+    pub(crate) menu_for: usize,
     /// the group picked in the layer list (its opacity shows instead of the layer's)
     pub group: Option<u32>,
     /// groups folded in the layer list
@@ -160,6 +163,12 @@ pub struct PanelState {
     pub(crate) drag: Option<LayerDrag>,
     drop_slot: Option<usize>,
     drag_ended: bool,
+    /// the layer swiped left in the Layers card (its painter id): its Lock, Duplicate and
+    /// Delete showing (#1129)
+    pub(crate) swiped: Option<u32>,
+    /// the chosen layer pressed again in the Layers card: its options to open beside the
+    /// card (#1129)
+    pub(crate) options_for: Option<usize>,
     /// the window (logical), to keep menus inside it
     pub screen: Rect,
     /// where the last right-click menu opened (tests aim at its items)
@@ -211,6 +220,8 @@ impl Default for PanelState {
             drag: None,
             drop_slot: None,
             drag_ended: false,
+            swiped: None,
+            options_for: None,
             screen: Rect::default(),
             #[cfg(test)]
             menu_at: Rect::default(),
@@ -622,19 +633,10 @@ pub fn floating_cards(f: &mut Frame, win: Rect, canvas: Rect, panel_shown: bool,
             let t = f.theme();
             f.block(r);
             f.name_rect(&format!("window/{name} card"), r);
-            f.put(
-                Quad::rect(r.x + 2.0, r.y + 8.0, r.w, r.h, alpha(t.ink, 0.14))
-                    .radius(22.0)
-                    .shadow(18.0),
-            );
-            f.put(
-                Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                    .radius(22.0)
-                    .border(1.0, t.line),
-            );
+            crate::shell::kit::glass(f, r, crate::shell::kit::WINDOW_RADIUS);
             // the title: moves it
             let bar = Rect::new(r.x, r.y, r.w - 80.0, CARD_TITLE);
-            let l = f.lay_out(name, &Style::body(14.0, t.ink).weight(700), None);
+            let l = f.lay_out(name, &Style::display(22.0, t.ink).weight(800), None);
             f.put_text(&l, r.x + 18.0, r.y + (CARD_TITLE - l.height) / 2.0);
             let res = f.interact(id(&format!("float/{name}/title")), bar);
             let p = f.pointer();
@@ -839,9 +841,10 @@ fn tab_bar(
     {
         let g = Rect::new(p.x - CARD_W / 2.0, p.y - 20.0, CARD_W, CARD_TITLE);
         f.overlay(|f| {
+            crate::shell::kit::glass(f, g, POPOVER_RADIUS);
             f.put(
-                Quad::rect(g.x, g.y, g.w, g.h, alpha(t.card, 0.9))
-                    .radius(18.0)
+                Quad::rect(g.x, g.y, g.w, g.h, [0.0; 4])
+                    .radius(POPOVER_RADIUS)
                     .border(1.5, t.coral),
             );
             let l = f.lay_out(tabs[i].0, &Style::body(14.0, t.ink).weight(700), None);
@@ -886,6 +889,39 @@ fn footer(f: &mut Frame, body: Rect, text: &str) -> f32 {
     let y = body.bottom() - laid.height;
     f.put_text(&laid, body.x, y);
     y
+}
+
+/// A hand-laid window's header, as [`kit::card`]'s: `title` in the display face and the ×
+/// named `close`, on one line inside the same padding. Returns the room under it, and
+/// whether the × was pressed.
+///
+/// [`kit::card`]: crate::shell::kit::card
+pub(crate) fn window_head(f: &mut Frame, r: Rect, title: &str, close: &str) -> (Rect, bool) {
+    let t = f.theme();
+    let (x, y, w) = (r.x + 28.0, r.y + 24.0, r.w - 56.0);
+    let l = f.lay_out(
+        title,
+        &Style::display(24.0, t.ink).weight(800),
+        Some(w - 48.0),
+    );
+    f.put_text(&l, x, y + (36.0 - l.height).max(0.0) / 2.0);
+    let shut = crate::shell::kit::close_button(f, close, Rect::new(x + w - 36.0, y, 36.0, 36.0));
+    (Rect::new(x, y + HEAD_H, w, r.h - 48.0 - HEAD_H), shut)
+}
+
+/// A window's title line and the gap under it.
+pub(crate) const HEAD_H: f32 = 36.0 + 16.0;
+
+/// What `build` lays out in a column with a gap of its own (`gap`), as one piece of the
+/// column it's in.
+pub(crate) fn column(f: &mut Frame, gap: f32, build: impl FnOnce(&mut Frame)) {
+    let r = f.remaining();
+    let mut h = 0.0;
+    f.column_in(Rect::new(r.x, r.y, r.w, 4000.0), gap, |f| {
+        build(f);
+        h = (f.remaining().y - r.y - gap).max(0.0);
+    });
+    let _ = f.alloc(0.0, h);
 }
 
 /// A list in `area`, `content_h(width)` tall: drawn as is when it fits, in a scroll area
@@ -1746,10 +1782,14 @@ fn swatch_dragged(f: &mut Frame, s: &mut State, i: usize, held: bool) {
                     f.overlay(|f| {
                         let t = f.theme();
                         f.put(
+                            Quad::rect(p.x - 14.0, p.y - 10.0, 28.0, 28.0, t.shadow(0.2))
+                                .radius(14.0)
+                                .shadow(8.0),
+                        );
+                        f.put(
                             Quad::rect(p.x - 14.0, p.y - 14.0, 28.0, 28.0, c)
                                 .radius(14.0)
-                                .border(2.0, t.card)
-                                .shadow(8.0),
+                                .border(2.0, t.card),
                         );
                     });
                 }
@@ -1959,9 +1999,9 @@ fn brushes_in(f: &mut Frame, body: Rect, s: &mut State) {
         "panel/steady",
         steady_r,
         if s.tool == crate::state::Tool::Eraser {
-            "Steady (eraser)"
+            "Smoothing (eraser)"
         } else {
-            "Steady lines"
+            "Smoothing"
         },
         &shown,
         &mut st,
@@ -2003,7 +2043,7 @@ const GLAZE: &str = "Glaze: one even opacity";
 fn paint_blend_row(f: &mut Frame, s: &mut State, r: Rect) {
     let t = f.theme();
     let eraser = s.tool == crate::state::Tool::Eraser;
-    let l = f.lay_out("Mode", &Style::body(13.0, t.ink).weight(600), None);
+    let l = f.lay_out("Blend mode", &Style::body(13.0, t.ink).weight(600), None);
     f.put_text(&l, r.x, r.y + (r.h - l.height) / 2.0);
     let bx = r.x + l.width + 12.0;
     let b = Rect::new(bx, r.y, (r.right() - bx).max(60.0), r.h);
@@ -2012,9 +2052,9 @@ fn paint_blend_row(f: &mut Frame, s: &mut State, r: Rect) {
         "Erases (no mode)".to_string()
     } else {
         let glaze = if crate::shell::engine::brushes::glazes(s) {
-            " · Glaze"
-        } else {
             ""
+        } else {
+            " · Builds up"
         };
         format!("{}{glaze} ▾", s.panel.paint_blend.label())
     };
@@ -2138,8 +2178,11 @@ pub enum Renaming {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LayerDrag {
     layer: u32,
+    x0: f32,
     y0: f32,
     moving: bool,
+    /// swiped sideways (the Layers card's quick actions): not a drag, nor a click
+    swiped: bool,
 }
 
 /// Whether a layer is being dragged in the list now.
@@ -2288,11 +2331,12 @@ fn layer_note(s: &State, i: usize) -> String {
     } else if l.text {
         "Text layer"
     } else if l.lines {
-        "Line layer"
+        "Vector layer"
     } else if l.kind == 'S' {
         "Static layer"
     } else {
-        "Cel layer"
+        // (the standard name, #1146: "Cel layer" is the timeline's word for its kind)
+        "Layer"
     };
     // drawing together: whose it is
     let shared = s.together.access.get(i).cloned().flatten();
@@ -2591,6 +2635,95 @@ fn layers(f: &mut Frame, body: Rect, s: &mut State) {
     layer_list(f, s, area, 48.0, 36.0, 4.0);
 }
 
+/// The blend mode badge's pop-up (#1117): the layer's opacity, then every blend mode in
+/// Photoshop's groups, the one it has ticked; a pick sets it at once.
+pub(crate) fn mode_pop(f: &mut Frame, s: &mut State) {
+    if !f.is_open(MODE_POP) {
+        return;
+    }
+    let i = s.panel.menu_for;
+    let Some(layer) = s.layers.get(i).cloned() else {
+        return;
+    };
+    let (x, y, h) = (
+        f.value("panel/mode-pop/x", 0.0),
+        f.value("panel/mode-pop/y", 0.0),
+        f.value("panel/mode-pop/h", 520.0),
+    );
+    let rect = Rect::new(x, y, 260.0, h);
+    let mut picked = None;
+    let mut opacity = s.sheet.tracks.get(i).map(|t| t.opacity);
+    f.popup_at(MODE_POP, rect, POPOVER_RADIUS, 14.0, 1.0, |f| {
+        let t = f.theme();
+        let l = f.lay_out(&layer.name, &Style::body(14.0, t.ink).weight(800), None);
+        let r = f.alloc(0.0, l.height);
+        f.put_text(&l, r.x, r.y);
+        if let Some(o) = opacity.as_mut() {
+            let sh = slider_height(f);
+            let sr = f.alloc(0.0, sh);
+            let mut v = (*o * 100.0).round();
+            let shown = format!("{v}%");
+            if slider(
+                f,
+                "panel/mode-pop/opacity",
+                sr,
+                "Opacity",
+                &shown,
+                &mut v,
+                0.0,
+                100.0,
+                1.0,
+            ) {
+                *o = v / 100.0;
+            }
+        }
+        let room = f.remaining();
+        let row = 30.0;
+        let groups = brush::Blend::GROUPS;
+        let content = groups
+            .iter()
+            .map(|g| g.len() as f32 * row + 9.0)
+            .sum::<f32>();
+        f.scroll_area("panel/mode-pop/list", room.h, content, |f| {
+            let top = f.alloc(0.0, content);
+            let mut yy = top.y;
+            for (gi, group) in groups.iter().enumerate() {
+                if gi > 0 {
+                    f.put(Quad::rect(top.x, yy + 4.0, top.w, 1.0, t.line));
+                    yy += 9.0;
+                }
+                for b in group.iter() {
+                    let on = *b == layer.blend;
+                    let text = if on {
+                        format!("✓  {}", b.label())
+                    } else {
+                        format!("    {}", b.label())
+                    };
+                    if crate::shell::kit::pill(
+                        f,
+                        &format!("panel/mode-pop/{}", b.label()),
+                        Rect::new(top.x, yy, top.w, row - 2.0),
+                        &text,
+                        krayumi_ui::ui::Kind::Ghost,
+                        true,
+                    ) {
+                        picked = Some(*b);
+                    }
+                    yy += row;
+                }
+            }
+        });
+    });
+    if let (Some(o), Some(tr)) = (opacity, s.sheet.tracks.get_mut(i)) {
+        tr.opacity = o;
+    }
+    if let Some(b) = picked
+        && let Some(l) = s.layers.get_mut(i)
+    {
+        l.blend = b;
+    }
+}
+
 /// The layers and groups as rows in `area` (scrolling when they don't fit): a press and
 /// move drags a layer (let go between rows: it goes there, joining that group; on a
 /// project's tab: a copy goes to that project), a click picks, a right-click opens the
@@ -2622,7 +2755,8 @@ pub(crate) fn layer_list(
         && !p.down
     {
         s.panel.drag = None;
-        s.panel.drag_ended = d.moving;
+        // (a swipe's release isn't a click on the row either)
+        s.panel.drag_ended = d.moving || d.swiped;
         let to_tab = crate::shell::tabs_ui::drop_target(s, p.x, p.y).filter(|_| d.moving);
         if let Some(t) = to_tab {
             s.tabs.send = Some((d.layer, t));
@@ -2700,6 +2834,8 @@ pub(crate) fn layer_list(
     );
     // (the click a drag ends with isn't a click on a row)
     s.panel.drag_ended = false;
+    // (a badge's pop-up, over the list it came from, #1117)
+    mode_pop(f, s);
 }
 
 /// A group's header: fold, name (double-click renames), its opacity, its eye. A click picks
@@ -2896,12 +3032,34 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     if res.held && p.pressed && s.panel.drag.is_none() && lid != 0 {
         s.panel.drag = Some(LayerDrag {
             layer: lid,
+            x0: p.x,
             y0: p.y,
             moving: false,
+            swiped: false,
         });
+    }
+    // (the Layers card: a swipe left shows its quick actions, one right puts them away,
+    // #1129; it's not a drag)
+    let quick = quick_actions_allowed(s, i);
+    if card_style()
+        && quick
+        && let Some(d) = &mut s.panel.drag
+        && d.layer == lid
+        && !d.moving
+        && !d.swiped
+        && (p.y - d.y0).abs() < 14.0
+    {
+        if d.x0 - p.x > SWIPE {
+            d.swiped = true;
+            s.panel.swiped = Some(lid);
+        } else if p.x - d.x0 > SWIPE && s.panel.swiped == Some(lid) {
+            d.swiped = true;
+            s.panel.swiped = None;
+        }
     }
     if let Some(d) = &mut s.panel.drag
         && d.layer == lid
+        && !d.swiped
         && (p.y - d.y0).abs() > 6.0
     {
         d.moving = true;
@@ -2937,6 +3095,12 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
         s.panel.group = None;
     } else if res.clicked && !moved {
         s.panel.layer_picks.clear();
+        let was_chosen = s.active_layer == i && s.panel.group.is_none();
+        // (a click on another row puts a swiped one's actions away)
+        let swiped_here = s.panel.swiped == Some(lid);
+        if !swiped_here {
+            s.panel.swiped = None;
+        }
         let again = s
             .panel
             .last_click
@@ -2950,6 +3114,9 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
         s.active_layer = i;
         if again {
             start_rename(s, Renaming::Layer(lid));
+        } else if card_style() && was_chosen && !swiped_here {
+            // (the chosen one pressed again: its options, beside the card, #1129)
+            s.panel.options_for = Some(i);
         }
     }
     let on = s.active_layer == i && s.panel.group.is_none();
@@ -3101,11 +3268,62 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     } else {
         eye.x
     };
+    // (the badge pressed: the layer's blend modes and opacity there, as Procreate's N, #1117)
+    if card {
+        let br = Rect::new(
+            badge_x - 4.0,
+            lr.y + lr.h / 2.0 - 14.0,
+            eye.x - badge_x + 2.0,
+            28.0,
+        );
+        let bname = format!("panel/layer/{i}/mode");
+        let bres = f.interact(id(&bname), br);
+        f.describe(
+            &bname,
+            krayumi_ui::a11y::Role::Button,
+            &format!("Blend mode and opacity: {}", blend_name(layer.blend)),
+        );
+        if bres.hovered {
+            f.tooltip(id(&bname), "Blend mode and opacity", br);
+        }
+        if bres.clicked {
+            s.active_layer = i;
+            s.panel.group = None;
+            s.panel.menu_for = i;
+            let sc = s.panel.screen;
+            let (w, h) = (260.0, 520.0f32.min(sc.h - 16.0));
+            let x = (br.right() - w).min(sc.right() - 8.0 - w).max(sc.x + 8.0);
+            let y = (br.bottom() + 6.0)
+                .min(sc.bottom() - 8.0 - h)
+                .max(sc.y + 8.0);
+            f.set_value("panel/mode-pop/x", x);
+            f.set_value("panel/mode-pop/y", y);
+            f.set_value("panel/mode-pop/h", h);
+            f.open(MODE_POP, x, y);
+        }
+    }
     let lock_shown = !card || layer.locked || shared.is_some();
     let lock = Rect::new(badge_x - 4.0 - 30.0, eye.y, 30.0, 30.0);
-    let text_end = if lock_shown { lock.x } else { badge_x };
+    // the picked layer's trash (a pen has no right-click): not on the last layer, nor on
+    // someone else's shared one
+    let trash_shown =
+        card && on && s.layers.len() > 1 && shared.as_ref().is_none_or(|a| a.mine || a.can_draw);
+    let trash = Rect::new(
+        if lock_shown { lock.x } else { badge_x } - 4.0 - 30.0,
+        eye.y,
+        30.0,
+        30.0,
+    );
+    let text_end = if trash_shown {
+        trash.x
+    } else if lock_shown {
+        lock.x
+    } else {
+        badge_x
+    };
     let text_w = (text_end - 4.0 - tx).max(0.0);
-    if s.panel.renaming == Some(Renaming::Layer(lid)) {
+    // (renamed in the timeline: the field is there, the panel shows the name)
+    if s.panel.renaming == Some(Renaming::Layer(lid)) && !s.strips.rename_here {
         rename_field(
             f,
             s,
@@ -3125,6 +3343,19 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
     }
     hit!(s, eye, "eye/{i}");
     hit!(s, lock, "lock/{i}");
+    if trash_shown {
+        hit!(s, trash, "trash/{i}");
+        if layer_icon(
+            f,
+            &format!("panel/trash/{i}"),
+            trash,
+            TRASH,
+            false,
+            "Delete layer",
+        ) {
+            s.actions.push(Action::Other(ops::DELETE_LAYER.into()));
+        }
+    }
     let (path, tip) = if layer.visible {
         (EYE, "Hide layer")
     } else {
@@ -3171,6 +3402,88 @@ fn layer_row(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
                 s.layers[i].locked = !layer.locked;
             }
         }
+    }
+    if card && s.panel.swiped == Some(lid) && quick_actions_allowed(s, i) {
+        swipe_actions(f, s, i, lr);
+    }
+}
+
+/// Whether a layer's quick actions (Lock, Duplicate, Delete) are this app's to do: not on
+/// someone else's shared layer it can't draw on (that asks for access instead), as the
+/// row's own lock and trash.
+fn quick_actions_allowed(s: &State, i: usize) -> bool {
+    let shared = s.together.access.get(i).cloned().flatten();
+    shared.as_ref().is_none_or(|a| a.mine || a.can_draw)
+}
+
+/// How far a row is swiped before its quick actions show.
+const SWIPE: f32 = 36.0;
+/// The quick actions' buttons' width.
+pub(crate) const SWIPE_W: f32 = 64.0;
+
+/// A swiped row's quick actions over its right end: Lock, Duplicate, Delete (#1129). Each
+/// is one step to undo.
+fn swipe_actions(f: &mut Frame, s: &mut State, i: usize, lr: Rect) {
+    use crate::shell::engine::frames::ops;
+    let t = f.theme();
+    let locked = s.layers.get(i).is_some_and(|l| l.locked);
+    // (key, label, icon, its colour, its ink)
+    type Act<'a> = (&'a str, &'a str, &'a str, [f32; 4], [f32; 4]);
+    let acts: [Act; 3] = [
+        (
+            "lock",
+            if locked { "Unlock" } else { "Lock" },
+            if locked { UNLOCKED } else { LOCK },
+            t.tablist,
+            t.ink,
+        ),
+        (
+            "duplicate",
+            "Duplicate",
+            "M8 8h12v12H8z M4 16V4h12",
+            t.tablist,
+            t.ink,
+        ),
+        ("delete", "Delete", TRASH, t.coral, t.on_coral),
+    ];
+    let w = SWIPE_W * acts.len() as f32;
+    let x0 = lr.right() - w;
+    // (over the row's right end: its own card behind them)
+    f.put(Quad::rect(x0, lr.y, w, lr.h, t.card).radius(10.0));
+    let mut picked = None;
+    for (k, (key, label, icon, bg, fg)) in acts.iter().enumerate() {
+        let b = Rect::new(
+            x0 + k as f32 * SWIPE_W + 2.0,
+            lr.y + 2.0,
+            SWIPE_W - 4.0,
+            lr.h - 4.0,
+        );
+        let name = format!("panel/swipe/{key}/{i}");
+        let res = f.interact(id(&name), b);
+        f.describe(&name, krayumi_ui::a11y::Role::Button, label);
+        let bg = if res.hovered { alpha(*bg, 0.85) } else { *bg };
+        f.put(Quad::rect(b.x, b.y, b.w, b.h, bg).radius(10.0));
+        f.icon(icon, b.x + (b.w - 18.0) / 2.0, b.y + 6.0, 18.0, *fg);
+        let l = f.lay_out(label, &Style::body(10.5, *fg).weight(700), None);
+        f.put_text(&l, b.x + (b.w - l.width) / 2.0, b.bottom() - 6.0 - l.height);
+        if res.clicked {
+            picked = Some(*key);
+        }
+    }
+    let Some(key) = picked else {
+        return;
+    };
+    s.panel.swiped = None;
+    // (what it does is done to this row's layer: it's made the chosen one first)
+    s.active_layer = i;
+    match key {
+        "lock" => {
+            if let Some(l) = s.layers.get_mut(i) {
+                l.locked = !l.locked;
+            }
+        }
+        "duplicate" => s.actions.push(Action::Other(ops::DUPLICATE_LAYER.into())),
+        _ => s.actions.push(Action::Other(ops::DELETE_LAYER.into())),
     }
 }
 
@@ -3661,12 +3974,6 @@ pub(crate) fn layer_menu_items(s: &State) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-/// Picks the layer menu's `item` for the active layer, as a click in its menu would.
-pub(crate) fn pick_layer_item(f: &mut Frame, s: &mut State, item: &str) {
-    s.panel.menu_for = s.active_layer;
-    f.pick(LAYER_MENU, item);
-}
-
 fn menu_items(s: &State, name: &str, i: usize) -> Option<(String, Vec<(String, String)>)> {
     // (an optional extra that's off: its items don't show)
     menu_items_all(s, name, i)
@@ -3858,7 +4165,7 @@ fn menu_items_all(s: &State, name: &str, i: usize) -> Option<(String, Vec<(Strin
             } else {
                 items.push(("Add mask".into(), String::new()));
             }
-            // a text or line layer made plain pixels (the current app's Rasterize /
+            // a text or vector layer made plain pixels (the current app's Rasterize /
             // Convert to pixels)
             if l.text {
                 // a title that animates (S23-T18)
@@ -3888,7 +4195,7 @@ fn menu_items_all(s: &State, name: &str, i: usize) -> Option<(String, Vec<(Strin
             if !(l.lines || l.text || l.adjust || l.fill || l.shape) {
                 items.push((crate::shell::engine::scan_lines::OPEN.into(), String::new()));
             }
-            items.push(("New line layer".into(), String::new()));
+            items.push(("New vector layer".into(), String::new()));
             items.push((crate::shell::engine::panels::OPEN.into(), String::new()));
             items.push((FILL_NEW.into(), String::new()));
             items.push((LINES_NEW.into(), String::new()));
@@ -4166,7 +4473,7 @@ pub(crate) fn layer_menu_picked(f: &mut Frame, s: &mut State, name: &str, i: usi
         "Delete mask" => op(s, ops::DELETE_MASK),
         "Add mask" => op(s, ops::ADD_MASK),
         "New group" => op(s, ops::NEW_GROUP),
-        "New line layer" => op(s, "Layer: new line layer"),
+        "New vector layer" => op(s, "Layer: new vector layer"),
         x if x == crate::shell::engine::panels::OPEN => op(s, x),
         crate::shell::engine::ink_over::ITEM => op(s, crate::shell::engine::ink_over::OP),
         crate::shell::engine::ink_over::OFF_ITEM => op(s, crate::shell::engine::ink_over::OFF_OP),
@@ -4680,6 +4987,8 @@ mod tests {
         ui: Ui,
         s: State,
         gpu: Gpu,
+        /// the rows drawn as the canvas-first Layers card's
+        card: bool,
     }
 
     fn harness(w: Workspace) -> Option<Harness> {
@@ -4694,9 +5003,18 @@ mod tests {
         let r = Renderer2d::new(&gpu).unwrap();
         let mut ui = Ui::new(1.0);
         ui.text.wait_for_fonts();
+        // (no motion: a card is where it ends up at once, whatever the time between passes)
+        ui.reduce_motion = true;
         let mut s = State::demo();
+        s.settings.reduce_motion = true;
         s.workspace = w;
-        let mut h = Harness { r, ui, s, gpu };
+        let mut h = Harness {
+            r,
+            ui,
+            s,
+            gpu,
+            card: false,
+        };
         h.pass();
         Some(h)
     }
@@ -4706,8 +5024,15 @@ mod tests {
         fn pass(&mut self) -> bool {
             let panel = layout::regions(W, H, self.s.workspace).panel;
             let s = &mut self.s;
+            let card = self.card;
             self.ui
-                .pass(&mut self.r, W, H, |f| build(f, panel, s))
+                .pass(&mut self.r, W, H, |f| {
+                    if card {
+                        in_card_style(|| build(f, panel, s))
+                    } else {
+                        build(f, panel, s)
+                    }
+                })
                 .is_some()
         }
         /// With `PP_SAVE` set (a folder), the window as it is now, as `<name>.png`.
@@ -4778,6 +5103,42 @@ mod tests {
             y += if *it == "-" { 9.0 } else { 32.0 };
         }
         panic!("no {entry}");
+    }
+
+    /// The Layers card: the picked layer's row has a trash button (a pen has no right-click)
+    /// that deletes it; the other rows have none, and the last layer keeps its own.
+    #[test]
+    fn the_picked_layers_trash_deletes_it() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        h.card = true;
+        h.click("tab/2");
+        let picked = h.s.active_layer;
+        assert!(
+            h.shown(&format!("trash/{picked}")),
+            "the picked row's trash"
+        );
+        let others = (0..h.s.layers.len()).filter(|i| *i != picked);
+        for i in others {
+            assert!(!h.shown(&format!("trash/{i}")), "row {i} has none");
+        }
+        h.click(&format!("trash/{picked}"));
+        assert!(
+            h.s.actions
+                .iter()
+                .any(|a| matches!(a, Action::Other(n) if n == crate::shell::engine::frames::ops::DELETE_LAYER)),
+            "deletes the layer: {:?}",
+            h.s.actions
+        );
+        // (one layer left: nothing to delete it for)
+        h.s.actions.clear();
+        h.s.layers.truncate(1);
+        h.s.sheet.tracks.truncate(1);
+        h.s.active_layer = 0;
+        h.pass();
+        h.pass();
+        assert!(!h.shown("trash/0"), "the last layer stays");
     }
 
     /// The brush creator: its sample stroke comes, the try-it canvas paints, Save keeps the
@@ -5022,7 +5383,7 @@ mod tests {
         assert!(h.s.branches.compare.is_some());
     }
 
-    /// Check my drawing's card with both kinds of results, and Settings › Drawing checks.
+    /// Drawing review's card with both kinds of results, and Settings › Drawing checks.
     #[test]
     fn the_check_card_and_its_settings_draw() {
         use crate::ai::{AiFix, AiReport, AiSettings, Provider};
@@ -5283,6 +5644,57 @@ mod tests {
             h.ui.rect_of("stroke/taper").is_some(),
             "the brush's settings show"
         );
+        // Refine edge, in the design's window: its sliders and footer
+        h.s.dialogs.stroke = Default::default();
+        h.s.dialogs.refine.show();
+        pass(&mut h);
+        pass(&mut h);
+        h.save("refine-window");
+        assert!(h.s.dialogs.refine.open);
+        assert!(h.ui.rect_of("refine/done").is_some(), "its Done");
+    }
+
+    /// View › New view opens its window (#1161): Follow the frame off keeps this frame,
+    /// Remove view 2 goes back to one view.
+    #[test]
+    fn the_new_view_window_sets_the_second_view() {
+        let Some(mut h) = harness(Workspace::Draw) else {
+            return;
+        };
+        let win = Rect::new(0.0, 0.0, W, H);
+        let pass = |h: &mut Harness| {
+            let s = &mut h.s;
+            h.ui.pass(&mut h.r, W, H, |f| {
+                crate::shell::views_ui::settings(f, win, win, s)
+            });
+        };
+        let click = |h: &mut Harness, name: &str| {
+            let b = h.ui.rect_of(name).unwrap_or_else(|| panic!("{name} shows"));
+            h.ui.pointer_moved(b.x + b.w / 2.0, b.y + b.h / 2.0);
+            pass(h);
+            h.ui.pointer_button(true);
+            pass(h);
+            h.ui.pointer_button(false);
+            pass(h);
+        };
+        crate::shell::header::view_item(&mut h.s, crate::shell::views_ui::ITEM);
+        assert!(h.s.split.as_ref().is_some_and(|sp| sp.panel), "it opens");
+        pass(&mut h);
+        pass(&mut h);
+        h.save("new-view-window");
+        assert_eq!(
+            h.s.split.as_ref().unwrap().other_frame,
+            None,
+            "it follows at first"
+        );
+        click(&mut h, "new-view/follow");
+        assert_eq!(
+            h.s.split.as_ref().unwrap().other_frame,
+            Some(h.s.frame),
+            "this frame kept"
+        );
+        click(&mut h, "new-view/remove");
+        assert!(h.s.split.is_none(), "one view again");
     }
 
     /// The Gamut mask window draws; clicks on its wheel add a shape's points, Finish shape
@@ -5362,15 +5774,67 @@ mod tests {
             h.s.settings.device_maps.is_empty(),
             "the usual layout, not saved"
         );
+        // (scrolled into view: the page's rows above put the device's below the fold)
+        let reveal = |h: &mut Harness, name: &str| {
+            for _ in 0..40 {
+                let r = h.ui.rect_of(name).expect(name);
+                let v =
+                    h.ui.rect_of("settings/section/scroll/bar")
+                        .expect("the page's scroll bar");
+                let mid = r.y + r.h / 2.0;
+                if mid > v.y + 4.0 && mid < v.bottom() - 4.0 {
+                    return r;
+                }
+                h.ui.pointer_moved(v.x - 200.0, v.y + v.h / 2.0);
+                pass(h);
+                h.ui.scrolled(if mid >= v.bottom() - 4.0 {
+                    160.0
+                } else {
+                    -160.0
+                });
+                for _ in 0..30 {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    pass(h);
+                }
+            }
+            panic!("{name} never came into view");
+        };
         // A (the first row) → Eyedropper
-        let b =
-            h.ui.rect_of("dialog/settings/device-map/0")
-                .expect("A's action");
+        let b = reveal(&mut h, "dialog/settings/device-map/0");
         click(&mut h, b);
+        h.save("settings-input-devices-list");
+        // Escape puts the list away, not Settings; its button opens and closes it
+        let key = |h: &mut Harness, name: &str, text: Option<&str>| {
+            h.ui.key(krayumi_ui::ui::Key {
+                name: name.into(),
+                text: text.map(String::from),
+                ctrl: false,
+                shift: false,
+                alt: false,
+            });
+            pass(h);
+            pass(h);
+        };
+        assert_eq!(h.s.devices.choosing, Some(0));
+        key(&mut h, "Escape", None);
+        assert_eq!(h.s.devices.choosing, None);
+        assert!(h.s.dialogs.settings.open, "Settings stays");
+        click(&mut h, b);
+        assert_eq!(h.s.devices.choosing, Some(0));
+        click(&mut h, b);
+        assert_eq!(h.s.devices.choosing, None, "its button again closes it");
+        // a search, then a click on what it found (over the rows of the page under it)
+        click(&mut h, b);
+        for c in ["e", "y", "e", "d"] {
+            key(&mut h, c, Some(c));
+        }
+        assert_eq!(h.s.devices.find, "eyed");
+        h.save("settings-input-devices-search");
         let item =
             h.ui.rect_of("dialog/settings/device-action/picker")
-                .expect("the actions under it");
+                .expect("found");
         click(&mut h, item);
+        assert_eq!(h.s.devices.choosing, None);
         let l = &h.s.settings.device_maps["Xbox controller 1"];
         assert_eq!(l[0].control, "button:0");
         assert_eq!(l[0].action, "picker");
@@ -5389,13 +5853,14 @@ mod tests {
         pass(&mut h);
         pass(&mut h);
         h.save("settings-input-devices-choose");
-        let item =
-            h.ui.rect_of("dialog/settings/device-action/fill")
-                .expect("what it does: asked at once");
-        click(&mut h, item);
+        // (asked at once what it does: typed, and Enter)
+        for c in ["g", "r", "a", "d"] {
+            key(&mut h, c, Some(c));
+        }
+        key(&mut h, "Return", None);
         let l = &h.s.settings.device_maps["Xbox controller 1"];
         assert_eq!(l[0].control, "button:10");
-        assert_eq!(l[0].action, "fill");
+        assert_eq!(l[0].action, "gradient");
         h.save("settings-input-devices-own");
         // the card
         h.s.dialogs.settings.open = false;
@@ -5882,15 +6347,9 @@ mod tests {
                 h.s.mannequin.popped = false;
                 h.s.mannequin.close = Default::default();
             }
-            // 3D figures: the Figure tab lists yours; picking one poses it
+            // the 3D anime figures are hidden (only the wooden mannequin): the Figure tab
+            // has no Built-in or Yours rows
             {
-                use crate::shell::engine::mannequin::model;
-                let bytes = std::env::var("KRAYUMI_TEST_VRM")
-                    .ok()
-                    .and_then(|p| std::fs::read(p).ok())
-                    .unwrap_or_else(model::tests::tiny_vrm);
-                let (id, _) = model::add_figure(&bytes).unwrap();
-                h.s.mannequin.figures = None;
                 h.s.mannequin.spec = crate::shell::engine::mannequin::Spec::of(
                     crate::shell::engine::mannequin::rig::Figure::Woman,
                 );
@@ -5899,71 +6358,14 @@ mod tests {
                 for _ in 0..2 {
                     mm(&mut h);
                 }
-                h.save("mannequin-figures");
-                click(&mut h, "mannequin/model-1");
-                let want = format!("{}{id}", crate::shell::engine::mannequin::FIGURE_OP);
+                assert!(h.ui.rect_of("mannequin/builtin-0").is_none());
+                assert!(h.ui.rect_of("mannequin/model-0").is_none());
                 assert!(
-                    h.s.actions
-                        .iter()
-                        .any(|a| matches!(a, crate::state::Action::Other(o) if *o == want)),
-                    "picking the figure asks for {want}"
+                    h.ui.rect_of("mannequin/proportions-0").is_some(),
+                    "the wooden figure's own rows"
                 );
-                // posed with it: the pose room, the figure's tab with its licence
-                h.s.mannequin.spec.model = id.clone();
-                h.s.mannequin.popped = true;
-                for _ in 0..2 {
-                    mm(&mut h);
-                }
-                h.save("mannequin-figure-room");
-                assert!(h.ui.rect_of("mannequin/forget-figure").is_some());
                 h.s.mannequin.tab = 0;
-                h.s.mannequin.picked = Some(body::L_ELBOW);
-                for _ in 0..2 {
-                    mm(&mut h);
-                }
-                h.save("mannequin-figure-posing");
-                // its Face tab: a mood, the eyes dragged to look aside
-                h.s.mannequin.tab = 3;
-                for _ in 0..2 {
-                    mm(&mut h);
-                }
-                assert_eq!(h.s.mannequin.tab, 3, "the Face tab's there");
-                click(&mut h, "mannequin/mood-1");
-                assert!(h.s.mannequin.spec.face("happy") > 0.0, "happy on");
-                h.save("mannequin-face-tab");
-                let pad = h.ui.rect_of("mannequin/gaze").expect("the eyes' pad");
-                h.ui.pointer_moved(pad.x + pad.w / 2.0, pad.y + pad.h / 2.0);
-                mm(&mut h);
-                h.ui.pointer_button(true);
-                mm(&mut h);
-                h.ui.pointer_moved(pad.right() - 4.0, pad.y + 6.0);
-                mm(&mut h);
-                h.ui.pointer_button(false);
-                mm(&mut h);
-                let g = h.s.mannequin.spec.gaze;
-                assert!(
-                    g[0] > 0.8 && g[1] > 0.8,
-                    "looking to its left and up: {g:?}"
-                );
-                assert!(h.s.mannequin.faced > 0);
-                // the face close
-                let d = h.s.mannequin.shown.as_ref().unwrap().drawn.clone();
-                let &(_, x, y) = d.joints.iter().find(|(j, ..)| *j == body::HEAD).unwrap();
-                let [_, _, vw, vh] = h.s.mannequin.area;
-                h.s.mannequin.close = Default::default();
-                h.s.mannequin.close =
-                    h.s.mannequin
-                        .close
-                        .onto(4.0, [x - vw / 2.0, y - 40.0 - vh / 2.0]);
-                for _ in 0..2 {
-                    mm(&mut h);
-                }
-                h.save("mannequin-figure-face");
-                h.s.mannequin.close = Default::default();
-                h.s.mannequin.tab = 0;
-                h.s.mannequin.popped = false;
                 h.s.mannequin.spec = Default::default();
-                model::forget(&id);
             }
             h.s.mannequin.open = false;
         }
@@ -6035,7 +6437,7 @@ mod tests {
         }
         h.save("help-preview");
         h.s.settings.reduce_motion = true;
-        h.s.help.player.restart();
+        h.s.help.player = Default::default();
         for _ in 0..2 {
             let s = &mut h.s;
             h.ui.pass(&mut h.r, W, H, |f| crate::shell::dialogs::build(f, win, s));
@@ -7023,7 +7425,16 @@ mod tests {
         let off = (last + 16.0 + 6.0) - (top + 300.0);
         h.click_at(m.x + 30.0, color - off.max(0.0));
         assert_eq!(h.s.panel.paint_blend, brush::Blend::Color);
-        // Glaze: the brush keeps it, and the button says so
+        // every brush glazes unless Build up is picked (#1142); the brush keeps either
+        assert!(
+            crate::shell::engine::brushes::glazes(&h.s),
+            "glazes at first"
+        );
+        h.click("paint-blend");
+        let m = h.s.panel.menu_at;
+        let top = m.y.clamp(8.0, H - 300.0 - 8.0);
+        h.click_at(m.x + 30.0, entry_y(top, &all, BUILD_UP));
+        assert!(!crate::shell::engine::brushes::glazes(&h.s), "builds up");
         h.click("paint-blend");
         let m = h.s.panel.menu_at;
         let top = m.y.clamp(8.0, H - 300.0 - 8.0);

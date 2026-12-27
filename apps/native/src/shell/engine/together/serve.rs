@@ -28,6 +28,8 @@ use crate::state::State;
 /// The window's side of the canvas the session sees.
 #[derive(Default)]
 pub struct Window {
+    /// the drawing others last drew on
+    pub last_put: Option<u32>,
     /// the session's timeline as it was last put in (all of it)
     pub full_tl: Option<Timeline>,
     /// each layer's look as the session set it
@@ -958,6 +960,8 @@ pub fn serve(e: &mut Engine, s: &mut State, r: Req) -> Resp {
         Req::NewDrawing => Resp::U32(e.painter.new_drawing()),
         Req::LayerOfDrawing(d) => Resp::OptU32(layer_of_drawing(e, s, d)),
         Req::Packed(d) => {
+            // (the drawing whole: a GPU stroke's last tiles in)
+            e.gpu_late_now();
             let exact: Vec<((i32, i32), Arc<_>)> = e
                 .frames
                 .store
@@ -1313,6 +1317,7 @@ fn put(
         e.together.stats.deferred += 1;
         return false;
     }
+    e.together.win.last_put = Some(d);
     let n = set.len() + clear.len();
     let in_painter = e.painter.has_drawing(d);
     let kept = e.frames.store.drawings.get(&d).cloned();

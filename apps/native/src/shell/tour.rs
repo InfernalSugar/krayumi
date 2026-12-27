@@ -101,7 +101,7 @@ pub enum Wait {
     Hosed,
     /// a sketchbook with drawings far apart, fitted
     Sketched,
-    /// Check my drawing run
+    /// Drawing review run
     Checked,
     /// a stroke changed in History › Strokes
     PastChanged,
@@ -125,10 +125,6 @@ pub enum Wait {
     Reached,
     /// a body's hand posed (a ready-made hand pose or curled), and a guide placed
     Fisted,
-    /// a guide of a 3D figure placed
-    Figured,
-    /// a 3D figure's face set, and a guide placed
-    Faced,
     /// the pose room opened in its own window, and a guide placed
     Windowed,
     /// a chibi (under 4 heads tall) placed as a guide and drawn over
@@ -175,17 +171,19 @@ pub enum Wait {
     LinesColoured,
     /// a manga page of at least three panels
     Panels,
+    /// a page laid out as at least three boxes in the Manga panels pop-up
+    PanelBoxes,
     /// a steady-lines preset picked, then a stroke drawn
     SteadyPreset,
     /// Ink over the rough used, a stroke inked, and the rough put back
     InkedOver,
-    /// a picture converted to a line layer
+    /// a picture converted to a vector layer
     ScanConverted,
     /// Fill all regions filled some areas
     Flatted,
     /// an area selected with the wand's Lines from reference
     WandLines,
-    /// Draw together open
+    /// Live collaboration open
     Together,
     /// Settings open at this section (`dialogs::SECTIONS`)
     SettingsAt(usize),
@@ -310,7 +308,7 @@ pub const TOURS: &[Tour] = &[
     },
     Tour {
         id: "review",
-        title: "Review & Draw together",
+        title: "Review & Live collaboration",
         about: "Leaving notes on frames, and drawing with others live.",
         steps: review,
     },
@@ -329,7 +327,7 @@ pub const TOURS: &[Tour] = &[
     Tour {
         id: "whats-new",
         title: "What's new",
-        about: "The latest additions: sketchbooks, branches, project tabs, changing the past, the colour mixer, thick paint, Check my drawing, and practice for everything.",
+        about: "The latest additions: sketchbooks, branches, project tabs, changing the past, the colour mixer, thick paint, Drawing review, and practice for everything.",
         steps: whats_new,
     },
 ];
@@ -345,8 +343,8 @@ fn first_steps() -> Vec<Step> {
         ),
         step(
             Element("tools/Brush"),
-            "The tool rail",
-            "Your tools are down this side. Pick the Brush (or press B).",
+            "Your brush",
+            "Tap the Brush at the top right to draw with it (or press B).",
             Wait::Tool(Tool::Brush),
         ),
         step(
@@ -360,6 +358,13 @@ fn first_steps() -> Vec<Step> {
             "Brushes",
             "Open the Brushes tab and pick another brush, then try it on the canvas.",
             Wait::Brush,
+        ),
+        // (Simple mode has no brush pill: its size and opacity are taught here, #1113)
+        step(
+            Element("panel/size"),
+            "Size and opacity",
+            "Slide the bars on the left edge: the top one makes the brush bigger or smaller, the one under it lighter or stronger. Then draw a stroke.",
+            Wait::Drew,
         ),
         step(
             Element("tools/swatch"),
@@ -459,7 +464,7 @@ fn drawing() -> Vec<Step> {
         step(
             Nothing,
             "More to draw with",
-            "Smudge, Clone, Gradient, the Pen path, Liquify, Guides and reference pictures are all in Help (F1). Enjoy!",
+            "Smudge, Clone, Gradient, the Pen tool, Liquify, Guides and reference pictures are all in Help (F1). Enjoy!",
             Wait::Next,
         ),
     ]
@@ -475,7 +480,7 @@ fn colour() -> Vec<Step> {
             .about("colour.palettes"),
         step(PanelTab("Layer"), "Blend modes", "Draw on two layers, then right-click the top one › Blend mode… › Multiply.", Wait::Blend)
             .about("layers.blend"),
-        step(Element("region/canvas"), "Adjust", "Press Ctrl+U: turn the hue, brightness, curves, or a filter, watching the canvas.", Wait::Adjust)
+        step(Element("region/canvas"), "Adjustments", "Press Ctrl+U: turn the hue, brightness, curves, or a filter, watching the canvas.", Wait::Adjust)
             .about("colour.adjustments"),
         step(Element("tools/Fill"), "Colorize", "With line art, the Fill's settings have Colorize mask: scribble hints and the areas fill themselves.", Wait::Next)
             .about("colour.colorize"),
@@ -588,7 +593,7 @@ fn review() -> Vec<Step> {
         .about("review.workspace"),
         step(
             Element("header/together"),
-            "Draw together",
+            "Live collaboration",
             "Start a session and share its code: others draw with you, live.",
             Wait::Next,
         )
@@ -641,7 +646,7 @@ fn whats_new() -> Vec<Step> {
             .about("layers.thick-paint"),
         step(Element("region/canvas"), "On the canvas", "Right-click › More › Pose mannequin… gives a figure to draw over. The View menu has the Navigator, a second view and the moodboard; File › Project settings… turns on pixel art.", Wait::Next)
             .about("guides.mannequin"),
-        step(Element("header/help/button"), "Check my drawing", "Ctrl+Shift+K checks your drawing with maths: off until you turn it on in Settings › Drawing checks. An AI critique is there too, only with your own account or key.", Wait::Next)
+        step(Element("header/help/button"), "Drawing review", "Ctrl+Shift+K checks your drawing with maths: off until you turn it on in Settings › Drawing checks. An AI critique is there too, only with your own account or key.", Wait::Next)
             .about("drawing.check"),
         step(Element("header/help/button"), "Help for everything", "Every feature now has a practice task: Help › Practice… has twelve sets. Updates come by themselves (Help › About Krayumi › Check now).", Wait::Next)
             .about("start.practice"),
@@ -767,12 +772,19 @@ pub fn note_action(s: &mut State, a: &Action) {
     did(s, format!("act:{what}"));
 }
 
-/// A practice set: its id, title, and tasks (steps that check the project).
+/// A practice set: its id, title, and tasks (steps that check the project); its group in
+/// the list ([`GROUPS`]), what you can do after it, and whether it's animation's (#1141).
 pub struct Set {
     pub id: &'static str,
     pub title: &'static str,
     pub tasks: fn() -> Vec<Step>,
+    pub group: usize,
+    pub after: &'static str,
+    pub animation: bool,
 }
+
+/// Practice's groups, in the list's order.
+pub const GROUPS: [&str; 3] = ["Basics", "Your tools", "Going further"];
 
 /// The practice sets, in the list's order.
 pub const SETS: &[Set] = &[
@@ -780,66 +792,105 @@ pub const SETS: &[Set] = &[
         id: "drawing",
         title: "Drawing basics",
         tasks: practice_drawing,
+        group: 0,
+        after: "Draw, pick colours and brushes, and undo with confidence.",
+        animation: false,
     },
     Set {
         id: "layers",
         title: "Layers",
         tasks: practice_layers,
+        group: 0,
+        after: "Keep parts of a drawing apart, so each can change on its own.",
+        animation: false,
     },
     Set {
         id: "selections",
         title: "Selections",
         tasks: practice_selections,
+        group: 1,
+        after: "Pick part of a drawing to move, fill or change it.",
+        animation: false,
     },
     Set {
         id: "bounce",
         title: "Animate a bounce",
         tasks: practice_bounce,
+        group: 2,
+        after: "Make a ball bounce: your first animation.",
+        animation: true,
     },
     Set {
         id: "timing",
         title: "Timing and the timeline",
         tasks: practice_timing,
+        group: 2,
+        after: "Time an animation with the timeline and its frames.",
+        animation: true,
     },
     Set {
         id: "shapes-text",
         title: "Shapes and text",
         tasks: practice_shapes,
+        group: 1,
+        after: "Draw clean shapes and add lettering.",
+        animation: false,
     },
     Set {
         id: "symmetry",
         title: "Symmetry and guides",
         tasks: practice_symmetry,
+        group: 1,
+        after: "Draw both halves at once and keep things straight with guides.",
+        animation: false,
     },
     Set {
         id: "colour",
         title: "Colour",
         tasks: practice_colour,
+        group: 0,
+        after: "Mix, keep and swap colours as you paint.",
+        animation: false,
     },
     Set {
         id: "cel",
         title: "Cel-shade a character",
         tasks: practice_cel,
+        group: 2,
+        after: "Colour a character with flat colour and cel shading.",
+        animation: false,
     },
     Set {
         id: "review",
         title: "Review notes",
         tasks: practice_review,
+        group: 2,
+        after: "Leave and answer notes on a shared drawing.",
+        animation: true,
     },
     Set {
         id: "artboards-3d",
         title: "Artboards and 3D",
         tasks: practice_boards,
+        group: 2,
+        after: "Lay out boards and pose 3D models to draw from.",
+        animation: true,
     },
     Set {
         id: "getting-around",
         title: "Getting around",
         tasks: practice_around,
+        group: 0,
+        after: "Zoom, turn and move the canvas without thinking about it.",
+        animation: false,
     },
     Set {
         id: "files",
         title: "Files, settings and help",
         tasks: practice_files,
+        group: 2,
+        after: "Save, export, find settings and ask Help.",
+        animation: false,
     },
 ];
 
@@ -1394,6 +1445,62 @@ fn practice_files() -> Vec<Step> {
             "File › Post to the community….",
         ),
         task(
+            "The monthly challenge",
+            "On the start page, open Community › Challenge.",
+            Wait::Did(&["hub:challenge"]),
+            "start.challenge",
+            "Community is in the start page's side menu; Challenge is its last tab.",
+        ),
+        task(
+            "The start page",
+            "Open the start page and visit Practice in its side menu.",
+            Wait::Did(&["hub:practice"]),
+            "start.hub",
+            "The coral mark, top left, then Practice in the side menu.",
+        ),
+        task(
+            "Resources",
+            "Open Resources, then a pack's page.",
+            Wait::Did(&["hub:pack"]),
+            "start.resources",
+            "Start page › Resources › click a pack's picture.",
+        ),
+        task(
+            "My Library",
+            "Open My Library and show only Official packs.",
+            Wait::Did(&["hub:official"]),
+            "start.library",
+            "Start page › My Library › Official.",
+        ),
+        task(
+            "A pack's page",
+            "Open a pack's own page.",
+            Wait::Did(&["hub:pack"]),
+            "start.pack",
+            "Click a pack in Resources, My Library or the Hub.",
+        ),
+        task(
+            "Community",
+            "Open Community and go to the next post.",
+            Wait::Did(&["hub:next post"]),
+            "start.community",
+            "Start page › Community, then Down (or drag the post up).",
+        ),
+        task(
+            "Post your work",
+            "Open Post your work.",
+            Wait::Did(&["hub:post your work"]),
+            "start.post",
+            "Start page › Community › + Post your work.",
+        ),
+        task(
+            "Notifications",
+            "Open the bell.",
+            Wait::Did(&["hub:bell"]),
+            "start.bell",
+            "The bell, top right of the start page.",
+        ),
+        task(
             "Share link",
             "Open Share link.",
             Wait::Did(&["file:Share link…"]),
@@ -1427,6 +1534,13 @@ fn practice_files() -> Vec<Step> {
             Wait::Did(&["actions:folder"]),
             "file.actions-folder",
             "Record an action first, then On a folder of pictures… under it, and pick a folder.",
+        ),
+        task(
+            "Keys for actions",
+            "Give an action a key in File › Actions…, then press it.",
+            Wait::Did(&["actions:key"]),
+            "file.action-keys",
+            "Record an action first, then Give it a key… under it, press a key, and press it again with the window closed.",
         ),
         task(
             "Project settings",
@@ -1516,6 +1630,13 @@ fn practice_files() -> Vec<Step> {
             "File › Settings… › Account; then each kind where it belongs (Colour's Mask menu, Starters…).",
         ),
         task(
+            "Grid round the canvas",
+            "Open Settings › General and switch Grid round the canvas off and on again.",
+            Wait::SettingsAt(0),
+            "settings.desk-grid",
+            "File › Settings… › General, under Around the canvas.",
+        ),
+        task(
             "Looks",
             "Open Settings › General and find Colour scheme, Behind the page and Paper look.",
             Wait::SettingsAt(0),
@@ -1579,11 +1700,18 @@ fn practice_files() -> Vec<Step> {
             "File › Settings… › Plugins › Add the sample action, switch it On, then File › Scripts › Show every layer.",
         ),
         task(
+            "Signed plugins",
+            "Add a plugin in Settings › Plugins and read whether it's signed.",
+            Wait::Did(&["plugin:added"]),
+            "settings.signed-plugins",
+            "File › Settings… › Plugins › Add a plugin… (or a sample), then read the line under it.",
+        ),
+        task(
             "Interface",
-            "Open Settings › Features and find Interface: Canvas first or Classic.",
+            "Open Settings › Features: the extras you can switch on or off.",
             Wait::SettingsAt(9),
             "settings.interface",
-            "Project menu (or File) › Settings… › Features.",
+            "Actions (the project's name, top left) › Prefs › All settings › Features.",
         ),
         task(
             "Simple mode",
@@ -1623,9 +1751,16 @@ fn practice_files() -> Vec<Step> {
         task(
             "Command palette",
             "Press Ctrl+Space, type gaus and press Enter: Gaussian blur opens on your layer.",
-            Wait::Did(&["act:Adjust the layer: gaussian"]),
+            Wait::Did(&["act:Adjustments: gaussian"]),
             "start.command-palette",
             "Ctrl+Space anywhere in the studio.",
+        ),
+        task(
+            "Swipe to find",
+            "Open Quick find, bring up its on-screen keyboard and swipe a word across the letters.",
+            Wait::Did(&["palette:swiped"]),
+            "start.quick-find-keyboard",
+            "Ctrl+Space, then the keyboard button at the right of the pill.",
         ),
         task(
             "Help",
@@ -1719,10 +1854,10 @@ fn practice_drawing() -> Vec<Step> {
         ),
         task(
             "Anime proportions",
-            "Draw a face, open Check my drawing, pick Teen and mark the face: fix what it finds.",
+            "Draw a face, open Drawing review, pick Teen and mark the face: fix what it finds.",
             Wait::Proportions,
             "drawing.proportions",
-            "Help › Check my drawing › Proportions › Mark the face, then tap the points it asks for.",
+            "Help › Drawing review › Proportions › Mark the face, then tap the points it asks for.",
         ),
         task(
             "Check your drawing",
@@ -1743,7 +1878,7 @@ fn practice_drawing() -> Vec<Step> {
             "Pick another colour and draw with it.",
             Wait::Colour,
             "colour.palettes",
-            "Click the colour circle at the bottom of the tool rail, or a colour in the Colour tab.",
+            "Tap the colour circle at the top right, then a colour in its card.",
         ),
         task(
             "Leaves in one stroke",
@@ -1816,20 +1951,6 @@ fn practice_drawing() -> Vec<Step> {
             "The hand's tip is the dot at the knuckles; its poses replace the body's in the Pose tab.",
         ),
         task(
-            "A 3D figure",
-            "Pick a built-in figure on Pose mannequin's Figure tab (or add your own VRoid character), pose it, Place as guide and draw over it on a new layer.",
-            Wait::Figured,
-            "guides.pose-figures",
-            "Figure tab › Built-in, or Yours › Add a VRoid figure….",
-        ),
-        task(
-            "Make a face",
-            "Pose a 3D figure, give it a mood or aim its eyes on the Face tab, Place as guide and draw the face over it on a new layer.",
-            Wait::Faced,
-            "guides.pose-faces",
-            "The Face tab shows next to Camera when a 3D figure is posed.",
-        ),
-        task(
             "Pose on the side",
             "Open Pose mannequin in its own window (Own window), pose there, Place as guide, then draw over it on a new layer in the main window.",
             Wait::Windowed,
@@ -1855,14 +1976,14 @@ fn practice_drawing() -> Vec<Step> {
             "Pick a colour from your drawing with the Eyedropper, then paint with it.",
             Wait::Tool(Tool::Eyedropper),
             "tool.eyedropper",
-            "Eyedropper is on the tool rail (I); click on a colour you painted.",
+            "Tap Tools at the top right, then the Eyedropper, and tap a colour you painted (or press I).",
         ),
         task(
             "Snap a box",
             "Draw a rectangle and hold still until it snaps, make it a Square and back, then a Box.",
             Wait::Did(&["act:Shape: solid"]),
             "drawing.quickshape",
-            "Keep the pen on the canvas at the end of the stroke; the Edit shape bar shows at the top.",
+            "Keep the pen on the canvas at the end of the stroke until the ring round the tip fills; the Edit shape bar shows beside the shape.",
         ),
         task(
             "Turn a box in 3D",
@@ -1904,21 +2025,21 @@ fn practice_drawing() -> Vec<Step> {
             "Pick Smudge and push the edge of a stroke.",
             Wait::Tool(Tool::Smudge),
             "tool.smudge",
-            "Smudge is on the tool rail (S).",
+            "Tap Tools at the top right, then Smudge (or press S).",
         ),
         task(
             "Clone a part",
             "Pick Clone / heal, Alt+click a part of your drawing, then paint somewhere else to copy it there.",
             Wait::Tool(Tool::Clone),
             "tool.clone",
-            "Clone / heal is on the tool rail (J).",
+            "Tap Tools at the top right, then Clone / heal (or press J).",
         ),
         task(
             "Heal a spot",
             "Pick Clone / heal, choose Spot heal in its settings, and brush over a speck or a stray line.",
             Wait::Healed(0),
             "tool.spot-heal",
-            "Clone / heal is on the tool rail (J); Spot heal is in its settings.",
+            "Tap Tools at the top right, then Clone / heal (or press J); Spot heal is in its settings.",
         ),
         task(
             "Patch a mark",
@@ -1939,14 +2060,14 @@ fn practice_drawing() -> Vec<Step> {
             "Pick the Pen, click a few corners, close the path on its first point, and fill it.",
             Wait::Tool(Tool::Pen),
             "tool.pen",
-            "Pen path is on the tool rail (P).",
+            "Tap Tools at the top right, then Pen tool (or press P).",
         ),
         task(
             "Push a line",
             "Pick Liquify and push part of a line sideways.",
             Wait::Tool(Tool::Liquify),
             "tool.liquify",
-            "Liquify is on the tool rail (K).",
+            "Tap Tools at the top right, then Liquify (or press K).",
         ),
         task(
             "Brush size",
@@ -2046,6 +2167,13 @@ fn practice_layers() -> Vec<Step> {
             "Right-click a layer in the Layer tab › Manga panels… › Make a page, then drag across the canvas.",
         ),
         task(
+            "Panels as boxes",
+            "In Manga panels, lay out at least three boxes (move, size, add or split them), then Make the page.",
+            Wait::PanelBoxes,
+            "layers.manga-panel-boxes",
+            "Right-click a layer in the Layer tab › Manga panels…, then drag the boxes on the page picture.",
+        ),
+        task(
             "Ink over a rough",
             "Draw a rough, use Ink over the rough on its layer, ink a line over it, then Put the rough back.",
             Wait::InkedOver,
@@ -2054,10 +2182,10 @@ fn practice_layers() -> Vec<Step> {
         ),
         task(
             "Pixels to lines",
-            "Draw something in pixels (or import a scan), then convert its layer to a line layer.",
+            "Draw something in pixels (or import a scan), then convert its layer to a vector layer.",
             Wait::ScanConverted,
             "layers.convert-to-lines",
-            "Right-click the layer in the Layer tab › Convert to line layer….",
+            "Right-click the layer in the Layer tab › Convert to vector layer….",
         ),
         task(
             "Focus lines",
@@ -2081,39 +2209,39 @@ fn practice_layers() -> Vec<Step> {
             "Right-click a layer in the Layer tab › New group.",
         ),
         task(
-            "A line layer",
-            "Make a line layer and draw two strokes on it.",
+            "A vector layer",
+            "Make a vector layer and draw two strokes on it.",
             Wait::LineLayer,
             "layers.line",
-            "Right-click a layer › New line layer.",
+            "Right-click a layer › New vector layer.",
         ),
         task(
             "Cut and bend",
-            "On a line layer, cut a line with the Eraser's Cut, or bend one with Smudge's Bend the lines.",
+            "On a vector layer, cut a line with the Eraser's Cut, or bend one with Smudge's Bend the lines.",
             Wait::Did(&["lines:cut", "lines:bent"]),
             "layers.line-cut-bend",
             "Pick the Eraser, open its settings (the button by its size) and choose Cut.",
         ),
         task(
             "Correct a line",
-            "With Select line, pick a line and drag Smooth, Simplify or Taper ends; or choose Thicker and drag over a line.",
+            "With Vector select, pick a line and drag Smooth, Simplify or Taper ends; or choose Thicker and drag over a line.",
             Wait::Did(&["lines:fixed", "lines:width"]),
             "tool.line-correction",
-            "Pick Select line, tap a line, then open its settings (the button by its size).",
+            "Pick Vector select, tap a line, then open its settings (the button by its size).",
         ),
         task(
             "Line weight",
             "Open Line weight on a layer with lines.",
             Wait::Did(&["act:Line weight…"]),
             "layers.line-weight",
-            "Right-click the line layer in the Layer tab › Line weight….",
+            "Right-click the vector layer in the Layer tab › Line weight….",
         ),
         task(
             "Move one line",
-            "Pick Select line and drag one of the two strokes somewhere else.",
+            "Pick Vector select and drag one of the two strokes somewhere else.",
             Wait::Tool(Tool::Lines),
             "tool.select-line",
-            "Select line is on the tool rail (Shift+V).",
+            "Tap Tools at the top right, then Vector select (or press Shift+V).",
         ),
         task(
             "A smart layer",
@@ -2138,10 +2266,10 @@ fn practice_layers() -> Vec<Step> {
         ),
         task(
             "Your lines as the reference",
-            "Make your line layer the reference, then fill an area on another layer.",
+            "Make your vector layer the reference, then fill an area on another layer.",
             Wait::Did(&["layer:Reference*"]),
             "layers.reference",
-            "Right-click the line layer › Reference.",
+            "Right-click the vector layer › Reference.",
         ),
         task(
             "A drop shadow",
@@ -2254,7 +2382,7 @@ fn practice_selections() -> Vec<Step> {
             "Mark your line art as the reference, then select one of its areas with the wand's Lines from reference.",
             Wait::WandLines,
             "sel.wand-lines",
-            "Right-click the line layer › Reference. Then Magic wand › settings ⚙ › Lines from reference, and click inside an area.",
+            "Right-click the vector layer › Reference. Then Magic wand › settings ⚙ › Lines from reference, and click inside an area.",
         ),
         task(
             "Outline it",
@@ -2268,7 +2396,7 @@ fn practice_selections() -> Vec<Step> {
             "Pick Lasso select and draw round an odd shape.",
             Wait::Tool(Tool::Lasso),
             "tool.lasso-select",
-            "Press L, or pick Lasso select on the tool rail.",
+            "Tap Tools at the top right, then Lasso select (or press L).",
         )
         .in_ws(Workspace::Draw),
         task(
@@ -2515,11 +2643,18 @@ fn practice_symmetry() -> Vec<Step> {
             "Right-click the canvas › More › Wrap around (seamless tile).",
         ),
         task(
+            "Light it up",
+            "Fill a shape with flat colour, open Guides › Light sources…, drag the light round it, try the Evening preset and Cel, then Build.",
+            Wait::Did(&["act:Light sources: build"]),
+            "guides.lights",
+            "Right-click the canvas › More › Guides › Light sources…; drag the light's handle on the canvas.",
+        ),
+        task(
             "Measure",
             "Measure the width of something you drew.",
             Wait::Tool(Tool::Measure),
             "tool.measure",
-            "Measure is on the tool rail (Shift+U); drag across.",
+            "Tap Tools at the top right, then Measure (or press Shift+U), and drag across.",
         ),
         task(
             "Rulers",
@@ -2538,7 +2673,7 @@ fn practice_colour() -> Vec<Step> {
             "Open Values in the Colour tab, set a colour by number, then press X to swap back to the one before.",
             Wait::Did(&["act:Previous colour", "key:previous-colour"]),
             "colour.values",
-            "Values is beside Square and Wheel above the colour square. X swaps back.",
+            "Values is beside Square and Wheel above the colour square. Tap the small colour beside yours (or press X) to swap back.",
         )
         .in_ws(Workspace::Draw),
         task(
@@ -2562,7 +2697,7 @@ fn practice_colour() -> Vec<Step> {
             "Pick a colour you like and paint with it.",
             Wait::Colour,
             "colour.palettes",
-            "The colour circle at the foot of the tool rail opens the colour picker.",
+            "Tap the colour circle at the top right to open the colour picker.",
         )
         .in_ws(Workspace::Draw),
         task(
@@ -2608,25 +2743,25 @@ fn practice_colour() -> Vec<Step> {
             "The palette button beside the hex code opens the mixer; Pick (or Alt) takes a colour.",
         ),
         task(
-            "Adjust",
-            "Open Adjust (Ctrl+U) and turn the hue of your layer.",
+            "Adjustments",
+            "Open Adjustments (Ctrl+U) and turn the hue of your layer.",
             Wait::Adjust,
             "colour.adjustments",
             "Ctrl+U opens it beside the canvas; Apply keeps the change.",
         ),
         task(
             "Warm and cool",
-            "Open Adjust (Ctrl+U), pick Colour balance, and warm the shadows towards red.",
+            "Open Adjustments (Ctrl+U), pick Colour balance, and warm the shadows towards red.",
             Wait::Balance,
             "colour.balance",
             "Colour balance is a tab in Adjust; Shadows, then drag Cyan – Red to the right.",
         ),
         task(
-            "Paint it on",
-            "Open Adjust (Ctrl+U), turn the hue, switch on Paint it on and paint it onto part of the layer.",
+            "Brush mode",
+            "Open Adjustments (Ctrl+U), turn the hue, switch on Brush mode and paint it onto part of the layer.",
             Wait::Did(&["adjust:painted"]),
             "colour.paint-adjust",
-            "Paint it on is at the foot of the Adjust panel; then paint on the canvas.",
+            "Brush mode is at the foot of the Adjust panel; then paint on the canvas.",
         ),
         task(
             "A colour behind",
@@ -2640,7 +2775,7 @@ fn practice_colour() -> Vec<Step> {
             "Pick Lasso fill and draw round an area to fill it.",
             Wait::Tool(Tool::Lasso),
             "tool.lasso-fill",
-            "In the Colour workspace, Lasso fill is on the tool rail (F).",
+            "In the Colour workspace, tap Tools at the top right, then Lasso fill (or press F).",
         )
         .in_ws(Workspace::Colour),
         task(
@@ -2699,7 +2834,7 @@ fn practice_colour() -> Vec<Step> {
             "Set up colour layers on a line drawing, then paint a shadow on the Shadow layer in its tone.",
             Wait::ShadeToned,
             "colour.cel-shading",
-            "On your line layer: Fill tool › settings ⚙ › Set up colour layers. Then pick Shadow in the Layer tab and paint with the Brush.",
+            "On your vector layer: Fill tool › settings ⚙ › Set up colour layers. Then pick Shadow in the Layer tab and paint with the Brush.",
         ),
         task(
             "Shading tints",
@@ -2739,7 +2874,7 @@ fn practice_cel() -> Vec<Step> {
     vec![
         task(
             "A drawing to colour",
-            "Click Give me a drawing for a character's head and shoulders in clean lines on a new line layer. (Using your own line art instead? Pick its layer and click Skip.)",
+            "Click Give me a drawing for a character's head and shoulders in clean lines on a new vector layer. (Using your own line art instead? Pick its layer and click Skip.)",
             Wait::Did(&["act:Practice: cel-shading drawing"]),
             "colour.cel-practice",
             "Give me a drawing is the button on this card.",
@@ -2747,7 +2882,7 @@ fn practice_cel() -> Vec<Step> {
         .act("Give me a drawing", crate::shell::engine::practice_art::OPEN),
         task(
             "The colour layers",
-            "With the line layer picked: Fill tool › settings ⚙ › Set up colour layers. It makes Colour under the lines and Shadow and Highlight over it.",
+            "With the vector layer picked: Fill tool › settings ⚙ › Set up colour layers. It makes Colour under the lines and Shadow and Highlight over it.",
             Wait::Did(&["act:Set up colour layers"]),
             "colour.cel-shading",
             "Pick the Fill tool, then its settings: the gear on the pill at the canvas's top left.",
@@ -2785,11 +2920,11 @@ fn practice_cel() -> Vec<Step> {
             "Right-click the cut in the timeline's Cut tray › Check fills…. It lists holes, specks and colours that change for a frame; Fix all mends the clear ones.",
             Wait::Did(&["act:Check fills…"]),
             "anim.fill-check",
-            "Pick the line layer (or its Colour layer) first: the check reads that pair.",
+            "Pick the vector layer (or its Colour layer) first: the check reads that pair.",
         ),
         task(
             "Light and shadow",
-            "Right-click the line layer's frames › Light and shadow…, drag the sun round the dial and Apply: every frame gets its shadow side.",
+            "Right-click the vector layer's frames › Light and shadow…, drag the sun round the dial and Apply: every frame gets its shadow side.",
             Wait::Did(&["act:Light: apply"]),
             "colour.light-shadow",
             "Pick the frames first (click the first, Shift+click the last), or it shades the whole cut.",
@@ -2835,18 +2970,25 @@ fn practice_review() -> Vec<Step> {
             "Right-click a note in the Review panel.",
         ),
         task(
-            "Draw together",
-            "Open Draw together to see how to invite someone.",
+            "Live collaboration",
+            "Open Live collaboration to see how to invite someone.",
             Wait::Together,
             "together",
-            "The Draw together button is at the top right of the window.",
+            "The Live collaboration button is at the top right of the window.",
+        ),
+        task(
+            "A room that stays online",
+            "Open Live collaboration, where a session you host can be kept online.",
+            Wait::Together,
+            "together.rooms",
+            "Host a session there, then press Keep it online (subscribers).",
         ),
         task(
             "Phone helper",
             "Turn on the phone helper (then scan its code with your phone, if it's handy).",
             Wait::Did(&["act:Phone helper…"]),
             "together.phone-helper",
-            "Open the project menu (top left) › Phone helper….",
+            "Open Actions (the project's name, top left) › Add › From your phone.",
         ),
     ]
 }
@@ -2899,10 +3041,10 @@ fn practice_around() -> Vec<Step> {
         .in_ws(Workspace::Draw),
         task(
             "An endless page",
-            "Start a sketchbook (start page › New › Sketchbook), draw two small sketches far apart, then press Fit all.",
+            "Start a sketchbook (start page › New › Sketchbook), draw two small sketches far apart, then press 0 to fit them all.",
             Wait::Sketched,
             "file.sketchbook",
-            "Zoom out with the mouse wheel to find room, and Fit all in the bar shows both.",
+            "Zoom out with the mouse wheel to find room; 0, or the zoom in the bottom-right corner, shows both.",
         )
         .in_ws(Workspace::Draw),
         task(
@@ -2991,7 +3133,7 @@ fn practice_around() -> Vec<Step> {
             "Move the view: hold Space and drag the canvas.",
             Wait::Panned,
             "tool.hand",
-            "Or pick the Hand on the tool rail.",
+            "Or tap Tools at the top right, then the Hand.",
         ),
         task(
             "Zoom",
@@ -3002,7 +3144,7 @@ fn practice_around() -> Vec<Step> {
         ),
         task(
             "Turn the view",
-            "Turn the view (4 or 6), then straighten it (5).",
+            "Turn the view (hold D and drag, or 4 or 6), then straighten it (5).",
             Wait::Turned,
             "view.rotate",
             "View › Rotate view, or press H to flip it.",
@@ -3037,7 +3179,7 @@ fn practice_around() -> Vec<Step> {
         ),
         task(
             "A floating panel",
-            "Drag a side panel tab (Layer, say) down off the tab bar to float it, then dock it back.",
+            "Drag a card (Layers, say) by its top to float it somewhere else, then put it back.",
             Wait::Did(&["panel:float"]),
             "view.floating-panels",
             "Press on the Layer tab, drag it down onto the canvas and let go; ⇥ docks it.",
@@ -3064,6 +3206,76 @@ fn practice_around() -> Vec<Step> {
             "File › Start page, then scroll down to Drawing time; rest the pointer on a bar for that day.",
         ),
         task(
+            "Your level",
+            "Rest the pointer on the level bar in the header, left of Undo, to see your XP and what earned it today.",
+            Wait::Did(&["xp:look"]),
+            "start.xp",
+            "It's the small bar that says Level. Hidden? Turn on Show XP and levels in Settings › General.",
+        ),
+        task(
+            "Today's challenges",
+            "Click the level bar in the header to open today's three challenges.",
+            Wait::Did(&["xp:challenges"]),
+            "start.challenges",
+            "The bar that says Level, left of Undo: one click opens the card, a click elsewhere closes it.",
+        ),
+        task(
+            "Today's drawing prompt",
+            "Start today's drawing prompt (Help › Drills and lessons… › Pictures › Draw today's prompt).",
+            Wait::Did(&["prompts:start"]),
+            "start.prompts",
+            "It's under the daily challenge in the Pictures tab. Draw it, then press I'm done for your score.",
+        ),
+        task(
+            "Your badges",
+            "Open your badges: click the level bar in the header, then Badges in the corner of the card.",
+            Wait::Did(&["xp:badges"]),
+            "start.badges",
+            "The level bar is left of Undo; the Badges button is at the top right of the card that opens.",
+        ),
+        task(
+            "A title under your name",
+            "Choose a title in the Badges window (level bar › Badges › Title). Needs your account linked.",
+            Wait::Did(&["xp:title"]),
+            "start.titles",
+            "Everyone has Beginner to start with; more unlock with levels and badges.",
+        ),
+        task(
+            "Your profile picture",
+            "Make the open drawing your profile picture (level bar › Badges › Use the open drawing). Needs your account linked.",
+            Wait::Did(&["xp:picture"]),
+            "start.profile",
+            "It uses the middle square of the drawing. Borders round it unlock every 10 levels.",
+        ),
+        task(
+            "A course",
+            "Start a course (Help › Drills and lessons… › Courses). Courses come with the subscription.",
+            Wait::Did(&["courses:start"]),
+            "start.courses",
+            "Each course lists its weeks; the next step has its own button.",
+        ),
+        task(
+            "Your certificate",
+            "Open a course you finished and save its certificate as a PDF.",
+            Wait::Did(&["courses:pdf"]),
+            "start.certificates",
+            "Finished courses show Your certificate at the bottom, with Save as PDF.",
+        ),
+        task(
+            "Your month",
+            "Open your monthly report (Help › Drills and lessons… › Progress › This month). Needs your account linked and the subscription.",
+            Wait::Did(&["report:open"]),
+            "start.reports",
+            "It's at the bottom of the Progress tab, under Lately.",
+        ),
+        task(
+            "Your profile",
+            "Open your profile: click the level bar at the top of the window, then Profile. Needs your account linked.",
+            Wait::Did(&["xp:profile"]),
+            "start.profile-page",
+            "Profile is beside Badges at the top right of the card that opens.",
+        ),
+        task(
             "Line art in one click",
             "Pick the G nib, open the brush settings and click Line art under Steady preset, then ink a line that ends on another line.",
             Wait::SteadyPreset,
@@ -3075,7 +3287,7 @@ fn practice_around() -> Vec<Step> {
             "Set the brush's Taper in the Brushes tab, then draw a stroke: it starts and ends in a point.",
             Wait::Drew,
             "brush.taper",
-            "Taper is under Steady lines in the Brushes tab; 0 is off.",
+            "Taper is under Smoothing in the Brushes tab; 0 is off.",
         ),
         task(
             "A set of your own",
@@ -3127,6 +3339,13 @@ fn practice_around() -> Vec<Step> {
             "Mode is above Size in the Brushes tab: Glaze: one even opacity.",
         ),
         task(
+            "Sketching brushes",
+            "Open the Brush library, pick Sketching, choose the soft 6B, and sketch a few loose shapes.",
+            Wait::Drew,
+            "brush.sketching",
+            "Sketching is first of the library's sets in the Brushes card, after My brushes.",
+        ),
+        task(
             "Shade to a second colour",
             "In the brush creator, set Press harder → second colour, then draw light and hard strokes.",
             Wait::Drew,
@@ -3139,6 +3358,13 @@ fn practice_around() -> Vec<Step> {
             Wait::Did(&["act:Second colour"]),
             "colour.second",
             "The second colour is the small round swatch right of the colour you paint with.",
+        ),
+        task(
+            "Calibrate the pen",
+            "In Settings › Pen and canvas press Calibrate, then tap the five targets with the pen tip.",
+            Wait::Did(&["act:pen-calibrated"]),
+            "settings.pen-calibrate",
+            "Calibrate is under Pressure curve's neighbours in Pen and canvas.",
         ),
         task(
             "Your pen's feel",
@@ -3205,7 +3431,7 @@ fn practice_around() -> Vec<Step> {
         ),
         task(
             "See where it's heading",
-            "Turn Steady lines up high in the Brushes tab, then draw a slow curve and watch the thin stroke preview lead the way to your pen.",
+            "Turn Smoothing up high in the Brushes tab, then draw a slow curve and watch the thin stroke preview lead the way to your pen.",
             Wait::Drew,
             "drawing.stroke-preview",
             "The preview shows while the line trails the pen; Settings › Pen and canvas turns it off for each tool.",
@@ -3218,6 +3444,14 @@ fn practice_around() -> Vec<Step> {
             "Drag the round handle above the frame to turn it; Enter crops. Ctrl+Z brings it all back.",
         )
     ]
+}
+
+/// A practice task's title by its id (`set/n`): "Animate a bounce: Onion skin".
+pub fn task_title(key: &str) -> Option<String> {
+    let (set, n) = key.split_once('/')?;
+    let set = SETS.iter().find(|t| t.id == set)?;
+    let task = (set.tasks)().into_iter().nth(n.parse().ok()?)?;
+    Some(format!("{}: {}", set.title, task.title))
 }
 
 /// The tasks' ids as Settings keeps them done.
@@ -3505,21 +3739,6 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
                 && !s.mannequin.guides.is_empty()
                 && s.tooling.history_done > was.drawn + 1
         }
-        Wait::Figured => {
-            s.mannequin
-                .guides
-                .iter()
-                .any(|(_, sp)| !sp.model.is_empty())
-                && s.tooling.history_done > was.drawn + 1
-        }
-        Wait::Faced => {
-            s.mannequin.faced > 0
-                && s.mannequin
-                    .guides
-                    .iter()
-                    .any(|(_, sp)| !sp.model.is_empty())
-                && s.tooling.history_done > was.drawn + 1
-        }
         Wait::Windowed => {
             s.mannequin.windowed > 0
                 && !s.mannequin.guides.is_empty()
@@ -3556,6 +3775,10 @@ fn done(st: &Step, was: &Snap, s: &State, f: &Frame, clicked: bool) -> bool {
         Wait::ShadeTint => s.shade_picks > was.shade_picks,
         Wait::LinesColoured => s.lines_coloured > was.lines_coloured,
         Wait::Panels => s.page.as_ref().is_some_and(|p| p.panels.len() >= 3),
+        Wait::PanelBoxes => s
+            .page
+            .as_ref()
+            .is_some_and(|p| p.boxes.len() >= 3 && p.panels.len() >= 3),
         Wait::InkedOver => {
             s.inked_over > was.inked_over
                 && s.ink_overs.is_empty()
@@ -3643,6 +3866,15 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         if run.practice {
             let k = task_id(run.id, run.at);
             if !s.settings.practice_done.contains(&k) {
+                // (a practice task's XP, once ever: its own id on every computer, S17-T22)
+                crate::xp::earn(
+                    crate::xp::Source::Lesson,
+                    crate::xp::LESSON_XP,
+                    &k,
+                    Some(&k),
+                );
+                crate::xp::note(crate::challenges::Event::Practice);
+                crate::courses::note(crate::courses::Event::Practice(k.clone()));
                 s.settings.practice_done.push(k);
             }
             run.nice = Some(std::time::Instant::now());
@@ -3731,8 +3963,8 @@ fn tour_card(f: &mut Frame, win: Rect, s: &State, run: &Run, st: &Step) -> Optio
         target,
         beside,
         &clear,
-        st.title,
-        st.note,
+        &crate::shell::help::words(st.title),
+        &crate::shell::help::words(st.note),
         Some(&count),
         &buttons,
     )
@@ -3750,7 +3982,6 @@ fn practice_card(
 ) -> Option<&'static str> {
     use krayumi_gpu::Quad;
     use krayumi_ui::text::Style;
-    use krayumi_ui::theme::alpha;
     let set = SETS
         .iter()
         .find(|x| x.id == run.id)
@@ -3771,30 +4002,21 @@ fn practice_card(
             );
         }
         let w = 380.0f32.min(win.w - 32.0);
-        let mut note = st.note.to_string();
+        // (in the canvas-first interface's words: its corners and cards)
+        let mut note = crate::shell::help::words(st.note);
         if run.hint
             && let Some(h) = st.hint
         {
-            note = format!("{note}\n\nHint: {h}");
+            note = format!("{note}\n\nHint: {}", crate::shell::help::words(h));
         }
         let body = f.lay_out(&note, &Style::body(14.0, t.ink), Some(w - 32.0));
         let h = 16.0 + 20.0 + 8.0 + 24.0 + 6.0 + body.height + 12.0 + 40.0 + 16.0;
         let card = Rect::new(win.x + 100.0, win.bottom() - h - 96.0, w, h);
         f.block(card);
+        crate::shell::kit::glass(f, card, crate::shell::kit::POPOVER_RADIUS);
         f.put(
-            Quad::rect(
-                card.x + 2.0,
-                card.y + 6.0,
-                card.w,
-                card.h,
-                alpha(t.ink, 0.18),
-            )
-            .radius(18.0)
-            .shadow(14.0),
-        );
-        f.put(
-            Quad::rect(card.x, card.y, card.w, card.h, t.card)
-                .radius(18.0)
+            Quad::rect(card.x, card.y, card.w, card.h, [0.0; 4])
+                .radius(crate::shell::kit::POPOVER_RADIUS)
                 .border(2.0, t.coral),
         );
         let head = format!(
@@ -3817,7 +4039,11 @@ fn practice_card(
             None,
         );
         f.put_text(&hl, card.x + 16.0, card.y + 16.0);
-        let tl = f.lay_out(st.title, &Style::display(17.0, t.ink).weight(800), None);
+        let tl = f.lay_out(
+            &crate::shell::help::words(st.title),
+            &Style::display(17.0, t.ink).weight(800),
+            None,
+        );
         f.put_text(&tl, card.x + 16.0, card.y + 16.0 + 20.0 + 8.0);
         f.put_text(
             &body,
@@ -3923,6 +4149,17 @@ pub fn list(f: &mut Frame, win: Rect, s: &mut State) {
             let _ = f.alloc(0.0, inner.h);
             let mut y = inner.y;
             for tour in TOURS {
+                // (each in its own tile, as the approved lists)
+                f.put(
+                    krayumi_gpu::Quad::rect(
+                        inner.x - 12.0,
+                        y - 4.0,
+                        inner.w + 24.0,
+                        68.0,
+                        crate::shell::kit::well(),
+                    )
+                    .radius(14.0),
+                );
                 let tick = if done.iter().any(|d| d == tour.id) {
                     "✓ "
                 } else {
@@ -3964,19 +4201,85 @@ pub fn list(f: &mut Frame, win: Rect, s: &mut State) {
     }
 }
 
-/// The practice sets' list (Help › Practice…): each with its progress, Start or Continue.
+/// The practice sets shown (#1141): for someone only here to draw, the animation ones
+/// wait behind More practice (`more`); in the groups' order.
+pub fn shown_sets(st: &crate::settings::Settings, more: bool) -> Vec<&'static Set> {
+    let hide = crate::shell::features::drawing_only(st) && !more;
+    (0..GROUPS.len())
+        .flat_map(|g| SETS.iter().filter(move |x| x.group == g))
+        .filter(|x| !(hide && x.animation))
+        .collect()
+}
+
+/// The set to start with: the first shown that isn't finished.
+pub fn start_here<'a>(sets: &[&'a Set], done: &[String]) -> Option<&'a Set> {
+    sets.iter().copied().find(|set| {
+        let n = (set.tasks)().len();
+        (0..n).any(|i| !done.contains(&task_id(set.id, i)))
+    })
+}
+
+/// The practice sets' list (Help › Practice…), #1141: one Start here at the top (the next
+/// unfinished set), then the sets in groups (Basics, Your tools, Going further), each with
+/// what you can do after it, how long it takes and its progress, opened with a quiet
+/// button; animation's behind More practice for someone only here to draw.
+/// Which of Practice's groups is open (its index; −1: none).
+pub const PRACTICE_OPEN: &str = "practice/open";
+/// A group's folding row.
+const FOLD_H: f32 = 52.0;
+
 pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
     if !s.practice_ui {
         return;
     }
-    // (a row each: twelve sets fit the smallest window)
-    const ROW: f32 = 56.0;
+    const ROW: f32 = 64.0;
+    const HEAD: f32 = 34.0;
+    const TOP: f32 = 104.0;
+    let more = f.value("practice/more", 0.0) > 0.5;
+    let sets = shown_sets(&s.settings, more);
+    let hidden = shown_sets(&s.settings, true).len() - sets.len();
+    let groups = (0..GROUPS.len())
+        .filter(|g| sets.iter().any(|x| x.group == *g))
+        .count();
+    let done = s.settings.practice_done.clone();
+    let first = start_here(&sets, &done);
+    // (the groups fold: one open at a time, its arrow down, its sets sliding out; first the
+    // one Start here is in)
+    let open_default = first.map_or(0, |x| x.group) as f32;
+    let open_g = f.value(PRACTICE_OPEN, open_default);
+    let opened: Vec<f32> = (0..GROUPS.len())
+        .map(|g| {
+            let want = if (open_g - g as f32).abs() < 0.5 {
+                1.0
+            } else {
+                0.0
+            };
+            f.eased(&format!("practice/fold/{g}"), want, 0.2)
+        })
+        .collect();
+    let rows_shown: f32 = (0..GROUPS.len())
+        .map(|g| sets.iter().filter(|x| x.group == g).count() as f32 * opened[g])
+        .sum();
+    let _ = HEAD;
+    let content_h = TOP
+        + groups as f32 * (FOLD_H + 8.0)
+        + rows_shown * ROW
+        + if hidden > 0 || more { 44.0 } else { 0.0 };
+    let mut fold_to: Option<f32> = None;
+    let size = (560.0, (90.0 + content_h).min(win.h - 40.0));
     let mut open = s.practice_ui;
     let mut was = s.practice_was;
-    let size = (520.0, 150.0 + SETS.len() as f32 * ROW);
     let inner = crate::shell::kit::modal_content(win, size);
-    let done = s.settings.practice_done.clone();
     let mut go: Option<(&str, usize)> = None;
+    let mut toggle_more = false;
+    let progress = |set: &Set| {
+        let n = (set.tasks)().len();
+        let first_left = (0..n).find(|i| !done.contains(&task_id(set.id, *i)));
+        let did = (0..n)
+            .filter(|i| done.contains(&task_id(set.id, *i)))
+            .count();
+        (n, did, first_left)
+    };
     crate::shell::kit::modal(
         f,
         "dialog/practice",
@@ -3987,47 +4290,185 @@ pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
         "Practice",
         |f| {
             let t = f.theme();
-            let _ = f.alloc(0.0, inner.h);
-            let mut y = inner.y;
-            for set in SETS {
-                let n = (set.tasks)().len();
-                let first_left = (0..n).find(|i| !done.contains(&task_id(set.id, *i)));
-                let did = (0..n)
-                    .filter(|i| done.contains(&task_id(set.id, *i)))
-                    .count();
-                let tick = if did == n { "✓ " } else { "" };
-                let l = f.lay_out(
-                    &format!("{tick}{}", set.title),
-                    &krayumi_ui::text::Style::body(16.0, t.ink).weight(700),
-                    None,
-                );
-                f.put_text(&l, inner.x, y + 4.0);
-                let a = f.lay_out(
-                    &format!("{did} of {n} done"),
-                    &krayumi_ui::text::Style::body(13.0, crate::shell::kit::subtle()),
-                    None,
-                );
-                f.put_text(&a, inner.x, y + 8.0 + l.height);
-                let label = match (did, first_left) {
-                    (0, _) => "Start",
-                    (_, Some(_)) => "Continue",
-                    _ => "Again",
-                };
-                let bw = crate::shell::kit::pill_width(f, label);
-                if crate::shell::kit::pill(
-                    f,
-                    &format!("practice/start/{}", set.id),
-                    Rect::new(inner.right() - bw, y + 6.0, bw, 40.0),
-                    label,
-                    Kind::Primary,
-                    true,
-                ) {
-                    go = Some((set.id, first_left.unwrap_or(0)));
+            let body =
+                |size: f32, c: [f32; 4], w: u16| krayumi_ui::text::Style::body(size, c).weight(w);
+            f.scroll_area("practice/list", inner.h, content_h, |f| {
+                let top = f.alloc(0.0, content_h);
+                let mut y = top.y;
+                // Start here: the one highlight
+                if let Some(set) = first {
+                    let (n, did, left) = progress(set);
+                    let r = Rect::new(top.x, y, top.w, TOP - 16.0);
+                    f.put(
+                        krayumi_gpu::Quad::rect(r.x, r.y, r.w, r.h, crate::shell::kit::well())
+                            .radius(16.0),
+                    );
+                    let eyebrow = if did == 0 { "Start here" } else { "Continue" };
+                    let e = f.lay_out(eyebrow, &body(12.0, t.coral, 700), None);
+                    f.put_text(&e, r.x + 16.0, r.y + 12.0);
+                    let l = f.lay_out(set.title, &body(17.0, t.ink, 800), None);
+                    f.put_text(&l, r.x + 16.0, r.y + 16.0 + e.height);
+                    let a = f.lay_out(
+                        &format!("{} · about {n} min", set.after),
+                        &body(13.0, crate::shell::kit::subtle(), 500),
+                        Some(r.w - 160.0),
+                    );
+                    f.put_text(&a, r.x + 16.0, r.y + 20.0 + e.height + l.height);
+                    let label = if did == 0 { "Start" } else { "Continue" };
+                    let bw = crate::shell::kit::pill_width(f, label);
+                    if crate::shell::kit::pill(
+                        f,
+                        "practice/start-here",
+                        Rect::new(r.right() - bw - 16.0, r.y + (r.h - 40.0) / 2.0, bw, 40.0),
+                        label,
+                        Kind::Primary,
+                        true,
+                    ) {
+                        go = Some((set.id, left.unwrap_or(0)));
+                    }
                 }
-                y += ROW;
-            }
+                y += TOP;
+                // the groups: each a row that folds open (an arrow), its sets under it, a
+                // quiet button each
+                for (g, name) in GROUPS.iter().enumerate() {
+                    let in_group: Vec<&&Set> = sets.iter().filter(|x| x.group == g).collect();
+                    if in_group.is_empty() {
+                        continue;
+                    }
+                    let hr = Rect::new(top.x, y, top.w, FOLD_H);
+                    let hname = format!("practice/group/{g}");
+                    let res = f.interact(krayumi_ui::ui::id(&hname), hr);
+                    f.describe(&hname, krayumi_ui::a11y::Role::Button, name);
+                    let is_open = opened[g] > 0.5;
+                    if let Some(nd) = f.node(krayumi_ui::ui::id(&hname)) {
+                        nd.selected = Some(is_open);
+                    }
+                    let bg = if res.hovered {
+                        krayumi_ui::theme::alpha(t.ink, 0.08)
+                    } else {
+                        crate::shell::kit::well()
+                    };
+                    f.put(krayumi_gpu::Quad::rect(hr.x, hr.y, hr.w, hr.h, bg).radius(14.0));
+                    f.icon_stroked(
+                        if is_open {
+                            "M6 9l6 6 6-6"
+                        } else {
+                            "M9 6l6 6-6 6"
+                        },
+                        hr.x + 14.0,
+                        hr.y + (FOLD_H - 18.0) / 2.0,
+                        18.0,
+                        t.ink,
+                        2.4,
+                    );
+                    let h = f.lay_out(name, &body(15.0, t.ink, 800), None);
+                    f.put_text(&h, hr.x + 42.0, hr.y + (FOLD_H - h.height) / 2.0);
+                    let all_done = in_group
+                        .iter()
+                        .filter(|x| {
+                            let (n, did, _) = progress(x);
+                            did == n
+                        })
+                        .count();
+                    let c = f.lay_out(
+                        &format!("{} sets · {all_done} done", in_group.len()),
+                        &body(12.5, crate::shell::kit::subtle(), 600),
+                        None,
+                    );
+                    f.put_text(
+                        &c,
+                        hr.right() - 16.0 - c.width,
+                        hr.y + (FOLD_H - c.height) / 2.0,
+                    );
+                    if res.clicked {
+                        fold_to = Some(if is_open { -1.0 } else { g as f32 });
+                    }
+                    y += FOLD_H + 8.0;
+                    // its sets, as far as it's open (cut off below that while it slides)
+                    let shown_h = in_group.len() as f32 * ROW * opened[g];
+                    if shown_h < 1.0 {
+                        continue;
+                    }
+                    let fold = Rect::new(top.x, y, top.w, shown_h);
+                    let clip_start = f.here();
+                    let sliding = opened[g] < 0.99;
+                    for set in in_group {
+                        // (while it slides, only the rows wholly in view: a cut-off one's
+                        // button can't be pressed through the next group's row)
+                        if sliding && y + ROW > fold.bottom() + 0.5 {
+                            break;
+                        }
+                        let (n, did, left) = progress(set);
+                        let tick = if did == n { "✓ " } else { "" };
+                        let l = f.lay_out(
+                            &format!("{tick}{}", set.title),
+                            &body(15.0, t.ink, 700),
+                            None,
+                        );
+                        f.put_text(&l, top.x, y + 6.0);
+                        let a = f.lay_out(
+                            &format!("{} · about {n} min · {did} of {n} done", set.after),
+                            &body(12.5, crate::shell::kit::subtle(), 400),
+                            Some(top.w - 130.0),
+                        );
+                        f.put_text(&a, top.x, y + 10.0 + l.height);
+                        let label = match (did, left) {
+                            (0, _) => "Start",
+                            (_, Some(_)) => "Continue",
+                            _ => "Again",
+                        };
+                        let bw = crate::shell::kit::pill_width(f, label);
+                        if crate::shell::kit::pill(
+                            f,
+                            &format!("practice/start/{}", set.id),
+                            Rect::new(top.right() - bw, y + 10.0, bw, 40.0),
+                            label,
+                            Kind::Ghost,
+                            true,
+                        ) {
+                            go = Some((set.id, left.unwrap_or(0)));
+                        }
+                        f.put(krayumi_gpu::Quad::rect(
+                            top.x,
+                            y + ROW - 1.0,
+                            top.w,
+                            1.0,
+                            t.line,
+                        ));
+                        y += ROW;
+                    }
+                    f.clip_from(clip_start, fold);
+                    y = fold.bottom();
+                }
+                // animation's sets, for someone only here to draw: a quiet link
+                if hidden > 0 || more {
+                    let label = if more {
+                        "Fewer: just drawing".to_string()
+                    } else {
+                        format!("More practice: animation and 3D ({hidden})")
+                    };
+                    let bw = crate::shell::kit::pill_width(f, &label);
+                    if crate::shell::kit::pill(
+                        f,
+                        "practice/more",
+                        Rect::new(top.x, y + 4.0, bw, 36.0),
+                        &label,
+                        Kind::Ghost,
+                        true,
+                    ) {
+                        toggle_more = true;
+                    }
+                }
+            });
         },
     );
+    if toggle_more {
+        f.set_value("practice/more", if more { 0.0 } else { 1.0 });
+    }
+    if let Some(g) = fold_to {
+        f.set_value(PRACTICE_OPEN, g);
+        f.again_at(std::time::Instant::now());
+    }
     s.practice_ui = open;
     s.practice_was = was;
     if let Some((id, at)) = go {
@@ -4040,6 +4481,87 @@ pub fn practice_list(f: &mut Frame, win: Rect, s: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1135: no tour or practice step names places the canvas-first look doesn't have
+    /// (the tool rail, the side panel), and none points at the Tools slot for a tool that
+    /// has a button of its own.
+    #[test]
+    fn steps_name_places_as_they_are() {
+        let all: Vec<Step> = TOURS
+            .iter()
+            .flat_map(|t| (t.steps)())
+            .chain(SETS.iter().flat_map(|set| (set.tasks)()))
+            .collect();
+        for st in &all {
+            for text in [st.title, st.note, st.hint.unwrap_or("")] {
+                let low = text.to_lowercase();
+                assert!(
+                    !low.contains("tool rail") && !low.contains("side panel"),
+                    "{:?}: names a place that isn't there: {text}",
+                    st.title
+                );
+            }
+        }
+        for (tool, own) in [
+            ("tools/Brush", "corners/brushes"),
+            ("tools/Eraser", "corners/eraser"),
+            ("tools/Select", "corners/select"),
+            ("tools/Transform", "corners/transform"),
+        ] {
+            let s = State::demo();
+            assert_eq!(
+                crate::shell::corners::stand_in(&s, tool).as_deref(),
+                Some(own),
+                "{tool} lights its own button"
+            );
+        }
+    }
+
+    /// #1141: someone only here to draw sees the drawing sets (animation's behind More
+    /// practice), in the groups' order, with one Start here: the first not done.
+    #[test]
+    fn practice_shows_what_fits_why_you_are_here() {
+        let mut st = crate::settings::Settings::default();
+        let all = shown_sets(&st, false);
+        assert_eq!(all.len(), SETS.len(), "nothing asked: everything");
+        st.here_for = vec!["draw".into()];
+        let draw = shown_sets(&st, false);
+        assert!(
+            draw.iter().all(|x| !x.animation),
+            "no animation sets for drawing"
+        );
+        for id in [
+            "drawing",
+            "layers",
+            "selections",
+            "colour",
+            "shapes-text",
+            "symmetry",
+            "getting-around",
+        ] {
+            assert!(draw.iter().any(|x| x.id == id), "{id} shown for drawing");
+        }
+        assert_eq!(
+            shown_sets(&st, true).len(),
+            SETS.len(),
+            "More practice: all"
+        );
+        assert!(
+            draw.windows(2).all(|w| w[0].group <= w[1].group),
+            "in the groups' order"
+        );
+        assert_eq!(start_here(&draw, &[]).map(|x| x.id), Some("drawing"));
+        let done: Vec<String> = (0..(SETS[0].tasks)().len())
+            .map(|i| task_id("drawing", i))
+            .collect();
+        assert_ne!(
+            start_here(&draw, &done).map(|x| x.id),
+            Some("drawing"),
+            "the next one"
+        );
+        st.here_for = vec!["draw".into(), "animate".into()];
+        assert_eq!(shown_sets(&st, false).len(), SETS.len());
+    }
 
     /// Every string in the app's own source, but this file's (the menu items, actions and
     /// constants a check can name).
@@ -4132,7 +4654,7 @@ mod tests {
                         "text" => ["run", "warped", "warp", "style"].contains(&what),
                         // (a speech balloon put round a text, #403)
                         "balloon" => what == "added",
-                        // (a line layer's strokes cut, bent, corrected or rebrushed in width)
+                        // (a vector layer's strokes cut, bent, corrected or rebrushed in width)
                         "lines" => ["cut", "bent", "fixed", "width"].contains(&what),
                         // (a PDF's page or a GIF's frames brought in)
                         // (and brushes from Clip Studio or ibisPaint)
@@ -4141,12 +4663,48 @@ mod tests {
                         "panel" => what == "float",
                         // (a plugin added or switched on, Settings › Plugins)
                         "plugin" => ["added", "on", "all-off", "action-ran"].contains(&what),
-                        // (an action played on a folder of pictures, #404)
-                        "actions" => what == "folder",
+                        // (an action played on a folder of pictures, given a key or played by
+                        // it, #404)
+                        "actions" => ["folder", "key-set", "key"].contains(&what),
                         // (a script added, #404)
                         "script" => what == "added",
+                        // (XP and its cards: the level bar looked at, the challenges, badges and
+                        // a title; a drawing prompt started, S17-T22 to T27)
+                        "xp" => [
+                            "look",
+                            "challenges",
+                            "badges",
+                            "title",
+                            "picture",
+                            "profile",
+                        ]
+                        .contains(&what),
+                        "prompts" => what == "start",
+                        // (Quick find's on-screen keyboard: brought up, a word swiped)
+                        "palette" => ["keyboard", "swiped"].contains(&what),
+                        // (a course started, a certificate saved, S17-T13/T28)
+                        "courses" => ["start", "pdf"].contains(&what),
+                        // (the monthly report fetched, S17-T14)
+                        "report" => what == "open",
                         // (Simple or Studio mode switched to)
                         "mode" => ["simple", "studio"].contains(&what),
+                        // (the start page's hub: a page opened, the next post, the
+                        // Playbook, Post your work, the bell, Official in My Library)
+                        "hub" => {
+                            crate::shell::hub::Page::MENU
+                                .iter()
+                                .any(|(k, _)| *k == what)
+                                || [
+                                    "pack",
+                                    "next post",
+                                    "challenge",
+                                    "playbook",
+                                    "post your work",
+                                    "bell",
+                                    "official",
+                                ]
+                                .contains(&what)
+                        }
                         // (an adjustment painted on)
                         "adjust" => what == "painted",
                         // (the quick ring: a colour chip, or any action on it)
@@ -4195,7 +4753,7 @@ mod tests {
         did(&mut s, "layer:New group");
         assert!(did_since(&s, since, &["file:Save", "layer:New group"]));
         assert!(did_since(&s, since, &["layer:*"]));
-        assert!(!did_since(&s, since, &["layer:New line layer"]));
+        assert!(!did_since(&s, since, &["layer:New vector layer"]));
         for i in 0..400 {
             did(&mut s, format!("act:{i}"));
         }

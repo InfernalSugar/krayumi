@@ -33,6 +33,8 @@ pub const CLOSE: &str = "Drills: close";
 /// The window's tab (then 0–2), a lesson to read (then its id), back to the list.
 pub const TAB: &str = "Drills: tab ";
 pub const LESSON: &str = "Drills: lesson ";
+/// A lesson's Study from references: Find references opened on `<category>|<query>`.
+pub const LESSON_REFS: &str = "Drills: lesson references ";
 pub const LESSONS_BACK: &str = "Drills: lessons";
 /// The warm-up (`engine::warmup`): start one as Settings choose; its length (then the
 /// minutes), weak spots first or not, a drill in or out (then its id); at its end, keep the
@@ -53,7 +55,7 @@ pub const PIC_TIME: &str = "Drills: timed time ";
 pub const PIC_COUNT: &str = "Drills: gesture count ";
 pub const PIC_SECS: &str = "Drills: gesture time ";
 /// The Drills window's tabs: 0 drills, 1 lessons, 2 progress, 3 pictures.
-pub const TABS: usize = 4;
+pub const TABS: usize = 5;
 /// The drills' canvas (the website's).
 pub const W: u32 = 800;
 pub const H: u32 = 600;
@@ -290,6 +292,15 @@ pub fn last(d: &mut DrillsUi, id: &str) -> Option<f64> {
 }
 
 fn save_result(d: &mut DrillsUi, r: DrillResult) {
+    // (a drill finished earns XP by how it went, S17-T22)
+    crate::xp::earn(
+        crate::xp::Source::Drill,
+        crate::xp::drill_xp(r.avg as f32),
+        &r.id,
+        None,
+    );
+    crate::xp::note(crate::challenges::Event::Drill(r.avg as f32));
+    crate::courses::note(crate::courses::Event::Drill(r.id.clone(), r.avg as f32));
     let list = results(d);
     list.push(r);
     let n = list.len();
@@ -656,13 +667,31 @@ fn setup_round(e: &mut Engine, s: &mut State) {
     s.tooling.shape_moving = false;
     e.painter.flush();
     put(e, gl, &guide);
-    put(e, dl, &vec![0; n]);
+    // (each round on a drawing of its own: a fresh layer, the last one dropped, so no
+    // stroke of an earlier round or drill comes back, kept editable or on the GPU)
+    let dl = fresh_draw_layer(e, s, dl, n);
     // (each round's undo is its own: undo never reaches back into the last round)
     e.painter.clear_history();
     // a blind drill: the ink stays hidden until the round ends
     set_hidden(e, dl, blind);
     colour::activate(e, s, dl);
     s.tool = Tool::Brush;
+}
+
+/// A new, empty drawing layer in place of `old` (the session told so); `old` cleared
+/// instead if there's no room for one more layer.
+fn fresh_draw_layer(e: &mut Engine, s: &mut State, old: u32, n: usize) -> u32 {
+    let id = e.painter.add_layer(DRAW_NAME);
+    if id == 0 {
+        put(e, old, &vec![0; n]);
+        return old;
+    }
+    e.painter.delete_layer(old);
+    super::frames::sync(e, s);
+    if let Some(ss) = s.drills.session.as_mut() {
+        ss.draw_layer = id;
+    }
+    id
 }
 
 /// This round's strokes on the drawing layer, as the grader takes them.
@@ -721,6 +750,7 @@ pub fn done(e: &mut Engine, s: &mut State) {
         ss.scored_at = Some(Instant::now());
         s.drills.rounds_done += 1;
         s.drills.picture_rounds += 1;
+        crate::xp::note(crate::challenges::Event::Picture);
         return;
     }
     let Some(d) = drills::drill(&ss.id) else {
@@ -777,6 +807,7 @@ pub fn done(e: &mut Engine, s: &mut State) {
     s.drills.rounds_done += 1;
     if on_picture {
         s.drills.picture_rounds += 1;
+        crate::xp::note(crate::challenges::Event::Picture);
     }
     if blind {
         set_hidden(e, dl, false);
@@ -1032,6 +1063,23 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 s.drills.open = true;
             }
         }
+        n if n.starts_with(LESSON_REFS) => {
+            // (the studio's Find references card, searched for the lesson's topic; from the
+            // start page, the studio comes up first)
+            let rest = &n[LESSON_REFS.len()..];
+            let (cat, q) = rest.split_once('|').unwrap_or(("Real life", rest));
+            s.ref_find.category = crate::shell::engine::ref_find::CATEGORIES
+                .iter()
+                .position(|c| c.1 == cat)
+                .unwrap_or(0);
+            s.ref_find.query = q.to_string();
+            s.ref_find.open = true;
+            s.drills.open = false;
+            if s.home.shown {
+                s.home.hide();
+            }
+            crate::shell::find_ui::search(s, q.to_string());
+        }
         n if n.starts_with(LESSON) => {
             let id = n[LESSON.len()..].trim();
             if drills::lessons::lesson(id).is_some() {
@@ -1039,6 +1087,8 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 s.drills.tab = 1;
                 s.drills.lesson = Some(id.to_string());
                 s.drills.lessons_read += 1;
+                // (a course's next step, if it's this lesson: S17-T13)
+                crate::courses::note(crate::courses::Event::Lesson(id.to_string()));
             }
         }
         DONE => done(e, s),
@@ -1382,8 +1432,11 @@ mod tests {
     fn a_new_round_starts_clear_and_undo_stays_in_it() {
         let id = warmup::encode(&["ghosted-lines".into(), "ellipse-pages".into()]);
         let (mut e, mut s) = drill(&id, 5);
-        let dl = s.drills.session.as_ref().unwrap().draw_layer;
-        let ink = |e: &Engine| {
+        let first = s.drills.session.as_ref().unwrap().draw_layer;
+        let layers = e.painter.layers().len();
+        // (the drawing layer of the round under way)
+        let ink = |e: &Engine, s: &State| {
+            let dl = s.drills.session.as_ref().unwrap().draw_layer;
             e.painter
                 .layer_rgba(dl)
                 .chunks(4)
@@ -1391,7 +1444,7 @@ mod tests {
                 .count()
         };
         draw(&mut e, &mut s, &line((100.0, 100.0), (400.0, 250.0)));
-        assert!(ink(&e) > 0, "drawn in the first round");
+        assert!(ink(&e, &s) > 0, "drawn in the first round");
         done(&mut e, &mut s);
         next(&mut e, &mut s);
         e.tick(&mut s, Instant::now());
@@ -1400,10 +1453,35 @@ mod tests {
             "no shape to edit"
         );
         assert_eq!(s.drills.session.as_ref().unwrap().round, 1);
-        assert_eq!(ink(&e), 0, "the new round starts clear");
+        // a canvas of its own: a new drawing layer, the last round's gone
+        let now = s.drills.session.as_ref().unwrap().draw_layer;
+        assert_ne!(now, first, "a fresh drawing layer");
+        assert!(
+            e.painter.layers().iter().all(|l| l.id != first),
+            "the last round's layer dropped"
+        );
+        assert_eq!(e.painter.layers().len(), layers, "no layers pile up");
+        assert_eq!(
+            e.painter.active_layer(),
+            now,
+            "the pen draws on the new one"
+        );
+        assert_eq!(ink(&e, &s), 0, "the new round starts clear");
+        assert!(
+            e.painter.layers().iter().all(|l| e
+                .painter
+                .layer_rgba(l.id)
+                .chunks(4)
+                .all(|p| p[3] == 0 || l.props.name != DRAW_NAME)),
+            "nothing of the last round on any drawing layer"
+        );
         e.apply(&mut s, &Action::Undo);
         e.tick(&mut s, Instant::now());
-        assert_eq!(ink(&e), 0, "undo doesn't bring the last round back");
+        assert_eq!(ink(&e, &s), 0, "undo doesn't bring the last round back");
+        assert!(
+            e.painter.layers().iter().all(|l| l.id != first),
+            "nor its layer"
+        );
     }
 
     /// Opening or making another document ends the drill: its card doesn't follow.

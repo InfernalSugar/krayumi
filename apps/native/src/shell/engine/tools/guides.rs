@@ -144,6 +144,227 @@ pub struct Guides {
     /// canvas shows 3 × 3
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wrap: bool,
+    /// light sources over the drawing, to see how its shapes would be lit (a guide: only on
+    /// screen until built into layers, [`crate::shell::engine::light_guide`])
+    #[serde(default, skip_serializing_if = "Lighting::unused")]
+    pub lighting: Lighting,
+}
+
+/// One light source (Guides › Light sources…).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Lamp {
+    /// where it is over the drawing (canvas pixels; it may be off the canvas)
+    pub at: Pt,
+    /// how high above the page, as a share of the canvas's longer side (low: long, raking
+    /// light; high: light from the front)
+    pub height: f32,
+    /// its colour, "#rrggbb"
+    pub colour: String,
+    /// how bright (0–2; 1 as bright as daylight on white)
+    pub strength: f32,
+    /// sunlight: so far away that its light comes from one direction everywhere (from the
+    /// canvas's middle towards it), never fading; else a lamp, lighting what's nearest most
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sun: bool,
+    /// switched off (kept, not lighting anything)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
+}
+
+/// One shadow tone (Light sources, Cel: up to [`MOST_TONES`]; Smooth uses the first): how
+/// far it reaches into each shape from the side away from the light (0–1 of the shape's
+/// own thickness), its colour (multiplied in) and how strongly.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Tone {
+    pub size: f32,
+    pub colour: String,
+    pub opacity: f32,
+}
+
+/// The most shadow tones (Cel).
+pub const MOST_TONES: usize = 4;
+
+pub fn tone(size: f32, colour: &str, opacity: f32) -> Tone {
+    Tone {
+        size,
+        colour: colour.into(),
+        opacity,
+    }
+}
+
+/// A look of the painter's own (Light sources › Save), kept in the settings: its name,
+/// the look ([`Lighting::look`]) and the light's colour.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LightPreset {
+    pub name: String,
+    pub look: Lighting,
+    pub light: String,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum TonesOrOld {
+    Tones(Vec<Tone>),
+    Old(#[allow(dead_code)] u8),
+}
+
+fn tones_or_old<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Tone>, D::Error> {
+    Ok(match TonesOrOld::deserialize(d)? {
+        TonesOrOld::Tones(v) if !v.is_empty() => v,
+        _ => first_tones(),
+    })
+}
+
+fn first_tones() -> Vec<Tone> {
+    vec![tone(0.38, "#6a5a8c", 0.55)]
+}
+
+/// How the drawing is shaded (Guides › Light sources…): the drawing's flat colour areas
+/// (split by the line art, if asked) each get a shadow on the side away from the light and
+/// a highlight on the side towards it, sized to each area. Shown over the drawing on
+/// screen only, until Build paints it in as layers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Lighting {
+    /// the preview over the drawing and the light's handle shown
+    pub show: bool,
+    /// the light (the first that's on lights the drawing; the pose mannequin takes all)
+    pub lamps: Vec<Lamp>,
+    /// the pose mannequin's light everywhere, even in shadow (0–1)
+    pub ambient: f32,
+    /// how strongly the preview shows over the drawing (0–1)
+    #[serde(default = "one")]
+    pub preview: f32,
+    /// Cel: hard-edged tones, each its own layer; off: Smooth, one soft shadow
+    #[serde(default)]
+    pub cel: bool,
+    /// the shadow tones (Smooth: the first; files from before, a count of bands, read as
+    /// the first tone alone)
+    #[serde(default = "first_tones", deserialize_with = "tones_or_old")]
+    pub tones: Vec<Tone>,
+    /// Smooth: how soft the shadow's edge (0–1)
+    #[serde(default = "a_quarter")]
+    pub blur: f32,
+    /// the highlight: how far it reaches in from the side towards the light (0–1; 0: none)
+    /// and how strongly; its colour is the light's
+    #[serde(default = "highlight_size")]
+    pub highlight: f32,
+    #[serde(default = "half")]
+    pub highlight_opacity: f32,
+    /// a colour over every shape, multiplied in ("" or 0: none), as evening or night
+    /// light tints everything
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tint: String,
+    #[serde(default)]
+    pub tint_amount: f32,
+    /// the line art splits areas of one colour into shapes of their own
+    #[serde(default = "yes")]
+    pub lines: bool,
+    /// how much counts as line art (0: only black lines; 1: any darkish line)
+    #[serde(default = "half")]
+    pub line_strength: f32,
+    /// shadow on the side towards the light, highlight away (backlight looks)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reverse: bool,
+    /// the preset last picked (shown on the card)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub preset: String,
+}
+
+fn half() -> f32 {
+    0.5
+}
+
+fn a_quarter() -> f32 {
+    0.25
+}
+
+fn highlight_size() -> f32 {
+    0.12
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for Lighting {
+    fn default() -> Self {
+        Lighting {
+            show: false,
+            lamps: Vec::new(),
+            ambient: 0.35,
+            preview: 1.0,
+            cel: false,
+            tones: first_tones(),
+            blur: a_quarter(),
+            highlight: highlight_size(),
+            highlight_opacity: half(),
+            tint: String::new(),
+            tint_amount: 0.0,
+            lines: true,
+            line_strength: half(),
+            reverse: false,
+            preset: String::new(),
+        }
+    }
+}
+
+impl Lighting {
+    /// Nothing to keep in a file (no lights, nothing shown, the look as it starts).
+    pub fn unused(&self) -> bool {
+        let d = Lighting::default();
+        !self.show && self.lamps.is_empty() && self.look() == d.look()
+    }
+
+    /// The look alone (what a preset holds): everything but the lights and the preview.
+    pub fn look(&self) -> Lighting {
+        Lighting {
+            show: false,
+            lamps: Vec::new(),
+            preview: 1.0,
+            preset: String::new(),
+            ..self.clone()
+        }
+    }
+
+    /// The look `p` put on, keeping the lights, the preview and whether it shows.
+    pub fn put_look(&mut self, p: &Lighting) {
+        let keep = (
+            self.show,
+            std::mem::take(&mut self.lamps),
+            self.preview,
+            self.ambient,
+        );
+        *self = p.look();
+        (self.show, self.lamps, self.preview, self.ambient) = keep;
+    }
+
+    /// The lights that light (shown and switched on).
+    pub fn lit(&self) -> impl Iterator<Item = &Lamp> {
+        self.lamps.iter().filter(|l| !l.off)
+    }
+
+    /// Whether the preview shows: on, with a light switched on.
+    pub fn showing(&self) -> bool {
+        self.show && self.lit().next().is_some()
+    }
+}
+
+/// The most light sources a drawing keeps.
+pub const MOST_LAMPS: usize = 16;
+
+/// A new light: up and to the left of the canvas's middle (the usual "light from the top
+/// left"), warm white; the second and later ones each a little further round.
+pub fn new_lamp(n: usize, w: f32, h: f32) -> Lamp {
+    let a = (225.0f32 + 70.0 * n as f32).to_radians();
+    let r = w.min(h) * 0.38;
+    Lamp {
+        at: [w / 2.0 + a.cos() * r, h / 2.0 + a.sin() * r],
+        height: 0.35,
+        colour: if n == 0 { "#fff2d6" } else { "#ffffff" }.into(),
+        strength: 1.0,
+        sun: false,
+        off: false,
+    }
 }
 
 pub const COMPOSITIONS: [&str; 9] = [
@@ -207,6 +428,7 @@ pub fn default_guides(w: f32, h: f32) -> Guides {
         composition: no_composition(),
         assistants: Vec::new(),
         wrap: false,
+        lighting: Lighting::default(),
     }
 }
 
@@ -272,6 +494,8 @@ pub fn centred(g: &Guides, w: f32, h: f32) -> Guides {
         // (assistants stay where they were put)
         assistants: g.assistants.clone(),
         wrap: g.wrap,
+        // (lights too)
+        lighting: g.lighting.clone(),
     }
 }
 
@@ -557,19 +781,16 @@ pub fn grid_lines(g: &Guides, w: f32, h: f32) -> Vec<Seg> {
 }
 
 /// The grid crossing nearest `p` (with the grid off, `p` itself).
-/// Shift + drag: a stroke goes straight, across, down or at 45° (the current app's).
-pub const STRAIGHT_DIRS: [Pt; 4] = [
-    [1.0, 0.0],
-    [0.0, 1.0],
-    [
-        std::f32::consts::FRAC_1_SQRT_2,
-        std::f32::consts::FRAC_1_SQRT_2,
-    ],
-    [
-        std::f32::consts::FRAC_1_SQRT_2,
-        -std::f32::consts::FRAC_1_SQRT_2,
-    ],
-];
+/// Shift + drag: a stroke goes straight, in 15° steps (across, down and 45° among them):
+/// the twelve directions a line can take (each one way; a stroke goes either way along it).
+pub fn straight_dirs() -> Vec<Pt> {
+    (0..12)
+        .map(|k| {
+            let a = (k as f32 * super::SNAP_DEG).to_radians();
+            [a.cos(), a.sin()]
+        })
+        .collect()
+}
 
 pub fn snap_to_grid(g: &Guides, p: Pt) -> Pt {
     if !g.grid.on {

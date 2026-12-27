@@ -44,69 +44,19 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
         let r = Rect::new(x0, y0, (x1 - x0).max(1.0), (y1 - y0).max(1.0));
         f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.coral, 0.06)).border(2.0, t.coral));
     }
-    // the bar: top left of the card
+    // (no bar over the page: the view's own controls work it, the corner shows its zoom,
+    // and Frame is in the canvas menu; the user found the bar always there too much)
+    let ui = crate::shell::corners::clear_of(card);
+    let mid = |w: f32| (ui.x + (ui.w - w) / 2.0).max(ui.x + 12.0);
+    let top = ui.y + 14.0;
+    // (the frame bar's buttons: as tall as the other bars')
     let h = 40.0;
-    let pct = (s.sketch.zoom * 100.0).round();
-    let label = format!("Sketchbook · {pct} %");
-    let lw = f
-        .lay_out(&label, &Style::body(13.0, t.ink).weight(700), None)
-        .width;
-    let items: [(&str, &str, &str); 5] = [
-        ("sketch/out", "−", "Sketch: out"),
-        ("sketch/in", "+", "Sketch: in"),
-        ("sketch/100", "100 %", "Sketch: 100"),
-        ("sketch/fit", "Fit all", "Sketch: fit"),
-        ("sketch/frame", "Frame", "Sketch: frame"),
-    ];
-    let widths: Vec<f32> = items
-        .iter()
-        .map(|(_, l, _)| kit::pill_width(f, l).max(36.0))
-        .collect();
-    let bar_w = 16.0 + lw + 12.0 + widths.iter().sum::<f32>() + 6.0 * items.len() as f32 + 8.0;
-    let bar = Rect::new(card.x + 12.0, card.y + 12.0, bar_w, h + 8.0);
-    f.overlay(|f| {
-        f.block(bar);
-        f.put(
-            Quad::rect(bar.x + 1.0, bar.y + 4.0, bar.w, bar.h, alpha(t.ink, 0.10))
-                .radius(16.0)
-                .shadow(12.0),
-        );
-        f.put(
-            Quad::rect(bar.x, bar.y, bar.w, bar.h, t.card)
-                .radius(16.0)
-                .border(1.0, alpha(t.ink, 0.14)),
-        );
-        kit::put_line(
-            f,
-            &label,
-            bar.x + 16.0,
-            bar.y + 15.0,
-            13.0,
-            t.ink,
-            700,
-            None,
-        );
-        let mut x = bar.x + 16.0 + lw + 12.0;
-        for ((name, text, act), w) in items.iter().zip(&widths) {
-            let on = *name == "sketch/frame" && s.sketch.framing;
-            let kind = if on { Kind::Primary } else { Kind::Secondary };
-            if kit::pill(f, name, Rect::new(x, bar.y + 4.0, *w, h), text, kind, true) {
-                acts.push(act);
-            }
-            x += w + 6.0;
-        }
-    });
-    s.canvas_ui.push(bar);
-    // the frame's card: under the bar
+    // the frame's card: at the top, in the middle, clear of the corners
     if s.sketch.framing && s.sketch.frame.is_none() {
         let note = "Drag over the page to frame a part of it.";
-        let r = Rect::new(bar.x, bar.bottom() + 8.0, 300.0, 40.0);
+        let r = Rect::new(mid(300.0), top, 300.0, 40.0);
         f.overlay(|f| {
-            f.put(
-                Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                    .radius(12.0)
-                    .border(1.0, t.line),
-            );
+            kit::glass(f, r, kit::POPOVER_RADIUS);
             kit::put_line(
                 f,
                 note,
@@ -139,19 +89,10 @@ pub fn build(f: &mut Frame, card: Rect, s: &mut State) {
             .lay_out(&size, &Style::body(13.0, t.ink).weight(700), None)
             .width;
         let cw = 16.0 + sw + 12.0 + bw.iter().sum::<f32>() + 6.0 * buttons.len() as f32 + 8.0;
-        let r = Rect::new(bar.x, bar.bottom() + 8.0, cw, h + 8.0);
+        let r = Rect::new(mid(cw), top, cw, h + 8.0);
         f.overlay(|f| {
             f.block(r);
-            f.put(
-                Quad::rect(r.x + 1.0, r.y + 4.0, r.w, r.h, alpha(t.ink, 0.10))
-                    .radius(16.0)
-                    .shadow(12.0),
-            );
-            f.put(
-                Quad::rect(r.x, r.y, r.w, r.h, t.card)
-                    .radius(16.0)
-                    .border(1.0, alpha(t.ink, 0.14)),
-            );
+            crate::shell::kit::glass(f, r, crate::shell::kit::POPOVER_RADIUS);
             kit::put_line(
                 f,
                 &size,
@@ -205,25 +146,14 @@ fn put_back_bar(f: &mut Frame, card: Rect, s: &mut State, name: &str) {
         .lay_out(&label, &Style::body(13.0, t.ink).weight(700), None)
         .width;
     let bw = kit::pill_width(f, button);
-    let bar = Rect::new(
-        card.x + 12.0,
-        card.y + 12.0,
-        16.0 + lw + 12.0 + bw + 8.0,
-        48.0,
-    );
+    let ui = crate::shell::corners::clear_of(card);
+    let w = 16.0 + lw + 12.0 + bw + 8.0;
+    let x = (ui.x + (ui.w - w) / 2.0).max(ui.x + 12.0);
+    let bar = Rect::new(x, ui.y + 14.0, w, 48.0);
     let mut go = false;
     f.overlay(|f| {
         f.block(bar);
-        f.put(
-            Quad::rect(bar.x + 1.0, bar.y + 4.0, bar.w, bar.h, alpha(t.ink, 0.10))
-                .radius(16.0)
-                .shadow(12.0),
-        );
-        f.put(
-            Quad::rect(bar.x, bar.y, bar.w, bar.h, t.card)
-                .radius(16.0)
-                .border(1.0, alpha(t.ink, 0.14)),
-        );
+        crate::shell::kit::glass(f, bar, crate::shell::kit::POPOVER_RADIUS);
         kit::put_line(
             f,
             &label,

@@ -16,7 +16,7 @@
 //!   pivot, so trimmed frames stay aligned; point filtering for pixel art) and an
 //!   `AnimationClip` (`.anim`, with its `.meta`) for each animation. Drop the folder into
 //!   Assets and drag a clip onto a sprite.
-//! - **Lottie** (for web pages and apps): line layers' strokes become vector paths shown on
+//! - **Lottie** (for web pages and apps): vector layers' strokes become vector paths shown on
 //!   their frames, motion keys become the layers' transforms; anything else (paint, fills,
 //!   pictures) can't be a vector and goes in as a picture, and the export says which
 //!   layers those were.
@@ -45,11 +45,11 @@ pub const TARGETS: [(&str, &str); 5] = [
     ),
     (
         "Lottie",
-        "a .json for web pages and apps (line layers as vectors)",
+        "a .json for web pages and apps (vector layers as vectors)",
     ),
     (
         "Rive",
-        "a .riv for the Rive runtimes (line layers as vectors)",
+        "a .riv for the Rive runtimes (vector layers as vectors)",
     ),
 ];
 

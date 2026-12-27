@@ -230,19 +230,51 @@ pub fn parse_obj(text: &str) -> Result<Mesh, String> {
     Ok(m)
 }
 
+/// A file a model names, if it's really in the model's folder (or one inside it). A model
+/// from someone else may name any path (`../../…`, `/home/…`): those aren't read, so opening
+/// a model never pulls another file on the computer into the picture.
+pub(crate) fn beside(dir: &Path, name: impl AsRef<Path>) -> Option<std::path::PathBuf> {
+    let dir = if dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        dir
+    };
+    let dir = dir.canonicalize().ok()?;
+    let file = dir.join(name).canonicalize().ok()?;
+    file.starts_with(&dir).then_some(file)
+}
+
+/// A picture from someone else's file or from the web, decoded only if its header says it's
+/// at most `side` pixels a side: a small file that claims a huge picture is refused before
+/// any memory is set aside for its pixels.
+pub(crate) fn picture(bytes: &[u8], side: u32) -> Option<image::DynamicImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(side);
+    limits.max_image_height = Some(side);
+    limits.max_alloc = Some((side as u64 * side as u64 * 4).min(1 << 30));
+    reader.limits(limits);
+    reader.decode().ok()
+}
+
+/// The most pixels a side a model's picture may have.
+pub(crate) const TEXTURE_SIDE_MOST: u32 = 16384;
+
 /// The diffuse picture an OBJ's material file names (`map_Kd`), read from `dir`.
 fn obj_texture(text: &str, dir: &Path) -> Option<(u32, u32, Vec<u8>)> {
     let mtl = text
         .lines()
         .find_map(|l| l.trim().strip_prefix("mtllib "))?
         .trim();
-    let mtl = std::fs::read_to_string(dir.join(mtl)).ok()?;
+    let mtl = std::fs::read_to_string(beside(dir, mtl)?).ok()?;
     let map = mtl
         .lines()
         .find_map(|l| l.trim().strip_prefix("map_Kd "))?
         .split_whitespace()
         .last()?;
-    let img = image::open(dir.join(map)).ok()?.to_rgba8();
+    let img = picture(&std::fs::read(beside(dir, map)?).ok()?, TEXTURE_SIDE_MOST)?.to_rgba8();
     Some((img.width(), img.height(), img.into_raw()))
 }
 
@@ -445,7 +477,7 @@ fn uri_bytes(uri: &str, dir: Option<&Path>) -> Option<Vec<u8>> {
     if name.contains("..") || name.starts_with('/') || name.contains(':') {
         return None;
     }
-    std::fs::read(dir?.join(name)).ok()
+    std::fs::read(beside(dir?, name)?).ok()
 }
 
 fn percent_decode(s: &str) -> String {
@@ -608,7 +640,7 @@ fn read_mesh(g: Gltf, dir: Option<&Path>) -> Result<Loaded, String> {
     mesh.fill_normals();
     let texture = texture_image
         .and_then(|i| g.image_bytes(i, dir))
-        .and_then(|b| image::load_from_memory(&b).ok())
+        .and_then(|b| picture(&b, TEXTURE_SIDE_MOST))
         .map(|img| {
             let img = img.to_rgba8();
             (img.width(), img.height(), img.into_raw())

@@ -97,6 +97,16 @@ fn spawn(a: &mut AccountUi, job: impl FnOnce(&dyn Fn(Msg)) + Send + 'static) {
     });
 }
 
+/// Sign in: link this app to a krayumi.com account (the browser opens to confirm it), from
+/// anywhere (the start page, the project menu); signed in already: the profile.
+pub fn sign_in(s: &mut State) {
+    if s.account.linked {
+        crate::shell::profile_ui::open(s);
+    } else if !s.account.busy {
+        start_link(&mut s.account);
+    }
+}
+
 fn start_link(a: &mut AccountUi) {
     a.note.clear();
     spawn(a, |send| {
@@ -139,6 +149,13 @@ fn start_link(a: &mut AccountUi) {
     });
 }
 
+/// Brings the account's packs now (a pack just got or removed in the hub).
+pub fn sync_now(s: &mut State) {
+    if s.account.linked && !s.account.busy {
+        start_sync(&mut s.account);
+    }
+}
+
 fn start_sync(a: &mut AccountUi) {
     let Some(acct) = community::load_account() else {
         a.linked = false;
@@ -155,6 +172,10 @@ fn start_sync(a: &mut AccountUi) {
         });
         if !unlinked {
             check_and_bring_packs(&site, &acct.token, send);
+            // (the Hub's packs got from the community: palettes, masks, templates…)
+            if let Err(e) = crate::hub_packs::sync(&site, &acct.token) {
+                crate::applog::warn(format!("hub packs: {e:?}"));
+            }
         }
     });
 }
@@ -217,15 +238,45 @@ fn start_unlink(a: &mut AccountUi) {
         crate::settings_sync::forget();
         sub_brushes::remove_all();
         sub_packs::remove_all();
+        sub_brushes::remove_all_in(&crate::paths::hub_packs_dir());
+        crate::packs::reload();
         crate::looks::set_subscriber(false);
         send(Msg::Unlinked(community::uninstall_all()));
     });
 }
 
+/// A web address that's safe to hand to the system: `http(s)://…`, plain printable characters
+/// only. Some addresses come from other people (a post's support link): one made to look like
+/// a command or an option is never passed on.
+pub(crate) fn web_address(url: &str) -> Option<&str> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let plain = |c: char| c.is_ascii_graphic() && !"\"'`<>|^\\{}".contains(c);
+    (!rest.is_empty() && url.len() <= 2048 && url.chars().all(plain)).then_some(url)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// (checks: how many pages were asked for)
+    pub(crate) static BROWSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub(crate) fn open_in_browser(url: &str) {
+    let Some(url) = web_address(url) else {
+        return;
+    };
+    #[cfg(test)]
+    BROWSED.with(|b| b.set(b.get() + 1));
+    // (only the app run by its owner opens a browser: never a check or a test)
+    if !crate::shell::dialog::system_windows_allowed() {
+        return;
+    }
+    // (no command shell on the way: `cmd /C start` would read `&`, `|` and the like in an
+    // address as commands of its own)
     #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("cmd")
-        .args(["/C", "start", "", url])
+    let _ = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", url])
         .spawn();
     #[cfg(target_os = "macos")]
     let _ = std::process::Command::new("open").arg(url).spawn();
@@ -409,6 +460,7 @@ fn drop_sets(s: &mut State, gone: &[(String, Vec<String>)]) {
         for id in ids {
             s.settings.brush_tapers.remove(id);
             s.settings.brush_glazes.remove(id);
+            s.settings.brush_builds.remove(id);
         }
     }
 }
@@ -556,5 +608,35 @@ fn subscription_part(f: &mut Frame, a: &mut AccountUi, st: &mut crate::settings:
     }
     if !a.content_note.is_empty() {
         kit::text(f, &a.content_note, 13.0, f.theme().ink, 500);
+    }
+}
+
+#[cfg(test)]
+mod web_address_tests {
+    use super::web_address;
+
+    #[test]
+    fn only_plain_web_addresses_are_opened() {
+        for ok in [
+            "https://krayumi.com/subscribe",
+            "http://127.0.0.1:5173/account#subscription",
+            "https://www.paypal.com/donate/?hosted_button_id=ABC123&x=1%20y",
+        ] {
+            assert_eq!(web_address(ok), Some(ok));
+        }
+        for bad in [
+            "",
+            "https://",
+            "file:///etc/passwd",
+            "calc.exe",
+            "--help",
+            "https://a.example/ & calc.exe",
+            "https://a.example/\"&calc\"",
+            "https://a.example/|calc",
+            "https://a.example/\ncalc",
+            "javascript:alert(1)",
+        ] {
+            assert_eq!(web_address(bad), None, "{bad:?}");
+        }
     }
 }

@@ -125,6 +125,7 @@ impl<'a> Db<'a> {
         let mut out = Vec::new();
         let mut stack = vec![root];
         let mut seen = HashSet::new();
+        let mut held = 0usize;
         while let Some(n) = stack.pop() {
             if !seen.insert(n) || seen.len() > PAGES_MAX {
                 return Err("an SQLite table that loops".into());
@@ -151,7 +152,15 @@ impl<'a> Db<'a> {
                         let at = be16(p, h + 8 + i * 2)? as usize;
                         let (len, k) = varint(p, at)?;
                         let (rowid, k2) = varint(p, at + k)?;
-                        let payload = self.payload(p, at + k + k2, len as usize)?;
+                        // (a table's rows together are never more than the file: cells
+                        // that all point at the same long value would otherwise be copied
+                        // out once each)
+                        let len = usize::try_from(len)
+                            .ok()
+                            .filter(|l| *l <= self.data.len() - held)
+                            .ok_or("an SQLite table bigger than its file")?;
+                        held += len;
+                        let payload = self.payload(p, at + k + k2, len)?;
                         out.push((rowid as i64, self.record(&payload)?));
                     }
                 }
@@ -166,9 +175,15 @@ impl<'a> Db<'a> {
     fn payload(&self, p: &[u8], at: usize, len: usize) -> R<Vec<u8>> {
         let u = self.usable;
         let x = u - 35;
+        // (the length is whatever the file says: never more than the file holds, so a
+        // damaged or crafted file can't ask for more memory than there is)
+        if len > self.data.len() {
+            return Err("an SQLite value longer than its file".into());
+        }
+        let end = |n: usize| at.checked_add(n).ok_or("an SQLite cell ends early");
         if len <= x {
             return Ok(p
-                .get(at..at + len)
+                .get(at..end(len)?)
                 .ok_or("an SQLite cell ends early")?
                 .to_vec());
         }
@@ -176,8 +191,8 @@ impl<'a> Db<'a> {
         let k = m + (len - m) % (u - 4);
         let local = if k <= x { k } else { m };
         let mut out = Vec::with_capacity(len);
-        out.extend_from_slice(p.get(at..at + local).ok_or("an SQLite cell ends early")?);
-        let mut next = be32(p, at + local)?;
+        out.extend_from_slice(p.get(at..end(local)?).ok_or("an SQLite cell ends early")?);
+        let mut next = be32(p, end(local)?)?;
         let mut hops = 0;
         while out.len() < len {
             hops += 1;
@@ -205,7 +220,8 @@ impl<'a> Db<'a> {
         let mut vals = Vec::with_capacity(types.len());
         for t in types {
             let take = |n: usize, body: &mut usize| -> R<&[u8]> {
-                let s = b.get(*body..*body + n).ok_or("an SQLite row ends early")?;
+                let to = body.checked_add(n).ok_or("an SQLite row ends early")?;
+                let s = b.get(*body..to).ok_or("an SQLite row ends early")?;
                 *body += n;
                 Ok(s)
             };
@@ -411,6 +427,21 @@ mod tests {
         assert_eq!(varint(&[0x81, 0x00], 0).unwrap(), (128, 2));
         assert_eq!(varint(&[0xff; 9], 0).unwrap(), (u64::MAX, 9));
         assert!(varint(&[0x81], 0).is_err());
+    }
+
+    #[test]
+    fn a_value_longer_than_the_file_is_refused_not_allocated() {
+        // one leaf page (the schema table) whose only cell says its value is 2^63 bytes
+        let mut d = vec![0u8; 1024];
+        d[..16].copy_from_slice(b"SQLite format 3\0");
+        d[16..18].copy_from_slice(&1024u16.to_be_bytes());
+        d[100] = 0x0d;
+        d[103..105].copy_from_slice(&1u16.to_be_bytes());
+        d[108..110].copy_from_slice(&200u16.to_be_bytes());
+        d[200..209].copy_from_slice(&[0xc0, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00]);
+        d[209] = 1;
+        let db = Db::open(&d).unwrap();
+        assert!(db.tables().is_err());
     }
 
     #[test]

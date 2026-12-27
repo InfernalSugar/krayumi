@@ -3,20 +3,24 @@
 
 [[feature]]
 id = "together"
-title = "Draw together"
+title = "Live collaboration"
 area = "together"
-summary = "Draw together lets others join your project and draw in it with you, live."
+summary = "Live collaboration lets others join your project and draw in it with you, live."
 where = [
-  "window:Draw together",
-  "settings:Drawing together",
+  "window:Live collaboration",
+  "settings:Live collaboration",
 ]
 about = [
-  "Draw together shares a project in real time. The host starts a session and shares its code or QR code; others join with it. Everyone sees each other's cursors and strokes as they're drawn. To draw on a shared layer you ask for it, and there's a chat beside the canvas. Leaving ends it for you; the drawing stays.",
+  "Live collaboration shares a project in real time. The host starts a session and shares its code or QR code; others join with it. Everyone sees each other's cursors and strokes as they're drawn. To draw on a shared layer you ask for it, and there's a chat beside the canvas. Leaving ends it for you; the drawing stays. Opening another project, starting a new one or going to the start page asks first, then leaves the session.",
+  "Everyone's copy is checked as you go: every few seconds, while you're not drawing, each app compares its copy of your layers with yours, and one that differs asks for them again and is put right by itself. If something still looks different from someone else's screen, press Resync in the Live collaboration window: every layer the others draw on comes again from them.",
+  "Reference pictures are shared too. Whatever anyone adds in the Reference panel (Alt+R) comes to everyone, and each person looks at whichever they like. Remove one you added and it goes for everyone; remove someone else's and it only goes from your screen.",
+  "A picture pasted onto the canvas shows for everyone straight away. The window says how you're connected: directly, or through a relay when your networks don't let you reach each other. A relay is much slower, so strokes always go first there, and a big picture shows roughly, then sharpens.",
 ]
 how = [
-  "Press Draw together at the top.",
+  "Press Live collaboration at the top: in a project to share that one, or on the start page for a new canvas.",
   "To host, start a session and share its code or QR. To join, enter someone's code.",
   "Draw: everyone sees each other's work as it happens.",
+  "If a layer looks different from someone's screen, press Resync in the Live collaboration window.",
   "Press Leave when you're done.",
 ]
 uses = [
@@ -24,18 +28,76 @@ uses = [
 ]
 notes = []
 tips = [
-  "Set your name in Settings › Drawing together.",
+  "Set your name in Settings › Live collaboration.",
+  "Connected through a relay and it feels slow? Another network for one of you (a phone's hotspot, say) often finds a direct way.",
 ]
-practice = "Open Draw together to see how to invite someone."
+practice = "Open Live collaboration to see how to invite someone."
 related = [
   "review.workspace",
 ]
 keywords = [
+  "resync",
+  "sync",
+  "relay",
+  "slow",
+  "lag",
+  "shared references",
   "collaborate",
   "multiplayer",
   "share",
   "together",
   "online",
+]
+
+[[feature]]
+id = "together.rooms"
+title = "Rooms that stay online"
+area = "together"
+summary = "A room keeps a shared drawing on krayumi.com between sessions: come back tomorrow, open it with its code, and everything's there, whoever is online."
+show = "corners/project"
+way = [
+  "Actions",
+  "Share",
+  "Live collaboration",
+  "Keep it online",
+]
+demo = "rooms"
+about = [
+  "A session you host ends when everyone leaves. A room doesn't: Krayumi's server keeps the drawing and carries the session on, so nobody has to stay online for the others, and up to 12 people can draw at once.",
+  "Everyone comes in with the room's code (it starts with kr-), pasted where any invite goes. They need no account and no subscription. The code works any day, also when the room is asleep: it takes a few seconds to wake.",
+  "Each session in a room is recorded as a time-lapse. Rooms and recordings, in the Live collaboration window, opens them on krayumi.com. A recording is kept for 30 days.",
+]
+how = [
+  "Open Actions › Share › Live collaboration and press Host.",
+  "Press Keep it online. The session moves into its room; you carry on drawing.",
+  "Send the room's code to the people you draw with.",
+  "Another day, open Live collaboration and press Open beside the room.",
+]
+uses = [
+  "A drawing or a film a group works on over weeks.",
+  "A class or a club that meets on the same canvas.",
+]
+notes = [
+  "Making a room is part of the subscription: 5 rooms, which count towards your 20 GB of cloud space. Hosting from your own computer stays free, with no limit on sessions.",
+  "If the subscription ends, the rooms close and are kept for 90 days.",
+  "Anyone with the code can come in. Rooms on krayumi.com can give a room a new code, rename it or delete it.",
+]
+tips = [
+  "File › Save still saves a copy of your own at any time.",
+]
+practice = "Open Live collaboration, where a hosted session can be kept online."
+related = [
+  "together",
+  "settings.account",
+]
+keywords = [
+  "room",
+  "online",
+  "hosted",
+  "server",
+  "recording",
+  "persistent",
+  "shared project",
 ]
 
 [[feature]]
@@ -55,7 +117,7 @@ about = [
   "Play: the open cut's frames, sent to the phone and played at the project's speed.",
 ]
 how = [
-  "Open the project menu (top left) › Phone helper….",
+  "Open Actions (the project's name, top left) › Add › From your phone.",
   "Scan the code with your phone's camera and open the page (the phone must be on the same Wi-Fi as the computer).",
   "Can't scan it? Type the short address shown under the code into the phone's browser, then the 6-digit code.",
   "Use the Pad, Colour, References and Play tabs on the phone.",
@@ -78,7 +140,7 @@ tips = [
 ]
 show = "corners/project"
 way = [
-  "Project menu (top left)",
+  "Actions (the project's name, top left)",
   "Phone helper…",
 ]
 practice = "Turn on the phone helper."

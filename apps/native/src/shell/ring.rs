@@ -74,6 +74,8 @@ pub fn ring_actions() -> impl Iterator<Item = &'static crate::shell::shortcuts::
 
 /// The actions [`ring_actions`] leaves out.
 const NOT_ON_RING: &[&str] = &[
+    // (held while dragging on the canvas: a button can't be held)
+    "turn-view",
     "brush",
     "eraser",
     "picker",
@@ -568,7 +570,8 @@ fn part_at(c: (f32, f32), p: (f32, f32), n: usize, m: usize) -> Option<Part> {
 pub fn recent_brushes(s: &State) -> Vec<String> {
     use crate::shell::engine::brushes as br;
     let mut v = vec![s.paint_brush().to_string()];
-    for b in &s.settings.recent_brushes {
+    // (the tool's own: the Brush's no erasers, the Eraser's erasers, as the picker's Recent)
+    for b in &crate::shell::brushes_ui::in_kind(s, "recent") {
         if v.len() >= RECENT {
             break;
         }
@@ -972,6 +975,7 @@ pub fn brushes(f: &mut Frame, s: &mut State) {
         ("favourites".into(), "Favourites".into()),
         ("recent".into(), "Recent".into()),
         ("mine".into(), "My brushes".into()),
+        (br::SKETCHING.into(), br::SKETCHING_NAME.into()),
     ];
     kinds.extend(
         br::categories()
@@ -982,7 +986,7 @@ pub fn brushes(f: &mut Frame, s: &mut State) {
     f.popup_at(
         BRUSHES,
         Rect::new(x, y, BRUSHES_W, h),
-        22.0,
+        crate::shell::kit::POPOVER_RADIUS,
         14.0,
         1.0,
         |f| {

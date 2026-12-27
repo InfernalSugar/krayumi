@@ -10,7 +10,8 @@
 //!   the band the stroke sweeps (wider with pressure). Going over an area again never
 //!   draws a line twice.
 //! - **Deform**: no paint: the paint under the brush is pushed along the stroke, grown,
-//!   shrunk or swirled.
+//!   shrunk or swirled, or smeared (each step blends in the paint from a step behind, as a
+//!   finger drags wet paint: the Smudge tool's way, at any size).
 //!
 //! An engine rides on the strand settings ([`crate::strands::Strands::engine`]), so every
 //! way a stroke is painted (live, symmetry's copies, a line stroke redrawn) carries it.
@@ -29,10 +30,17 @@ pub enum Deform {
     Grow,
     Shrink,
     Swirl,
+    Smear,
 }
 
 impl Deform {
-    pub const ALL: [Deform; 4] = [Deform::Push, Deform::Grow, Deform::Shrink, Deform::Swirl];
+    pub const ALL: [Deform; 5] = [
+        Deform::Push,
+        Deform::Grow,
+        Deform::Shrink,
+        Deform::Swirl,
+        Deform::Smear,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -40,6 +48,18 @@ impl Deform {
             Deform::Grow => "grow",
             Deform::Shrink => "shrink",
             Deform::Swirl => "swirl",
+            Deform::Smear => "smear",
+        }
+    }
+
+    /// Its name, as the Brush creator shows it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Deform::Push => "Push",
+            Deform::Grow => "Grow",
+            Deform::Shrink => "Shrink",
+            Deform::Swirl => "Swirl",
+            Deform::Smear => "Smear",
         }
     }
 
@@ -533,6 +553,50 @@ impl EnginePen {
                     }
                 }
             }
+            Engine::Deform {
+                mode: Deform::Smear,
+                strength,
+            } => {
+                // a smear: from where it last smeared to here, in short even steps (no
+                // ridges), each blending in the paint from a step behind. The blend says how
+                // much of the paint under the brush moves with it: the rest slips out
+                // behind, so paint is carried about reach / (1 − k) (twice the brush's size
+                // at the usual strength), however short the steps.
+                let reach = r * (0.6 + 0.4 * p[2].clamp(0.0, 1.0));
+                let k = (0.15 + 0.6 * strength.clamp(0.0, 1.0)).clamp(0.0, 0.95);
+                // (the stroke's first point: where it starts from)
+                let from = *self.deformed_at.get_or_insert(here);
+                let (dx, dy) = (here[0] - from[0], here[1] - from[1]);
+                let d = dx.hypot(dy);
+                // (each step shifts by its length: steps of a few pixels at most, or their
+                // shifts show as ridges)
+                let sub = (reach * 0.012).clamp(0.75, 3.0);
+                if d >= sub && strength > 0.0 {
+                    // (a long jump: never a step longer than half the brush, or it leaves gaps)
+                    let most = 256.max((d / (reach * 0.5).max(1.0)).ceil() as usize);
+                    let n = ((d / sub).ceil() as usize).clamp(1, most);
+                    let step = d / n as f32;
+                    let dir = [dx / d, dy / d];
+                    for i in 1..=n {
+                        let t = i as f32 / n as f32;
+                        let c = [from[0] + dx * t, from[1] + dy * t];
+                        let w = Warp {
+                            c,
+                            reach,
+                            mode: Deform::Smear,
+                            strength: k,
+                            dir,
+                            step,
+                        };
+                        if s.gpu.is_some() {
+                            s.record_warp(w);
+                        } else {
+                            w.apply(s);
+                        }
+                    }
+                    self.deformed_at = Some(here);
+                }
+            }
             Engine::Deform { mode, strength } => {
                 let reach = r * 2.0 * (0.5 + 0.5 * p[2].clamp(0.0, 1.0));
                 let dir = self.last.map(|l| [here[0] - l[0], here[1] - l[1]]);
@@ -989,9 +1053,23 @@ fn deform(
                     let (sa, ca) = a.sin_cos();
                     (c[0] + vx * ca - vy * sa, c[1] + vx * sa + vy * ca)
                 }
+                // (the paint a step behind, blended in below)
+                Deform::Smear => (qx - dir[0] * step, qy - dir[1] * step),
             };
-            let v = sample(fx, fy);
-            if v == pixel(s, x, y) {
+            let mut v = sample(fx, fy);
+            let here = pixel(s, x, y);
+            if mode == Deform::Smear {
+                // (nothing from behind, as past the canvas's edge: nothing carried in)
+                if v[3] <= 0.0 {
+                    continue;
+                }
+                // blended over what's here, most in the middle: the paint carried along
+                // fades as it goes
+                for (o, h) in v.iter_mut().zip(here) {
+                    *o = h + (*o - h) * k.min(1.0);
+                }
+            }
+            if v == here {
                 continue;
             }
             let key = (x.div_euclid(ts) as i32, y.div_euclid(ts) as i32);

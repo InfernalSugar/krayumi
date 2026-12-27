@@ -1150,6 +1150,7 @@ fn snapped_end(gpu: Option<&Rc<Gpu>>) -> (Tiles, usize, usize) {
     s.set_brush_px(4.0);
     s.settings.quick_shape = false;
     s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
     s.view.zoom = 1.0;
     let press = |e: &mut Engine, s: &mut State, phase: Phase, x: f32, y: f32, ms: u32| {
         let p = Sample {
@@ -1251,7 +1252,7 @@ fn a_stroke_snapped_to_ink_ends_on_it_on_the_gpu_as_on_the_cpu() {
     assert!(over * 1000 <= painted, "{over} of {painted} pixels differ");
 }
 
-/// A stroke picked stays picked when the pen lifts (Select line on a plain layer's
+/// A stroke picked stays picked when the pen lifts (Vector select on a plain layer's
 /// editable strokes, or one held on with the Brush): a press on one of its points drags that
 /// point; with the Brush, a press elsewhere lets it go and paints.
 #[test]
@@ -1270,7 +1271,7 @@ fn a_picked_stroke_stays_picked_and_its_points_drag() {
         tilt: (0.0, 0.0),
         ms,
     };
-    // Select line picks it (a plain layer: not only a line layer's)
+    // Vector select picks it (a plain layer: not only a vector layer's)
     s.tool = Tool::Lines;
     e.pointer(&mut s, Phase::Down, at(200.0, 100.0, 1000));
     e.pointer(&mut s, Phase::Up, at(200.0, 100.0, 1010));
@@ -1323,6 +1324,7 @@ fn straightened(gpu: Option<&Rc<Gpu>>) -> Tiles {
     s.set_brush_px(6.0);
     s.settings.quick_shape = false;
     s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
     s.view.zoom = 1.0;
     let steps = e.painter.history_steps().0.len();
     let press = |e: &mut Engine, s: &mut State, phase: Phase, x: f32, y: f32, ms: u32| {
@@ -1417,6 +1419,7 @@ fn a_loop_snapped_on_the_gpu_leaves_nothing_of_the_wobble() {
     s.set_brush_px(4.0);
     s.settings.quick_shape = true;
     s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
     s.view.zoom = 1.0;
     let (cx, cy, r) = (500.0f32, 300.0f32, 150.0f32);
     let at = |i: u32| {
@@ -1490,7 +1493,7 @@ fn a_loop_snapped_on_the_gpu_leaves_nothing_of_the_wobble() {
 
 /// The user's report: "if I let go and try to move points it stops working… on straight lines
 /// it doesn't even show me the points… tested with multiple brushes". A Shift-straight line
-/// (and a snapped one) on a plain layer kept editable, and on a line layer, with a few
+/// (and a snapped one) on a plain layer kept editable, and on a vector layer, with a few
 /// brushes: held on, it's picked; let go, its points show; its end drags (the other end
 /// stays); one undo step puts it back.
 #[test]
@@ -1502,7 +1505,7 @@ fn a_straight_line_held_on_shows_its_points_and_its_end_drags() {
         "pencilpilot-hair-strands",
     ] {
         for (line_layer, snapped) in [(false, false), (true, false), (false, true)] {
-            let what = format!("{brush}, line layer {line_layer}, snapped {snapped}");
+            let what = format!("{brush}, vector layer {line_layer}, snapped {snapped}");
             let (mut e, mut s) = engine(None);
             s.settings.editable_strokes = 200;
             s.settings.quick_shape = snapped;
@@ -1622,7 +1625,7 @@ fn a_straight_line_held_on_shows_its_points_and_its_end_drags() {
 
 /// A stroke picked with the Brush (held on), then another tool picked: it's let go (as the
 /// current app's), so the Eraser's press on it erases instead of dragging it; picked with
-/// Select line and then Shift+V again, it stays.
+/// Vector select and then Shift+V again, it stays.
 #[test]
 fn another_tool_lets_a_picked_stroke_go() {
     use crate::shell::engine::tools::lines_tool;
@@ -1658,7 +1661,7 @@ fn another_tool_lets_a_picked_stroke_go() {
         );
     }
     e.pointer(&mut s, Phase::Up, at(230.0, 9100));
-    // Select line keeps its pick across its own ticks
+    // Vector select keeps its pick across its own ticks
     s.tool = Tool::Lines;
     e.tick(&mut s, Instant::now());
     let layer = e.painter.active_layer();
@@ -1669,7 +1672,7 @@ fn another_tool_lets_a_picked_stroke_go() {
         e.pointer(&mut s, Phase::Up, at(p.0, 9210));
         e.tick(&mut s, Instant::now());
         e.tick(&mut s, Instant::now());
-        assert!(s.tooling.line_sel.is_some(), "Select line's pick stays");
+        assert!(s.tooling.line_sel.is_some(), "Vector select's pick stays");
     }
 }
 
@@ -3001,7 +3004,7 @@ fn every_smudging_brush_big_paints_the_same_on_the_gpu() {
 }
 
 /// Editable strokes of a smudging brush (Chalk chunks over a pencil line, one of them past
-/// the canvas's edge too) drawn again whole (a line layer's redraw, as after a snapped
+/// the canvas's edge too) drawn again whole (a vector layer's redraw, as after a snapped
 /// stroke lifts or Edit Shape): the GPU redraws them, and what it makes is the painter's
 /// own redraw of the same strokes. (In one engine: editable strokes are seeded afresh each
 /// time they're drawn, so two engines' strokes aren't the same.)
@@ -3500,7 +3503,8 @@ fn a_clone_stroke_in_a_soft_selection_paints_on_the_gpu() {
 
 /// Brush engines that read the paint as they go, painted on the GPU in its one-dab-at-a-time
 /// pass: bristle smear (each hair dab's colour leans to the paint under it) and Deform (the
-/// paint pushed, grown, shrunk or swirled). As the painter paints them, pixel for pixel.
+/// paint pushed, grown, shrunk, swirled or smeared). As the painter paints them, pixel for
+/// pixel.
 #[test]
 fn smear_and_deform_strokes_paint_on_the_gpu() {
     let Some(g) = gpu() else { return };
@@ -3512,6 +3516,7 @@ fn smear_and_deform_strokes_paint_on_the_gpu() {
         "deform mode=grow strength=0.6",
         "deform mode=shrink strength=0.6",
         "deform mode=swirl strength=0.7",
+        "deform mode=smear strength=0.6",
     ]
     .into_iter()
     .map(|s| (s, false))
@@ -4549,5 +4554,898 @@ fn strokes_drawn_again_paint_on_the_gpu() {
             over <= painted / 1000,
             "{what}: {over} of {painted} pixels differ by more than a level (at most {most})"
         );
+    }
+}
+
+/// The user's report (12-19): a wavy stroke held still snapped to a curve, and the hand-drawn
+/// stroke stayed beside it ("why did this happen when the image snapped?"; undo kept it).
+/// Their settings: curves snap, editable strokes on, hold to move on. Nothing of the hand-drawn
+/// wobble may stay: every painted pixel is near the curve it snapped to.
+fn a_curve_snapped_leaves_no_copy(gpu: Option<&Rc<Gpu>>, way: u8) {
+    // (the reporter's was the drills' pen, 4 px)
+    for brush in ["deevad-2b-pencil", "ramon-thin-pen"] {
+        a_curve_snapped_with(gpu, way, brush);
+    }
+}
+
+fn a_curve_snapped_with(gpu: Option<&Rc<Gpu>>, way: u8, brush: &str) {
+    use crate::shell::engine::tools::lines_tool;
+    let (mut e, mut s) = engine(gpu);
+    brushes::pick(&mut s, brush);
+    s.set_brush_px(4.0);
+    s.settings.quick_shape = true;
+    s.settings.shape_curve = true;
+    s.settings.hold_to_move = true;
+    s.settings.editable_strokes = 200;
+    s.view.zoom = 1.0;
+    let layer = e.painter.active_layer();
+    let at = |i: u32| {
+        let t = i as f32 / 100.0;
+        let x = 300.0 + t * 400.0;
+        let y = 300.0 + (t * std::f32::consts::TAU).sin() * 90.0 + (t * 70.0).sin() * 5.0;
+        Sample {
+            x,
+            y,
+            pressure: 0.8,
+            tilt: (0.0, 0.0),
+            ms: i * 6,
+        }
+    };
+    e.pointer(&mut s, Phase::Down, at(0));
+    for i in 1..=100u32 {
+        e.pointer(&mut s, Phase::Move, at(i));
+        if i % 4 == 0 {
+            frame(&mut e, &s);
+        }
+    }
+    let t0 = Instant::now();
+    e.tick(&mut s, t0 + std::time::Duration::from_millis(900));
+    frame(&mut e, &s);
+    let end = at(100);
+    let mv = |x: f32, y: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    match way {
+        // the pen trembles a little after it snapped
+        1 => {
+            for k in 1..=12u32 {
+                let j = if k % 2 == 0 { 1.0 } else { -1.0 };
+                e.pointer(&mut s, Phase::Move, mv(end.x + j, end.y - j, 600 + k * 8));
+                if k % 3 == 0 {
+                    frame(&mut e, &s);
+                }
+            }
+        }
+        // the pen stays down long after it snapped (hold to move picks the shape up),
+        // then moves it a little
+        2 => {
+            e.tick(&mut s, t0 + std::time::Duration::from_millis(2600));
+            frame(&mut e, &s);
+            for k in 1..=10u32 {
+                e.pointer(
+                    &mut s,
+                    Phase::Move,
+                    mv(end.x, end.y + k as f32 * 4.0, 2600 + k * 10),
+                );
+                frame(&mut e, &s);
+            }
+        }
+        _ => {}
+    }
+    let lift = if way == 2 {
+        mv(end.x, end.y + 40.0, 2800)
+    } else {
+        end
+    };
+    e.pointer(&mut s, Phase::Up, lift);
+    for _ in 0..3 {
+        e.tick(&mut s, Instant::now());
+        frame(&mut e, &s);
+    }
+    let list = lines_tool::strokes_of(&mut e, layer);
+    let what = format!(
+        "{} way {way} {brush}",
+        if gpu.is_some() { "GPU" } else { "CPU" }
+    );
+    eprintln!(
+        "{what}: {} strokes, shapes {:?}",
+        list.len(),
+        list.iter().map(|l| l.shape.is_some()).collect::<Vec<_>>()
+    );
+    let shape = list
+        .iter()
+        .find_map(|l| l.shape.clone())
+        .expect("it snapped");
+    let path = crate::shell::engine::quickshape::shape_path(&shape);
+    let near = |x: f32, y: f32| {
+        path.windows(2).any(|w| {
+            let (a, b) = (w[0], w[1]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let l2 = (dx * dx + dy * dy).max(1e-6);
+            let t = (((x - a.0) * dx + (y - a.1) * dy) / l2).clamp(0.0, 1.0);
+            (a.0 + t * dx - x).hypot(a.1 + t * dy - y) < 8.0
+        })
+    };
+    let rgba = e.painter.layer_rgba(layer);
+    let mut off = 0;
+    let mut on = 0;
+    for y in 150..450u32 {
+        for x in 250..750u32 {
+            if rgba[((y * W + x) * 4 + 3) as usize] > 60 {
+                if near(x as f32, y as f32) {
+                    on += 1;
+                } else {
+                    off += 1;
+                }
+            }
+        }
+    }
+    eprintln!("{what}: on the curve {on}, off it {off}");
+    assert_eq!(list.len(), 1, "{what}: one stroke");
+    assert!(on > 500, "{what}: the curve is painted: {on}");
+    assert_eq!(off, 0, "{what}: nothing of the hand-drawn stroke");
+    // one undo: the hand-drawn stroke back, alone
+    e.apply(&mut s, &crate::state::Action::Undo);
+    e.tick(&mut s, Instant::now());
+    frame(&mut e, &s);
+    let after = lines_tool::strokes_of(&mut e, layer);
+    eprintln!("{what}: after undo {} strokes", after.len());
+    assert!(
+        after.len() <= 1,
+        "{what}: undo leaves at most the drawn stroke"
+    );
+}
+
+#[test]
+fn a_curve_snapped_leaves_no_copy_on_the_cpu() {
+    for way in 0..3 {
+        a_curve_snapped_leaves_no_copy(None, way);
+    }
+}
+
+#[test]
+fn a_curve_snapped_leaves_no_copy_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    for way in 0..3 {
+        a_curve_snapped_leaves_no_copy(Some(&g), way);
+    }
+}
+
+/// The reporter again (beta.4), with a thick brush: after a wavy stroke snapped to a curve,
+/// a block of the hand-drawn stroke stayed beside the curve, cut square along the tiles,
+/// and undo kept it. A long, thick stroke drawn with a frame at every move (so the tiles the
+/// brush has left are read back while it's drawn), held still to snap: nothing of the
+/// hand-drawn stroke may stay, now or after undo and redo.
+#[test]
+fn a_thick_curve_snapped_after_its_tiles_came_back_leaves_no_copy() {
+    use crate::shell::engine::tools::lines_tool;
+    let Some(g) = gpu() else { return };
+    for size in [24.0f32, 48.0] {
+        let (mut e, mut s) = engine(Some(&g));
+        brushes::pick(&mut s, "deevad-liner");
+        s.set_brush_px(size);
+        s.settings.quick_shape = true;
+        s.settings.shape_curve = true;
+        s.settings.hold_to_move = true;
+        s.settings.editable_strokes = 200;
+        s.view.zoom = 1.0;
+        let layer = e.painter.active_layer();
+        let at = |i: u32| {
+            let t = i as f32 / 240.0;
+            Sample {
+                x: 220.0 + t * 520.0 + (t * 90.0).sin() * 4.0,
+                y: 120.0 + (t * std::f32::consts::PI).sin() * 300.0 + (t * 60.0).cos() * 6.0,
+                pressure: 0.9,
+                tilt: (0.0, 0.0),
+                ms: i * 8,
+            }
+        };
+        e.pointer(&mut s, Phase::Down, at(0));
+        for i in 1..=240u32 {
+            e.pointer(&mut s, Phase::Move, at(i));
+            frame(&mut e, &s);
+        }
+        e.tick(
+            &mut s,
+            Instant::now() + std::time::Duration::from_millis(900),
+        );
+        frame(&mut e, &s);
+        frame(&mut e, &s);
+        e.pointer(&mut s, Phase::Up, at(240));
+        for _ in 0..4 {
+            e.tick(&mut s, Instant::now());
+            frame(&mut e, &s);
+        }
+        let what = format!("{size} px");
+        let list = lines_tool::strokes_of(&mut e, layer);
+        let Some(shape) = list.iter().find_map(|l| l.shape.clone()) else {
+            eprintln!("{what}: didn't snap");
+            continue;
+        };
+        let path = crate::shell::engine::quickshape::shape_path(&shape);
+        let reach = size / 2.0 + 4.0;
+        let near = |x: f32, y: f32| {
+            path.windows(2).any(|w| {
+                let (a, b) = (w[0], w[1]);
+                let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                let l2 = (dx * dx + dy * dy).max(1e-6);
+                let t = (((x - a.0) * dx + (y - a.1) * dy) / l2).clamp(0.0, 1.0);
+                (a.0 + t * dx - x).hypot(a.1 + t * dy - y) < reach
+            })
+        };
+        let off = |e: &Engine| {
+            let rgba = e.painter.layer_rgba(layer);
+            let mut n = 0;
+            for y in 40..520u32 {
+                for x in 160..820u32 {
+                    if rgba[((y * W + x) * 4 + 3) as usize] > 60 && !near(x as f32, y as f32) {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        let gpu_off = |e: &Engine| {
+            let gp = e
+                .gpu_link
+                .clone()
+                .unwrap()
+                .comp
+                .borrow_mut()
+                .as_mut()
+                .unwrap()
+                .read_back(&g)
+                .unwrap();
+            let mut n = 0;
+            for y in 40..520u32 {
+                for x in 160..820u32 {
+                    if gp[((y * W + x) * 4) as usize] < 180 && !near(x as f32, y as f32) {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        assert_eq!(list.len(), 1, "{what}: one stroke");
+        assert_eq!(
+            off(&e),
+            0,
+            "{what}: nothing of the hand-drawn stroke in the layer"
+        );
+        assert_eq!(gpu_off(&e), 0, "{what}: nor on screen");
+        // undo, redo: the shape again, alone
+        e.apply(&mut s, &crate::state::Action::Undo);
+        e.tick(&mut s, Instant::now());
+        frame(&mut e, &s);
+        e.apply(&mut s, &crate::state::Action::Redo);
+        e.tick(&mut s, Instant::now());
+        frame(&mut e, &s);
+        assert_eq!(off(&e), 0, "{what}: undo and redo bring no copy back");
+        assert_eq!(gpu_off(&e), 0, "{what}: nor on screen after undo and redo");
+    }
+}
+
+/// #1145: strokes drawn one right after another, the pen down again while the frame that
+/// reads the last stroke's tiles may still be on the GPU: every stroke ends up in its layer
+/// (none given up as lost while the frame finished, none dropped with the next stroke's
+/// reads), and the screen and the layer agree.
+#[test]
+fn quick_strokes_all_land_in_their_layer() {
+    let Some(g) = gpu() else { return };
+    let (mut e, s) = engine(Some(&g));
+    let link = e.gpu_link.clone().unwrap();
+    let rows: Vec<f32> = (0..14).map(|i| 30.0 + i as f32 * 40.0).collect();
+    let mut late = 0;
+    for &y in &rows {
+        e.down(&s, 40.0, y, 0.8, (0.0, 0.0), 0);
+        for i in 1..40u32 {
+            e.moved(40.0 + i as f32 * 22.0, y, 0.8, (0.0, 0.0), i * 5);
+            if i % 4 == 0 {
+                frame(&mut e, &s);
+            }
+        }
+        e.up();
+        late += usize::from(e.gpu_late.is_some());
+        // a frame sent off as the window sends one (not waited for, nothing landed after
+        // it): the read of the last tiles goes with it
+        {
+            let mut c = link.comp.borrow_mut();
+            let comp = c.as_mut().unwrap();
+            let _ = frames::gpu::picture(&mut e, &s, &g, comp);
+            comp.composite_pending(&g).unwrap();
+        }
+        // (the next stroke's pen comes down at once)
+    }
+    frame(&mut e, &s);
+    e.gpu_late_now();
+    eprintln!(
+        "{late} of {} strokes ended with their tiles to come",
+        rows.len()
+    );
+    for &y in &rows {
+        let y = y as i32;
+        let ink = ink_rows(&e, y - 6, y + 6);
+        assert!(ink > 300, "the stroke at y {y} is in its layer ({ink} px)");
+    }
+}
+
+/// #1105: pen pressure shapes the stroke, on the CPU and on the GPU: with a brush whose
+/// size follows the pressure, a hard line puts down clearly more ink than a light one.
+fn pressure_shapes_the_stroke(gpu: Option<&Rc<Gpu>>) {
+    let (mut e, mut s) = engine(gpu);
+    let id = ["deevad-liner", brushes::DEFAULT_BRUSH]
+        .into_iter()
+        .find(|id| {
+            brushes::exists(id)
+                && brushes::pressure_size(id, 1.0) > brushes::pressure_size(id, 0.15) * 1.3
+        });
+    let Some(id) = id else {
+        panic!("a bundled brush whose size follows the pressure");
+    };
+    brushes::pick(&mut s, id);
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    s.brush_scale = 8.0;
+    let line = |e: &mut Engine, s: &State, y: f32, p: f32| {
+        e.down(s, 100.0, y, p, (0.0, 0.0), 0);
+        for i in 1..80u32 {
+            e.moved(100.0 + i as f32 * 8.0, y, p, (0.0, 0.0), i * 8);
+            if i % 8 == 0 {
+                frame(e, s);
+            }
+        }
+        e.up();
+        frame(e, s);
+    };
+    line(&mut e, &s, 150.0, 0.15);
+    line(&mut e, &s, 420.0, 1.0);
+    e.tick(&mut s, Instant::now());
+    frame(&mut e, &s);
+    let light = ink_rows(&e, 100, 200);
+    let hard = ink_rows(&e, 370, 470);
+    assert!(light > 0, "the light line painted");
+    assert!(
+        hard as f32 > light as f32 * 1.3,
+        "pressure makes it bigger: light {light}, hard {hard}"
+    );
+}
+
+#[test]
+fn pressure_shapes_the_stroke_on_the_cpu() {
+    pressure_shapes_the_stroke(None);
+}
+
+#[test]
+fn pressure_shapes_the_stroke_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    pressure_shapes_the_stroke(Some(&g));
+}
+
+/// The user's report: a curve drawn next to a square and held till it snapped wiped the
+/// square's lines out in the tiles the curve crossed, as soon as the shape's bar showed,
+/// and the curve broke at those tiles' edges too; only on the square's own layer. A line,
+/// then an arc beside it on the same layer, snapped: the line is all there after, in the
+/// painter and on the GPU's picture, and the arc is whole.
+fn snapped_beside(gpu: Option<&Rc<Gpu>>) -> (usize, usize, usize) {
+    let (mut e, mut s) = engine(gpu);
+    // (as the app starts: the newest strokes on any layer kept editable)
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.set_brush_px(3.0);
+    s.settings.quick_shape = true;
+    s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
+    s.view.zoom = 1.0;
+    // the square's sides, each drawn a little wobbly and held till it snapped to a line,
+    // as the user drew them: x 600, y 100–500 the one beside the arc
+    for (a, b) in [
+        ((600.0f32, 100.0f32), (600.0f32, 500.0f32)),
+        ((300.0, 100.0), (600.0, 100.0)),
+        ((300.0, 500.0), (600.0, 500.0)),
+    ] {
+        let p = |i: u32| {
+            let u = i as f32 / 59.0;
+            let w = (u * 11.0).sin() * 1.5;
+            Sample {
+                x: a.0 + (b.0 - a.0) * u + if a.0 == b.0 { w } else { 0.0 },
+                y: a.1 + (b.1 - a.1) * u + if a.1 == b.1 { w } else { 0.0 },
+                pressure: 0.8,
+                tilt: (0.0, 0.0),
+                ms: i * 5,
+            }
+        };
+        e.pointer(&mut s, Phase::Down, p(0));
+        for i in 1..60u32 {
+            e.pointer(&mut s, Phase::Move, p(i));
+            if i % 4 == 0 {
+                frame(&mut e, &s);
+            }
+        }
+        e.tick(
+            &mut s,
+            Instant::now() + std::time::Duration::from_millis(700),
+        );
+        frame(&mut e, &s);
+        e.pointer(&mut s, Phase::Up, p(59));
+        e.tick(&mut s, Instant::now());
+        frame(&mut e, &s);
+    }
+    brushes::pick(&mut s, "studio-pointed-nib");
+    s.set_brush_px(8.0);
+    // an arc beside it, bulging right, from (630, 110) to (630, 490), held at its end
+    let at = |i: u32| {
+        let t = i as f32 / 120.0 * std::f32::consts::PI;
+        Sample {
+            x: 630.0 + 110.0 * t.sin() + (t * 7.0).sin() * 3.0,
+            y: 300.0 - 190.0 * t.cos(),
+            pressure: 0.8,
+            tilt: (0.0, 0.0),
+            ms: i * 5,
+        }
+    };
+    e.pointer(&mut s, Phase::Down, at(0));
+    for i in 1..=120u32 {
+        e.pointer(&mut s, Phase::Move, at(i));
+        if i % 4 == 0 {
+            frame(&mut e, &s);
+        }
+    }
+    // the pen resting: frames go on, as the window makes them, before and after it snaps
+    for k in 0..50u64 {
+        e.tick(
+            &mut s,
+            Instant::now() + std::time::Duration::from_millis(16 * k),
+        );
+        frame(&mut e, &s);
+    }
+    assert!(e.shape.snapped, "it snapped");
+    frame(&mut e, &s);
+    e.pointer(&mut s, Phase::Up, at(120));
+    e.tick(&mut s, Instant::now());
+    for _ in 0..4 {
+        frame(&mut e, &s);
+    }
+    // the shape's bar put away: a stroke somewhere else
+    let far = |i: u32| Sample {
+        x: 100.0 + i as f32,
+        y: 560.0,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms: 2000 + i * 5,
+    };
+    e.pointer(&mut s, Phase::Down, far(0));
+    for i in 1..30u32 {
+        e.pointer(&mut s, Phase::Move, far(i));
+    }
+    e.pointer(&mut s, Phase::Up, far(29));
+    e.tick(&mut s, Instant::now());
+    for _ in 0..4 {
+        frame(&mut e, &s);
+    }
+    e.painter.flush();
+    let l = e.painter.active_layer();
+    let inked = |x: i32, y: i32, r: i32| {
+        e.painter
+            .alpha_before_stroke(l, x - r, y - r, x + r + 1, y + r + 1)
+            .iter()
+            .any(|&a| a > 40)
+    };
+    // the line, every 4 px down; the arc, every few degrees
+    let line = (100..500).step_by(4).filter(|&y| inked(600, y, 1)).count();
+    let arc = (0..=60)
+        .filter(|k| {
+            let t = *k as f32 / 60.0 * std::f32::consts::PI;
+            inked(
+                (630.0 + 110.0 * t.sin()) as i32,
+                (300.0 - 190.0 * t.cos()) as i32,
+                6,
+            )
+        })
+        .count();
+    let screen = match e.gpu_link.clone() {
+        Some(link) => {
+            let gp = link
+                .comp
+                .borrow_mut()
+                .as_mut()
+                .unwrap()
+                .read_back(&link.gpu)
+                .unwrap();
+            (100..500u32)
+                .step_by(4)
+                .filter(|&y| (598..=602u32).any(|x| gp[(y * W + x) as usize * 4] < 200))
+                .count()
+        }
+        None => 100,
+    };
+    (line, arc, screen)
+}
+
+#[test]
+fn a_shape_snapped_beside_a_drawing_on_its_layer_leaves_it_whole() {
+    let (line, arc, _) = snapped_beside(None);
+    assert_eq!((line, arc), (100, 61), "on the CPU");
+    let Some(g) = gpu() else { return };
+    let (line, arc, screen) = snapped_beside(Some(&g));
+    assert_eq!(line, 100, "the line in the painter");
+    assert_eq!(arc, 61, "the arc in the painter");
+    assert_eq!(screen, 100, "the line on the GPU's picture");
+}
+
+/// #1145, as the user met it: a stroke's last tiles, asked for with the next frame after
+/// the pen lifted, were lost; the layer kept its pixels from before the stroke while the
+/// screen still showed it, and a shape snapped beside it later put the layer's tiles back
+/// on the GPU, wiping that part of the drawing. Lost now, they're read from the GPU there
+/// and then: the layer has the stroke.
+#[test]
+fn a_strokes_last_tiles_lost_with_the_frame_are_read_again() {
+    let Some(g) = gpu() else { return };
+    let (mut e, mut s) = engine(Some(&g));
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.set_brush_px(4.0);
+    s.settings.quick_shape = false;
+    s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
+    s.view.zoom = 1.0;
+    e.down(&s, 200.0, 300.0, 0.8, (0.0, 0.0), 0);
+    for i in 1..60u32 {
+        e.moved(200.0 + i as f32 * 8.0, 300.0, 0.8, (0.0, 0.0), i * 5);
+        if i % 4 == 0 {
+            frame(&mut e, &s);
+        }
+    }
+    e.up();
+    assert!(
+        e.gpu_late.is_some(),
+        "the lift didn't wait: its last tiles come later"
+    );
+    // the read lost, as the user's log has it ("flush false, reads waiting false")
+    e.gpu_link
+        .clone()
+        .unwrap()
+        .comp
+        .borrow_mut()
+        .as_mut()
+        .unwrap()
+        .drop_reads();
+    e.gpu_late_now();
+    assert!(e.gpu_late.is_none());
+    let l = e.painter.active_layer();
+    let inked = (200..660)
+        .step_by(10)
+        .filter(|&x| {
+            e.painter
+                .alpha_before_stroke(l, x, 297, x + 1, 304)
+                .iter()
+                .any(|&a| a > 40)
+        })
+        .count();
+    assert_eq!(inked, 46, "the whole stroke in the layer");
+}
+
+/// #1145 in Draw together (the owner's log, 12-21: "lost (flush true, reads waiting
+/// false)" eight times in one session): a stroke's last tiles were read by the GPU, but
+/// its layer's copy there was let go before they were taken (a frame showing another
+/// drawing, the layer moved off the GPU and back), and the finished read went with it.
+/// The drawer's lines vanished from their own screen, and the others got them with
+/// holes. A finished read stays now: the whole stroke lands.
+#[test]
+fn a_strokes_last_tiles_survive_its_layer_let_go_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    let (mut e, mut s) = engine(Some(&g));
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.set_brush_px(4.0);
+    s.settings.quick_shape = false;
+    s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
+    s.view.zoom = 1.0;
+    e.down(&s, 200.0, 300.0, 0.8, (0.0, 0.0), 0);
+    for i in 1..60u32 {
+        e.moved(200.0 + i as f32 * 8.0, 300.0, 0.8, (0.0, 0.0), i * 5);
+        if i % 4 == 0 {
+            frame(&mut e, &s);
+        }
+    }
+    e.up();
+    let (src, _, _) = e.gpu_late.clone().expect("its last tiles come later");
+    {
+        let link = e.gpu_link.clone().unwrap();
+        let mut c = link.comp.borrow_mut();
+        let c = c.as_mut().unwrap();
+        // the GPU reads them (done, not taken yet), then the layer's copy is let go
+        c.flush_reads(&link.gpu).unwrap();
+        c.forget(src);
+    }
+    e.gpu_late_now();
+    assert!(e.gpu_late.is_none());
+    let l = e.painter.active_layer();
+    let inked = (200..660)
+        .step_by(10)
+        .filter(|&x| {
+            e.painter
+                .alpha_before_stroke(l, x, 297, x + 1, 304)
+                .iter()
+                .any(|&a| a > 40)
+        })
+        .count();
+    assert_eq!(inked, 46, "the whole stroke in the layer");
+}
+
+/// The check a moment after a stroke: the painter lost the stroke's end (as #1145 left it,
+/// for whatever reason), the GPU still shows it; the painter's copy is put right from the
+/// GPU's, so what's saved and sent is what showed. A stroke kept whole is left alone.
+#[test]
+fn a_strokes_end_the_painter_lost_is_put_right_from_what_shows() {
+    let Some(g) = gpu() else { return };
+    let (mut e, mut s) = engine(Some(&g));
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.set_brush_px(4.0);
+    s.settings.quick_shape = false;
+    s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
+    s.view.zoom = 1.0;
+    let draw = |e: &mut Engine, s: &State, y: f32| {
+        e.down(s, 200.0, y, 0.8, (0.0, 0.0), 0);
+        for i in 1..60u32 {
+            e.moved(200.0 + i as f32 * 8.0, y, 0.8, (0.0, 0.0), i * 5);
+            if i % 4 == 0 {
+                frame(e, s);
+            }
+        }
+        e.up();
+    };
+    let inked = |e: &Engine, y: i32| {
+        let l = e.painter.active_layer();
+        (200..660)
+            .step_by(10)
+            .filter(|&x| {
+                e.painter
+                    .alpha_before_stroke(l, x, y - 3, x + 1, y + 4)
+                    .iter()
+                    .any(|&a| a > 40)
+            })
+            .count()
+    };
+    let later = |ms: u64| Instant::now() + std::time::Duration::from_millis(ms);
+
+    // a stroke kept whole: nothing to put right
+    draw(&mut e, &s, 200.0);
+    e.gpu_late_now();
+    frame(&mut e, &s);
+    e.tick(&mut s, later(1200));
+    assert_eq!(inked(&e, 200), 46);
+    assert_eq!(e.gpu_mended, 0, "nothing differed");
+
+    // the end lost: the painter keeps what it had, the GPU shows the stroke
+    draw(&mut e, &s, 300.0);
+    assert!(e.gpu_late.is_some());
+    e.painter.gpu_late_lost();
+    e.gpu_late = None;
+    assert!(inked(&e, 300) < 46, "the painter lost its end");
+    // (a frame and a tick as the app goes on)
+    frame(&mut e, &s);
+    e.tick(&mut s, Instant::now());
+    e.tick(&mut s, later(1200));
+    assert!(e.gpu_mended > 0, "the check put it right");
+    assert_eq!(inked(&e, 300), 46, "the whole stroke in the layer");
+
+    // a stroke undone before its check: the check stands down, nothing comes back
+    let mended = e.gpu_mended;
+    draw(&mut e, &s, 400.0);
+    frame(&mut e, &s);
+    e.tick(&mut s, Instant::now());
+    e.apply(&mut s, &crate::state::Action::Undo);
+    frame(&mut e, &s);
+    e.tick(&mut s, later(1200));
+    frame(&mut e, &s);
+    assert_eq!(e.gpu_mended, mended, "nothing put back");
+    assert_eq!(inked(&e, 400), 0, "the undone stroke stays gone");
+}
+
+/// The user's recording: a stroke snapped to a shape, undone once, came back as drawn with
+/// the shape still there too (double lines); a second undo took both. With the pen's lift
+/// the snapped stroke is painted again as drawn (that's the step undo gives back): the
+/// shape's paint on the GPU went with it, so the drawn step kept the shape. Undone once
+/// now: the stroke as drawn only, in the painter and on the screen.
+fn undo_after_snap(gpu: Option<&Rc<Gpu>>) -> (usize, usize, usize) {
+    let (mut e, mut s) = engine(gpu);
+    s.settings.editable_strokes = 200;
+    brushes::pick(&mut s, "deevad-2b-pencil");
+    s.set_brush_px(3.0);
+    s.settings.quick_shape = true;
+    s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = false;
+    s.view.zoom = 1.0;
+    // a line from (200, 300) to (800, 300), wobbling 14 px either way
+    let at = |i: u32| Sample {
+        x: 200.0 + i as f32 * 5.0,
+        y: 300.0 + (i as f32 * std::f32::consts::PI / 12.0).sin() * 14.0,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms: i * 5,
+    };
+    e.pointer(&mut s, Phase::Down, at(0));
+    for i in 1..=120u32 {
+        e.pointer(&mut s, Phase::Move, at(i));
+        if i % 4 == 0 {
+            frame(&mut e, &s);
+        }
+    }
+    e.tick(
+        &mut s,
+        Instant::now() + std::time::Duration::from_millis(700),
+    );
+    frame(&mut e, &s);
+    assert!(e.shape.snapped, "it snapped");
+    e.pointer(&mut s, Phase::Up, at(120));
+    e.tick(&mut s, Instant::now());
+    for _ in 0..4 {
+        frame(&mut e, &s);
+    }
+    e.apply(&mut s, &crate::state::Action::Undo);
+    e.tick(&mut s, Instant::now());
+    for _ in 0..4 {
+        frame(&mut e, &s);
+    }
+    e.painter.flush();
+    let l = e.painter.active_layer();
+    // where the wobble is furthest off the straight line (the shape's), x = 200 + 5·(6 + 12k)
+    let far: Vec<i32> = (0..10).map(|k| 200 + 5 * (6 + 12 * k)).collect();
+    let shape_left = far
+        .iter()
+        .filter(|&&x| {
+            e.painter
+                .alpha_before_stroke(l, x - 1, 298, x + 2, 303)
+                .iter()
+                .any(|&a| a > 40)
+        })
+        .count();
+    let drawn = far
+        .iter()
+        .enumerate()
+        .filter(|(k, x)| {
+            let y = if k % 2 == 0 { 314 } else { 286 };
+            e.painter
+                .alpha_before_stroke(l, **x - 2, y - 3, **x + 3, y + 4)
+                .iter()
+                .any(|&a| a > 40)
+        })
+        .count();
+    let screen = match e.gpu_link.clone() {
+        Some(link) => {
+            let gp = link
+                .comp
+                .borrow_mut()
+                .as_mut()
+                .unwrap()
+                .read_back(&link.gpu)
+                .unwrap();
+            far.iter()
+                .filter(|&&x| (298..=302u32).any(|y| gp[(y * W + x as u32) as usize * 4] < 200))
+                .count()
+        }
+        None => 0,
+    };
+    (shape_left, drawn, screen)
+}
+
+#[test]
+fn undoing_a_snap_gives_the_stroke_back_without_the_shape() {
+    let (shape, drawn, _) = undo_after_snap(None);
+    assert_eq!((shape, drawn), (0, 10), "on the CPU");
+    let Some(g) = gpu() else { return };
+    let (shape, drawn, screen) = undo_after_snap(Some(&g));
+    assert_eq!(drawn, 10, "the stroke as drawn, back");
+    assert_eq!(shape, 0, "none of the shape left in the painter");
+    assert_eq!(screen, 0, "nor on the GPU's picture");
+}
+
+/// (By hand, #1122: Smudge across colour stripes at small and large sizes, CPU and GPU,
+/// timed, the results saved: SMUDGE_OUT=folder cargo test … -- --ignored smudge_sizes.)
+#[test]
+#[ignore]
+fn smudge_sizes() {
+    let Ok(out) = std::env::var("SMUDGE_OUT") else {
+        return;
+    };
+    let g = gpu();
+    let push = std::env::var("SMUDGE_PUSH").ok();
+    for (way, gpu) in [("cpu", None), ("gpu", g.as_ref())] {
+        if way == "gpu" && gpu.is_none() {
+            continue;
+        }
+        let way = if push.is_some() {
+            format!("{way}-push")
+        } else {
+            way.to_string()
+        };
+        for size in [30.0f32, 200.0, 600.0] {
+            let (mut e, mut s) = engine(gpu);
+            let (w, h) = (W as usize, H as usize);
+            let mut px = vec![0u8; w * h * 4];
+            let cols = [
+                [230, 60, 50],
+                [250, 200, 40],
+                [60, 160, 90],
+                [50, 90, 220],
+                [150, 60, 170],
+            ];
+            for y in 0..h {
+                for x in 0..w {
+                    let c = cols[(x / 60) % cols.len()];
+                    px[(y * w + x) * 4..(y * w + x) * 4 + 4]
+                        .copy_from_slice(&[c[0], c[1], c[2], 255]);
+                }
+            }
+            frames::take_layer(&mut e, &mut s, "Stripes", &px);
+            frame(&mut e, &s);
+            s.tool = Tool::Smudge;
+            if let Some(p) = &push {
+                s.tool = Tool::Brush;
+                s.tooling.engine_try = Some(p.clone());
+            }
+            s.set_brush_px(size);
+            let y = 300.0;
+            let t0 = Instant::now();
+            let mut worst = 0.0f64;
+            e.pointer(
+                &mut s,
+                Phase::Down,
+                Sample {
+                    x: 100.0,
+                    y,
+                    pressure: 0.8,
+                    tilt: (0.0, 0.0),
+                    ms: 0,
+                },
+            );
+            let mut x = 100.0;
+            let mut ms = 0;
+            while x < 900.0 {
+                x += 6.0;
+                ms += 8;
+                let t = Instant::now();
+                e.pointer(
+                    &mut s,
+                    Phase::Move,
+                    Sample {
+                        x,
+                        y,
+                        pressure: 0.8,
+                        tilt: (0.0, 0.0),
+                        ms,
+                    },
+                );
+                frame(&mut e, &s);
+                worst = worst.max(t.elapsed().as_secs_f64() * 1000.0);
+            }
+            e.pointer(
+                &mut s,
+                Phase::Up,
+                Sample {
+                    x,
+                    y,
+                    pressure: 0.8,
+                    tilt: (0.0, 0.0),
+                    ms,
+                },
+            );
+            frame(&mut e, &s);
+            let total = t0.elapsed().as_secs_f64() * 1000.0;
+            e.painter.flush();
+            let img = e.painter.layer_rgba(e.painter.active_layer());
+            image::save_buffer(
+                format!("{out}/smudge-{way}-{size}.png"),
+                &img,
+                W,
+                H,
+                image::ColorType::Rgba8,
+            )
+            .unwrap();
+            eprintln!("{way} {size}px: {total:.0} ms in all, worst move {worst:.1} ms");
+        }
     }
 }

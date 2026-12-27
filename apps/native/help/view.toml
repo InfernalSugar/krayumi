@@ -52,9 +52,11 @@ where = [
 about = [
   "Zooming changes how big the canvas looks on screen, never the drawing. + or = zooms in, − zooms out, and Ctrl with the mouse wheel zooms towards the pointer. 0 fits the whole canvas in the window and 1 shows it at actual size (one pixel of the drawing to one on screen). On a touch screen, pinch with two fingers.",
   "Settings › Pen and canvas sets whether the wheel zooms on its own (without Ctrl), how fast, whether zoom goes towards the pointer, and smooth zoom.",
+  "Drag to zoom: hold Z and drag on the canvas with the pen or the mouse. Right or up zooms in, left or down zooms out, about the place you pressed.",
 ]
 how = [
   "Press + or = to zoom in and − to zoom out, or hold Ctrl and scroll.",
+  "Or hold Z and drag on the canvas: right or up to zoom in, left or down to zoom out.",
   "Press 0 to fit the whole canvas in the window.",
   "Press 1 to see it at actual size.",
 ]
@@ -75,13 +77,15 @@ keywords = [
   "magnify",
   "fit",
   "100%",
+  "drag to zoom",
+  "scrubby zoom",
 ]
 
 [[feature]]
 id = "view.rotate"
 title = "Rotate and flip the view"
 area = "view"
-summary = "Turn or mirror your view of the canvas to draw at a comfortable angle or check the drawing with fresh eyes. The drawing itself never changes."
+summary = "Turn or mirror your view of the canvas to draw at a comfortable angle or check the drawing with fresh eyes: hold D and drag with the mouse or pen to turn it smoothly, or turn it in steps. The drawing itself never changes."
 where = [
   "view:Rotate view",
   "view:Flip view",
@@ -93,12 +97,15 @@ where = [
   "key:rotate-right",
   "key:rotate-reset",
   "key:mirror",
+  "key:turn-view",
 ]
 about = [
-  "Artists turn their paper to draw curves and lines at the angle their hand likes. Rotating the view does that: 4 and 6 turn it 15° left and right, 5 straightens it, and the canvas menu has 45°, 90° and 180°. Flipping the view (H) mirrors it left to right, which shows mistakes your eye has got used to, such as a face that leans or eyes at different heights.",
+  "Artists turn their paper to draw curves and lines at the angle their hand likes. Rotating the view does that. Hold D and drag on the canvas, with the mouse or the pen: the view turns round its middle, following your hand smoothly, and settles upright (or at 90°, 180° or 270°) when you come close to it; hold Shift as well to turn in 15° steps. Holding Space and then Shift while dragging does the same. Or 4 and 6 turn it 15° left and right, 5 straightens it, and the canvas menu has 45°, 90° and 180°. Flipping the view (H) mirrors it left to right, which shows mistakes your eye has got used to, such as a face that leans or eyes at different heights.",
   "Neither changes the drawing or its exports: they only change how it's shown.",
 ]
 how = [
+  "Hold D, then drag on the canvas with the mouse or the pen: the view turns with your hand. Let go of D to draw again.",
+  "Hold Shift as well while turning to go in 15° steps; near upright it snaps straight on its own.",
   "Press 4 or 6 to turn the view 15° left or right; press 5 to straighten it.",
   "Press H to mirror the view; press H again to go back.",
   "Right-click the canvas › More › Rotate view for 45°, 90° or 180°, or Reset view.",
@@ -110,8 +117,11 @@ uses = [
 notes = [
   "Rulers hide while the view is turned.",
 ]
-tips = []
-practice = "Turn the view (4 or 6), then straighten it (5)."
+tips = [
+  "Turn the view so your hand draws a curve the way it likes to, then press 5 to straighten it again.",
+  "Another key for turning: Settings › Keyboard shortcuts › Turn the view.",
+]
+practice = "Turn the view (hold D and drag, or 4 or 6), then straighten it (5)."
 related = [
   "view.zoom",
   "tool.hand",
@@ -119,6 +129,8 @@ related = [
 ]
 keywords = [
   "rotate canvas",
+  "turn canvas",
+  "rotate view drag",
   "flip view",
   "mirror view",
 ]
@@ -146,6 +158,7 @@ uses = [
 ]
 notes = [
   "References never appear in the drawing or its exports.",
+  "In live collaboration everyone sees everyone's references.",
 ]
 tips = []
 practice = "Show the reference pictures beside the canvas, and add one."
@@ -405,17 +418,17 @@ where = [
 ]
 about = [
   "View › New view splits the canvas card into two views of the same project. Each has its own zoom, turn and flip, so you can work zoomed in on one side while the other shows the whole picture, the way painters step back from the easel. Both show the very same picture, so every stroke appears in both while you draw it.",
-  "Whichever side the pointer is over is the one you work in: its tools, keys, the wheel, the right-click menu and the Navigator all belong to it. Move the pointer across and the other side takes over. The side you're not in shows its zoom in the corner (\"Other view\").",
-  "The other view has its own buttons in its corner. Keep this frame makes it hold on to the frame you're on while you move the playhead elsewhere: an animator's key in one view, the in-between in the other. Moving the pointer into it takes the playhead to its frame, and the frame you left stays in the view you left, so you can draw in either. Frame n · Follow lets it follow the playhead again. The kept frame's picture is made in the background and made again when the drawing changes.",
-  "Pop out puts the other view in a window of its own over the app: drag its title bar to move it, − and + to size it, Back in place to return it beside the canvas.",
-  "View › New view again (it has a tick) goes back to one view, keeping the one you were working in.",
+  "Whichever side the pointer is over is the one you work in: its tools, keys, the wheel, the right-click menu and the Navigator all belong to it. Move the pointer across and the other side takes over. The other view shows its zoom on a button in its corner (\"View 2 · 50 %\"): press it to open the New view window.",
+  "The New view window opens when you make the view, and again from that button. Show it as picks Side by side, Pop out (a window of its own over the app: drag its title bar to move it, − and + to size it) or Facing pages (a comic's spread: the page facing the one you draw).",
+  "Turn Follow the frame off to keep the frame you're on in the other view while you move the playhead elsewhere: an animator's key in one view, the in-between in the other. Moving the pointer into it takes the playhead to its frame, and the frame you left stays in the view you left, so you can draw in either. Turn it on again to follow the playhead. The kept frame's picture is made in the background and made again when the drawing changes.",
+  "Remove view 2 in the window, or View › New view again (it has a tick), goes back to one view, keeping the one you were working in.",
 ]
 how = [
   "Open View › New view.",
   "Point at one side and zoom in (+ or Ctrl+wheel) to work on detail.",
   "Leave the other side zoomed out to judge the whole picture while you paint.",
   "Draw in either side: the other updates as you go.",
-  "Press Keep this frame in the other view to hold a frame there (Frame n · Follow to let go), or Pop out to give it a window of its own.",
+  "In the New view window (the View 2 button in its corner opens it again), turn Follow the frame off to hold a frame there, or pick Pop out to give it a window of its own.",
   "View › New view again to go back to one view.",
 ]
 uses = [
@@ -466,7 +479,7 @@ about = [
   "Each tab is a whole project as the app holds it: its layers, frames, timeline, its own undo history, its file and its autosave. Switching never saves or loses anything; the project you leave waits exactly as it was, undo included.",
   "What belongs to you rather than a project goes with you from tab to tab: Settings, the tool, brush and colour you're using, the workspace, and what you copied. So you can copy a selection in one project (Ctrl+C) and paste it into another (Ctrl+V).",
   "To move a whole layer, drag it from the Layers list onto another project's tab: the tab lights up, and when you let go a copy of the layer (what it shows on this frame) goes into that project as a new layer, kept where it was on the canvas. The project you're in doesn't change.",
-  "Closing a tab with unsaved changes asks first: Show it (to save it), Close without saving, or Cancel. Quitting with another tab unsaved shows that tab first, so nothing is lost by accident.",
+  "Closing a tab with unsaved changes asks first: Save, Don’t save, or Cancel. Quitting with another tab unsaved shows that tab first, so nothing is lost by accident.",
 ]
 how = [
   "Press Ctrl+T (or + on the tab strip) and start or open a project.",

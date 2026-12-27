@@ -20,8 +20,9 @@ const ray =
 
 // ---- eye shines ----
 
-/** the big highlight in an anime eye: a tilted oval */
-const eyeOval: Inside = ellipse(0, 0, 0.5, 0.86, -0.35);
+/** the big highlight in an anime eye: an upright oval (a stamp's drag turns it, so it
+ *  lies along the guide line as it's drawn: lean it by dragging that way) */
+const eyeOval: Inside = ellipse(0, 0, 0.5, 0.86, 0);
 
 /** the light reflected low in the iris: a thin smile of a crescent, pointed at both ends */
 const eyeCrescent: Inside = minus(disc(0, -0.05, 0.9), disc(0, -0.42, 0.92));

@@ -210,6 +210,13 @@ impl View {
         self.fitted = false;
     }
 
+    /// Drag to zoom (#1112, as Photoshop's scrubby zoom): the zoom for a drag of (dx, dy)
+    /// screen px from where it began at `from`: right or up zooms in, left or down out,
+    /// doubling every 160 px.
+    pub fn zoom_dragged(from: f32, dx: f32, dy: f32) -> f32 {
+        (from * ((dx - dy) / 160.0).exp2()).clamp(ZOOM_MIN, ZOOM_MAX)
+    }
+
     /// Sets the zoom (1.0 = 100 %), about the card's centre.
     pub fn set_zoom(&mut self, card: Rect, zoom: f32) {
         let c = centre(card);
@@ -402,6 +409,19 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1112: drag to zoom: right or up zooms in, left or down out, doubling every 160 px,
+    /// and a drag back to where it began comes back to the zoom it started at.
+    #[test]
+    fn a_zoom_drag_goes_in_right_and_up_and_out_left_and_down() {
+        let z = 1.0;
+        assert!((View::zoom_dragged(z, 160.0, 0.0) - 2.0).abs() < 1e-4);
+        assert!((View::zoom_dragged(z, 0.0, -160.0) - 2.0).abs() < 1e-4);
+        assert!((View::zoom_dragged(z, -160.0, 0.0) - 0.5).abs() < 1e-4);
+        assert!((View::zoom_dragged(z, 0.0, 160.0) - 0.5).abs() < 1e-4);
+        assert_eq!(View::zoom_dragged(z, 0.0, 0.0), z);
+        assert!(View::zoom_dragged(z, 1e6, 0.0) <= ZOOM_MAX);
+    }
 
     const CARD: Rect = Rect {
         x: 100.0,

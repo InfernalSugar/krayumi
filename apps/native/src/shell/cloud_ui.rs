@@ -495,6 +495,38 @@ fn cloud_folder(s: &State) -> PathBuf {
     cs::cloud_folder(&base)
 }
 
+/// The cloud's projects for Home's "In the cloud": asked for once, when signed in (the
+/// window's own list, polled each frame); None until they're here, or when not signed in.
+pub fn home_projects(s: &mut State) -> Option<Vec<cs::Project>> {
+    if let Some(c) = &s.cloud.cloud {
+        return Some(c.projects.clone());
+    }
+    if s.cloud.list_job.is_none()
+        && s.cloud.note.is_empty()
+        && let Some(token) = token()
+    {
+        let site = community::site();
+        s.cloud.list_job = Some(Slot::spawn(move || cs::list(&site, &token)));
+    }
+    None
+}
+
+/// The file on this computer a cloud project was brought down to or saved from, if it's
+/// still there.
+pub fn local_file(project_id: &str) -> Option<PathBuf> {
+    cs::load()
+        .files
+        .iter()
+        .filter(|(_, l)| l.id == project_id)
+        .map(|(p, _)| PathBuf::from(p))
+        .find(|p| p.exists())
+}
+
+/// Opens the Cloud projects window (to bring a project down).
+pub fn open_window(s: &mut State) {
+    s.cloud.open = true;
+}
+
 fn poll_window(f: &mut Frame, s: &mut State) {
     let u = &mut s.cloud;
     let mut busy = false;

@@ -1,4 +1,4 @@
-//! The optional AI critique for Check my drawing (S15-T01, ADR-0016). Off unless the person
+//! The optional AI critique for Drawing review (S15-T01, ADR-0016). Off unless the person
 //! turns it on in Settings › Drawing checks, and then it uses *their* account:
 //!
 //! - **ChatGPT (Codex app):** their ChatGPT subscription through OpenAI's own Codex app

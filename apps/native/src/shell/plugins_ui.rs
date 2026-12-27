@@ -209,6 +209,15 @@ pub fn section(f: &mut Frame, st: &mut Settings) {
         if !m.about.is_empty() {
             kit::text(f, &m.about, 12.0, kit::subtle(), 400);
         }
+        // signed by its author (an update must be too), or not
+        let signed = match &p.signer {
+            Some(k) => format!(
+                "Signed by its author (key {}): an update must be signed by them too.",
+                krayumi_plugins::sign::short(k)
+            ),
+            None => "Not signed: only switch it on if you trust where it came from.".into(),
+        };
+        kit::text(f, &signed, 12.0, kit::subtle(), 400);
         let on = crate::plugins::is_on(p, st);
         let asking = HERE.with(|h| h.borrow().asking.as_deref() == Some(id.as_str()));
         if asking {

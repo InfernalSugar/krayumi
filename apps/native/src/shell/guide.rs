@@ -88,6 +88,12 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         if let Some(e) = covering(&format!("{kind}:{item}")) {
             return Some(e);
         }
+        // (one of a menu's chips, "Rotate view › 90° left": its group's entry)
+        if let Some((group, _)) = item.split_once(" › ")
+            && let Some(e) = covering(&format!("{kind}:{group}"))
+        {
+            return Some(e);
+        }
         // (a blend mode's name: blend modes; a stage's: stages)
         return match menu {
             "panel/blend-menu" | "panel/paint-blend-menu" => Some("layers.blend".into()),
@@ -131,12 +137,15 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("canvas/comment", "review.workspace"),
         ("canvas/pin/", "review.notes"),
         ("canvas/shape-", "tool.shape"),
+        ("canvas/guides/lights", "guides.lights"),
         ("canvas/guides/", "guides"),
         ("header/export", "file.export"),
         ("header/mark", "start.start-page"),
         ("header/undo", "start.undo"),
         ("header/redo", "start.undo"),
         ("header/together", "together"),
+        ("header/mode/", "settings.simple-mode"),
+        ("header/xp", "start.xp"),
         ("panel/brush-edit", "brush.creator"),
         ("panel/brush-new", "brush.creator"),
         ("panel/brush-import", "brush.creator"),
@@ -176,6 +185,11 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("strips/new-drawing", "anim.keys"),
         ("strips/new-layer", "layers.basics"),
         ("strips/eye/", "layers.basics"),
+        ("strips/solo/", "anim.timeline"),
+        ("strips/grid", "anim.timeline"),
+        ("strips/grip", "anim.timeline"),
+        ("strips/size", "anim.timeline"),
+        ("strips/onion-", "anim.onion"),
         ("strips/next-note", "review.notes"),
         ("strips/previous-note", "review.notes"),
         ("strips/approve", "review.workspace"),
@@ -212,6 +226,7 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("fill-check/", "anim.fill-check"),
         ("colour-script/", "anim.colour-script"),
         ("light/", "colour.light-shadow"),
+        ("lights/", "guides.lights"),
         ("track/", "anim.track-point"),
         ("pencil/", "anim.pencil-test"),
         ("shake/", "anim.camera-shake"),
@@ -344,16 +359,19 @@ pub fn build(f: &mut Frame, win: Rect, s: &mut State) {
         let r = Rect::new(win.x + (win.w - w) / 2.0, win.y + 150.0, w, h);
         f.block(r);
         f.put(
-            Quad::rect(r.x, r.y + 4.0, r.w, r.h, alpha(t.ink, 0.2))
+            Quad::rect(r.x, r.y + 4.0, r.w, r.h, t.shadow(0.2))
                 .radius(20.0)
                 .shadow(10.0),
         );
         f.put(Quad::rect(r.x, r.y, r.w, r.h, t.coral).radius(20.0));
         f.put_text(&l, r.x + 14.0, r.y + (h - l.height) / 2.0);
+        // (its own back: "Leave" is drawn in coral, unreadable straight on the coral pill)
+        let b = Rect::new(r.right() - 66.0, r.y + 4.0, 62.0, 32.0);
+        f.put(Quad::rect(b.x, b.y, b.w, b.h, t.card).radius(16.0));
         if crate::shell::kit::pill(
             f,
             "guide/leave",
-            Rect::new(r.right() - 66.0, r.y + 4.0, 62.0, 32.0),
+            b,
             "Leave",
             krayumi_ui::ui::Kind::Secondary,
             true,

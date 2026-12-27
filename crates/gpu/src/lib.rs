@@ -142,7 +142,7 @@ pub use adjust::{AdjustJob, Adjuster};
 pub use dabs::{DAB_WORDS, NO_PICTURE, SMUDGE_WORDS, dab_reach, dab_tiles, wide_dabs};
 #[cfg(target_os = "linux")]
 pub use dmabuf::{DRM_FORMAT_ARGB8888, DRM_FORMAT_XRGB8888, DmabufImage};
-pub use draw2d::{ATLAS_SIZE, Quad, Renderer2d, set_cycle};
+pub use draw2d::{ATLAS_SIZE, Quad, Renderer2d, frost_from_canvas, set_cycle};
 
 /// The window is shown as Display P3 (#398): the interface is drawn in P3 numbers, and
 /// a Display P3 document's pixels go to the screen as they are (not converted to sRGB).

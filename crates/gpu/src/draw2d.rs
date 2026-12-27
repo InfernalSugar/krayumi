@@ -9,6 +9,41 @@ use super::{COLOR_RANGE, Canvas, Compositor, Ctx, Error, FrameImage, Gpu, Result
 
 /// The atlas is this many pixels a side (RGBA8, premultiplied).
 pub const ATLAS_SIZE: u32 = 2048;
+/// Kind 7's params.z for a light map (Quad::canvas_light) rather than a video's tint.
+const LIGHT_MAP: f32 = -2.0;
+/// The shader's kind for a frosted panel (#1151).
+const FROSTED: f32 = 10.0;
+/// The shader's kind for the canvas.
+const CANVAS: f32 = 4.0;
+
+/// Frosted panels (#1151) see the canvas through its map: each takes the map of the canvas
+/// drawn before it (kind 4, the canvas itself, not a second picture over it). One with no
+/// canvas under it is its tint, made solid.
+pub fn frost_from_canvas(quads: &mut [Quad]) {
+    let mut canvas: Option<([f32; 4], [f32; 4])> = None;
+    for q in quads.iter_mut() {
+        if q.params[3] == CANVAS && q.params[2] < 1.0 {
+            canvas = Some((q.uv, q.border_color));
+        } else if q.params[3] == FROSTED {
+            match canvas {
+                Some((uv, map_t)) => {
+                    q.uv = uv;
+                    q.border_color = map_t;
+                }
+                None => {
+                    // (a plain rounded rectangle, the tint at full strength: as faded as
+                    // the panel is)
+                    let k = q.params[2].clamp(0.0, 1.0);
+                    let a = q.fill[3].max(0.0001);
+                    q.fill = [q.fill[0] / a * k, q.fill[1] / a * k, q.fill[2] / a * k, k];
+                    q.params[1] = 0.0;
+                    q.params[2] = 0.0;
+                    q.params[3] = 0.0;
+                }
+            }
+        }
+    }
+}
 
 const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quads.spv"));
 
@@ -32,6 +67,20 @@ fn premul(c: [f32; 4]) -> [f32; 4] {
 const NO_CLIP: [f32; 4] = [-1e9, -1e9, 1e9, 1e9];
 
 impl Quad {
+    /// The same, `k` as opaque (0 → 1): its colours scaled (they're premultiplied), for a
+    /// part of the interface fading in or out.
+    pub fn faded(mut self, k: f32) -> Quad {
+        let k = k.clamp(0.0, 1.0);
+        for c in self.fill.iter_mut().chain(self.border_color.iter_mut()) {
+            *c *= k;
+        }
+        // (a frosted panel: the drawing behind fades with it, #1151)
+        if self.is_frosted() {
+            self.params[2] *= k;
+        }
+        self
+    }
+
     /// The canvas (the picture given to [`Renderer2d::draw_layered`]), shown over the
     /// rectangle (x, y, w, h, frame pixels) through `map`: frame pixel → canvas pixel as
     /// `[a, b, c, d, tx, ty]` (`canvas = (a·x + b·y + tx, c·x + d·y + ty)`). Outside the
@@ -78,6 +127,28 @@ impl Quad {
             border_color: [map[4], map[5], size[0], size[1]],
             uv: [map[0], map[1], map[2], map[3]],
             params: [opacity, if sharp { 1.0 } else { 0.0 }, z, 7.0],
+            clip: NO_CLIP,
+        }
+    }
+
+    /// The canvas with a light map multiplied into it (Guides › Light sources), as
+    /// [`Quad::canvas_video`]: the map (a picture in the atlas, the canvas's shape, fitted
+    /// over it) is how much light falls on each place, halved (mid grey: as it is), and its
+    /// alpha where it applies; `opacity` how strongly it shows.
+    pub fn canvas_light(
+        rect: [f32; 4],
+        map: [f32; 6],
+        size: [f32; 2],
+        sharp: bool,
+        atlas_uv: [f32; 4],
+        opacity: f32,
+    ) -> Quad {
+        Quad {
+            rect,
+            fill: atlas_uv,
+            border_color: [map[4], map[5], size[0], size[1]],
+            uv: [map[0], map[1], map[2], map[3]],
+            params: [opacity, if sharp { 1.0 } else { 0.0 }, LIGHT_MAP, 7.0],
             clip: NO_CLIP,
         }
     }
@@ -218,6 +289,32 @@ impl Quad {
             clip: NO_CLIP,
         }
     }
+    /// A frosted panel (#1151): the drawing behind it shows through blurred (about `blur`
+    /// screen pixels) under `tint` (its alpha how much of the tint covers it), with rounded
+    /// corners as [`Quad::radius`] gives. The renderer finds the canvas behind it
+    /// ([`frost_from_canvas`]); with no canvas drawn it's the tint, solid.
+    pub fn frosted(x: f32, y: f32, w: f32, h: f32, tint: [f32; 4], blur: f32) -> Quad {
+        Quad {
+            rect: [x, y, w, h],
+            fill: premul(tint),
+            border_color: [0.0; 4],
+            uv: [0.0; 4],
+            // (params.z: how much of it shows, faded in and out with its card)
+            params: [0.0, blur.max(0.0), 1.0, FROSTED],
+            clip: NO_CLIP,
+        }
+    }
+
+    /// Whether it's a frosted panel ([`Quad::frosted`]).
+    pub fn is_frosted(&self) -> bool {
+        self.params[3] == FROSTED
+    }
+
+    /// Whether it's a plain rectangle filled solid (no shadow, picture or glass), for checks.
+    pub fn is_solid(&self) -> bool {
+        self.params[3] == 0.0 && self.params[2] <= 0.0 && self.fill[3] > 0.9
+    }
+
     /// Rounded corners.
     pub fn radius(mut self, r: f32) -> Quad {
         self.params[0] = r;
@@ -294,7 +391,10 @@ impl Quad {
         }
         self.params[0] *= s;
         self.params[1] *= s;
-        self.params[2] *= s;
+        // (a frosted panel's params.z is how much of it shows, not a length, #1167)
+        if !self.is_frosted() {
+            self.params[2] *= s;
+        }
         if self.clip != NO_CLIP {
             for v in &mut self.clip {
                 *v *= s;
@@ -786,6 +886,12 @@ impl Renderer2d {
         }
         // SAFETY: the buffer holds `capacity` quads; the GPU isn't reading it (settled)
         unsafe { std::ptr::copy_nonoverlapping(quads.as_ptr(), self.instances_ptr, quads.len()) };
+        // (frosted panels look through the canvas's map, #1151)
+        if quads.iter().any(Quad::is_frosted) {
+            // SAFETY: the `quads.len()` quads just written, not read by the GPU yet
+            let up = unsafe { std::slice::from_raw_parts_mut(self.instances_ptr, quads.len()) };
+            frost_from_canvas(up);
+        }
         let d = &self.device;
         let view = unsafe {
             d.create_image_view(

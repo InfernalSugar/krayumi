@@ -307,7 +307,7 @@ mod tests {
         assert_eq!(s.actions, [Action::Undo, Action::NewLayer]);
         assert_eq!(s.key_taps, ["bigger"]);
         assert!(s.project.note.contains("A bigger brush"));
-        assert!(!apply(&mut s, "Draw together"));
+        assert!(!apply(&mut s, "Live collaboration"));
     }
 
     #[test]

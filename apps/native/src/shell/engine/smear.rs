@@ -82,7 +82,7 @@ pub fn centroid(rgba: &[u8], w: u32) -> Option<(f32, f32)> {
             n += a;
         }
     }
-    (n > 0.0).then(|| ((sx / n) as f32, (sy / n) as f32))
+    (n > 0.0).then_some(((sx / n) as f32, (sy / n) as f32))
 }
 
 /// `src` laid over `dst` at offset (dx, dy) and opacity `k` (straight RGBA, `w` × `h`).

@@ -272,6 +272,8 @@ impl Shared {
                 self.order.push(lid.clone());
                 true
             }
+            // (a check changes nothing: only a writer's counts)
+            Edit::Check { .. } => writer,
             Edit::Lines { .. } => {
                 writer && self.layers.get(lid).is_some_and(|l| l.adjust.is_none())
             }

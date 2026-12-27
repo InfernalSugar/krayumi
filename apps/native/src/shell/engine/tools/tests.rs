@@ -171,6 +171,91 @@ fn fill_closes_small_gaps() {
     assert!(painted(&e, [110, 100, 210, 190]) > 8500);
 }
 
+/// A box in perspective, its lines drawn with a real brush and its sides filled with the
+/// settings the app starts with: no white is left in the sharp corners, and nothing leaks.
+#[test]
+fn fill_leaves_no_white_in_the_corners_of_a_box_in_perspective() {
+    let mut s = State::demo();
+    s.workspace = crate::state::Workspace::Draw;
+    s.settings = crate::settings::Settings::default();
+    let (w, h) = (1000u32, 700u32);
+    let mut e = Engine::new(w, h);
+    let p: [(f32, f32); 7] = [
+        (500.0, 90.0),
+        (900.0, 200.0),
+        (520.0, 330.0),
+        (90.0, 190.0),
+        (170.0, 470.0),
+        (525.0, 640.0),
+        (840.0, 480.0),
+    ];
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(5.0);
+    let lines = [
+        (0, 1),
+        (1, 2),
+        (2, 3),
+        (3, 0),
+        (3, 4),
+        (4, 5),
+        (5, 6),
+        (6, 1),
+        (2, 5),
+    ];
+    for (a, b) in lines {
+        let (a, b) = (p[a], p[b]);
+        s.tool = Tool::Brush;
+        e.down(&s, a.0, a.1, 1.0, (0.0, 0.0), 0);
+        for i in 1..=60 {
+            let t = i as f32 / 60.0;
+            let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+            e.moved(x, y, 1.0, (0.0, 0.0), i * 8);
+        }
+        e.up();
+    }
+    s.tool = Tool::Fill;
+    s.colour = krayumi_ui::theme::hex(0x3D6BFF);
+    let faces = [[0, 1, 2, 3], [3, 2, 5, 4], [2, 1, 6, 5]];
+    for f in faces {
+        let c = f
+            .iter()
+            .fold((0.0, 0.0), |c, &i| (c.0 + p[i].0 / 4.0, c.1 + p[i].1 / 4.0));
+        click(&mut e, &mut s, c);
+    }
+    e.painter.flush();
+    let px = e.painter.rgba().to_vec();
+    if let Ok(to) = std::env::var("KRAYUMI_FILL_PNG") {
+        std::fs::write(to, crate::shell::png_bytes(&px, w, h).unwrap()).unwrap();
+    }
+    let white = |x: f32, y: f32| {
+        let i = ((y as u32 * w + x as u32) * 4) as usize;
+        px[i..i + 3].iter().all(|v| *v > 200)
+    };
+    // white inside a side (right of each of its edges, going round it)
+    let mut left = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let q = (x as f32 + 0.5, y as f32 + 0.5);
+            let inside = |f: &[usize; 4]| {
+                (0..4).all(|k| {
+                    let (a, b) = (p[f[k]], p[f[(k + 1) % 4]]);
+                    (b.0 - a.0) * (q.1 - a.1) - (b.1 - a.1) * (q.0 - a.0) > 0.0
+                })
+            };
+            if faces.iter().any(inside) && white(q.0, q.1) {
+                left.push((x, y));
+            }
+        }
+    }
+    assert!(
+        left.is_empty(),
+        "{} px left white: {:?}",
+        left.len(),
+        &left[..left.len().min(12)]
+    );
+    assert!(white(20.0, 20.0) && white(980.0, 680.0), "nothing outside");
+}
+
 #[test]
 fn the_eyedropper_picks_the_painted_colour() {
     let (mut e, mut s) = engine();
@@ -1170,6 +1255,58 @@ fn smudge_pushes_the_paint_without_laying_colour() {
     assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), before);
 }
 
+/// #1122: a big smudge drags the colours along as they are, rather than painting one muddy
+/// colour over them. (Its speed: the GPU's, measured by hand in `smudge_sizes`.)
+#[test]
+fn a_big_smudge_drags_the_colours_along() {
+    let (mut e, mut s) = engine();
+    e.tick(&mut s, std::time::Instant::now());
+    let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
+    let cols = [[230u8, 60, 50], [250, 200, 40], [50, 90, 220]];
+    let mut px = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let c = cols[(x / 30) % 3];
+            px[(y * w + x) * 4..(y * w + x) * 4 + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+        }
+    }
+    crate::shell::engine::frames::take_layer(&mut e, &mut s, "Stripes", &px);
+    s.tool = Tool::Smudge;
+    s.set_brush_px(160.0);
+    assert!(s.brush_px() >= crate::shell::engine::brushes::SMEAR_FROM);
+    stroke_along(&mut e, &mut s, &[(40.0, 150.0), (360.0, 150.0)]);
+    let after = e.painter.layer_rgba(e.painter.active_layer());
+    // along the stroke, the stripes' colours are still there, pulled into each other (a
+    // muddy blob is one colour all the way)
+    let row: Vec<[u8; 3]> = (120..330)
+        .map(|x| {
+            let i = (150 * w + x) * 4;
+            [after[i], after[i + 1], after[i + 2]]
+        })
+        .collect();
+    let spread = |c: usize| {
+        let v: Vec<u8> = row.iter().map(|p| p[c]).collect();
+        v.iter().max().unwrap() - v.iter().min().unwrap()
+    };
+    assert!(
+        spread(0) > 60 && spread(2) > 60,
+        "colours kept: red {} blue {}",
+        spread(0),
+        spread(2)
+    );
+    // and moved: the row is no longer the stripes as they were
+    let moved = (120..330)
+        .filter(|&x| {
+            let i = (150 * w + x) * 4;
+            after[i..i + 3] != px[i..i + 3]
+        })
+        .count();
+    assert!(moved > 100, "the paint moved ({moved} px)");
+    // nothing laid in the picked colour, and one undo puts it back
+    assert!(e.painter.undo());
+    assert_eq!(e.painter.layer_rgba(e.painter.active_layer()), px);
+}
+
 #[test]
 fn clone_copies_from_its_source_aligned_or_not() {
     let (mut e, mut s) = engine();
@@ -1813,7 +1950,7 @@ fn a_fill_on_a_line_layer_goes_under_it_and_colour_layers_set_up() {
     p.name = "Ink".into();
     e.painter.set_layer_props(line, p, false);
     assert!(e.painter.set_lines_silent(line, true));
-    // (the ring painted on the line layer as pixels: the fill reads them)
+    // (the ring painted on the vector layer as pixels: the fill reads them)
     ring(&mut e, &mut s, [100.0, 100.0, 200.0, 200.0]);
     e.tick(&mut s, std::time::Instant::now());
     let n = e.painter.layers().len();
@@ -2329,9 +2466,9 @@ fn a_dropped_colour_fills_spreads_and_carries_on() {
     assert!(s.tooling.drop_continue.is_none());
 }
 
-// ---- line layers: Select line, the line eraser ----
+// ---- vector layers: Vector select, the line eraser ----
 
-/// A line layer with three horizontal strokes (y = 60, 120, 180) painted on it.
+/// A vector layer with three horizontal strokes (y = 60, 120, 180) painted on it.
 fn line_layer() -> (Engine, State, u32) {
     let (mut e, mut s) = sheet_engine();
     s.workspace = crate::state::Workspace::Draw;
@@ -2535,7 +2672,7 @@ fn the_eraser_cuts_line_strokes_into_pieces() {
     assert_eq!(layer_alpha(&e, line, 65, 90), 0);
 }
 
-/// S18-T47: Smudge with Bend on a line layer pushes the strokes' points (smoothly, the
+/// S18-T47: Smudge with Bend on a vector layer pushes the strokes' points (smoothly, the
 /// nearer the more); they stay editable strokes; one undo step.
 #[test]
 fn smudge_bends_line_strokes() {
@@ -2871,9 +3008,9 @@ fn painting_on_a_text_layer_asks_first_and_line_layers_convert() {
     assert!(l(&e).text.is_empty(), "plain pixels now");
     drag(&mut e, &mut s, (50.0, 200.0), (150.0, 200.0));
     assert_ne!(e.painter.layer_rgba(id), before, "painted");
-    // a new line layer; Convert to pixels
+    // a new vector layer; Convert to pixels
     let n = e.painter.layers().len();
-    other(&mut e, &mut s, "Layer: new line layer");
+    other(&mut e, &mut s, "Layer: new vector layer");
     let line = e.painter.active_layer();
     assert_eq!(e.painter.layers().len(), n + 1);
     assert!(l_lines(&e, line));
@@ -2890,7 +3027,7 @@ fn l_lines(e: &Engine, id: u32) -> bool {
         .any(|l| l.id == id && l.props.lines)
 }
 
-/// A line layer's redraw on every core lays the same pixels as one pass (the default
+/// A vector layer's redraw on every core lays the same pixels as one pass (the default
 /// pencil, the liner and erase marks mixed, many tiles).
 #[test]
 fn many_lines_redrawn_on_every_core_paint_what_one_pass_paints() {
@@ -3468,6 +3605,77 @@ fn strokes_follow_a_curve_assistant() {
     assert_eq!(&s.tooling.guides.assistants[0].pts[6..], &[350.0, 220.0]);
 }
 
+/// A light source is dragged whatever has the canvas: any tool, the Adjust panel open, a
+/// crop up, and from its place on the edge while it's off the canvas (#1175).
+#[test]
+fn a_light_is_dragged_whatever_the_tool() {
+    let (mut e, mut s) = engine();
+    s.tooling.guides_for = (e.painter.width(), e.painter.height());
+    s.view.zoom = 1.0;
+    let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+    let lighting = &mut s.tooling.guides.lighting;
+    lighting.show = true;
+    lighting.lamps = vec![super::guides::new_lamp(0, w, h)];
+    lighting.lamps[0].at = [60.0, 60.0];
+    let mut from = (60.0, 60.0);
+    let drag = |e: &mut Engine, s: &mut State, from: (f32, f32), to: (f32, f32), what: &str| {
+        e.pointer(s, Phase::Down, at(from.0, from.1));
+        e.pointer(
+            s,
+            Phase::Move,
+            at((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0),
+        );
+        e.pointer(s, Phase::Up, at(to.0, to.1));
+        assert_eq!(
+            s.tooling.guides.lighting.lamps[0].at,
+            [to.0, to.1],
+            "{what}"
+        );
+        assert!(!e.is_stroking(), "{what}: nothing drawn");
+    };
+    for (i, tool) in [
+        Tool::Brush,
+        Tool::Eraser,
+        Tool::Smudge,
+        Tool::Hand,
+        Tool::Transform,
+        Tool::Lines,
+        Tool::Text,
+        Tool::Fill,
+        Tool::Liquify,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        s.tool = tool;
+        let to = (80.0 + 10.0 * i as f32, 90.0);
+        drag(&mut e, &mut s, from, to, &format!("{tool:?}"));
+        from = to;
+    }
+    s.tool = Tool::Brush;
+    // the Adjust panel open: its press-and-drag doesn't get it
+    e.apply(&mut s, &Action::Other("Adjustments".into()));
+    assert!(s.adjust.is_some());
+    drag(&mut e, &mut s, from, (120.0, 120.0), "Adjust open");
+    s.adjust = None;
+    // off the canvas: taken by its handle on the edge
+    s.tooling.guides.lighting.lamps[0].at = [-500.0, h / 2.0];
+    let pin = super::lamp_pin([-500.0, h / 2.0], w, h, 1.0);
+    assert!(pin[0] >= 0.0, "{pin:?}");
+    drag(
+        &mut e,
+        &mut s,
+        (pin[0], pin[1]),
+        (100.0, 100.0),
+        "from the edge",
+    );
+    // hidden, a press there draws
+    s.tooling.guides.lighting.show = false;
+    e.pointer(&mut s, Phase::Down, at(100.0, 100.0));
+    assert!(e.is_stroking(), "hidden: the brush draws");
+    e.pointer(&mut s, Phase::Up, at(130.0, 100.0));
+}
+
 /// The Pen's path made a selection (Photoshop's path to selection): a square clicked
 /// corner by corner selects its inside; the path goes.
 #[test]
@@ -3597,7 +3805,7 @@ fn align_and_distribute_move_picked_layers_in_one_step() {
     assert_eq!(bx(&e, c)[2], 400);
 }
 
-/// A text layer lined up stays text, its box moved with it; a line layer's strokes move
+/// A text layer lined up stays text, its box moved with it; a vector layer's strokes move
 /// with its pixels and stay editable.
 #[test]
 fn aligned_text_and_line_layers_keep_what_they_are() {
@@ -3633,8 +3841,8 @@ fn aligned_text_and_line_layers_keep_what_they_are() {
             .any(|l| l.id == t && !l.props.text.is_empty()),
         "still text"
     );
-    // a line layer
-    other(&mut e, &mut s, "Layer: new line layer");
+    // a vector layer
+    other(&mut e, &mut s, "Layer: new vector layer");
     let l = e.painter.active_layer();
     e.tick(&mut s, std::time::Instant::now());
     block(&mut e, &mut s, [200.0, 100.0, 240.0, 130.0]);
@@ -3659,7 +3867,7 @@ fn aligned_text_and_line_layers_keep_what_they_are() {
         (xs(&mut e) - (sx + dx)).abs() < 0.01,
         "the strokes moved along"
     );
-    assert!(l_lines(&e, l), "still a line layer");
+    assert!(l_lines(&e, l), "still a vector layer");
 }
 
 /// Stroke…: the line shows live, a change replaces it, Cancel takes it back (nothing to
@@ -4891,7 +5099,7 @@ fn warps_keep_pastes_undo_whole_and_leave_no_empty_steps() {
     );
 }
 
-/// S20-T08: Select line's corrections on a picked stroke: Smooth takes a wobble out with
+/// S20-T08: Vector select's corrections on a picked stroke: Smooth takes a wobble out with
 /// the ends kept, Taper thins the ends; shown live, one undo step when kept.
 #[test]
 fn line_correction_smooths_and_tapers_the_picked_stroke() {
@@ -5002,7 +5210,7 @@ fn the_line_width_brush_thickens_only_where_it_passes() {
     assert_eq!(lines_tool::redraw_diff(&mut e, line), 0);
     assert!(e.apply(&mut s, &Action::Undo));
     assert_eq!(lines_tool::strokes_of(&mut e, line), before);
-    // Pick again: Select line picks
+    // Pick again: Vector select picks
     assert!(other(&mut e, &mut s, "Lines: width pick"));
     click(&mut e, &mut s, (150.0, 120.0));
     assert!(s.tooling.line_sel.is_some());
@@ -5122,4 +5330,497 @@ fn the_cel_shading_practice_runs_start_to_finish_on_its_drawing() {
         list.iter().any(|x| x.color != "#1c1a22"),
         "some lines took their flats' colours"
     );
+}
+
+/// Shift snaps angles to 15° in every tool: a line at 20° goes to 15°, a straight stroke
+/// picks from twelve directions 15° apart, the Shape tool's line and the ruler's end turn
+/// in 15° steps.
+#[test]
+fn shift_snaps_angles_to_15_degrees_in_every_tool() {
+    let at = |deg: f32, len: f32| {
+        let a = deg.to_radians();
+        (len * a.cos(), len * a.sin())
+    };
+    let angle = |p: (f32, f32)| p.1.atan2(p.0).to_degrees();
+    // the rule
+    assert!((angle(snap_angle((0.0, 0.0), at(20.0, 100.0), SNAP_DEG)) - 15.0).abs() < 0.01);
+    assert!((angle(snap_angle((0.0, 0.0), at(23.0, 100.0), SNAP_DEG)) - 30.0).abs() < 0.01);
+    // the Brush's, Eraser's and Smudge's straight strokes: twelve ways, 15° apart
+    let dirs = guides::straight_dirs();
+    assert_eq!(dirs.len(), 12);
+    for (k, d) in dirs.iter().enumerate() {
+        let a = d[1].atan2(d[0]).to_degrees();
+        assert!((a - 15.0 * k as f32).abs() < 0.01, "{k}: {a}");
+    }
+    // a stroke going off at 32°: held along 30°
+    let u = guides::closest_direction(&dirs, [at(32.0, 1.0).0, at(32.0, 1.0).1]).unwrap();
+    assert!((u[1].atan2(u[0]).to_degrees() - 30.0).abs() < 0.01);
+    // the Shape tool's line
+    let mut s = State::demo();
+    s.tooling.shift = true;
+    s.tooling.shape_kind = ShapeKind::Line;
+    let end = shape_end(&s, (0.0, 0.0), at(52.0, 80.0));
+    assert!((angle(end) - 45.0).abs() < 0.01, "{}", angle(end));
+    let end = shape_end(&s, (0.0, 0.0), at(64.0, 80.0));
+    assert!((angle(end) - 60.0).abs() < 0.01, "{}", angle(end));
+}
+
+/// A stamp stands along its drag (its top the way the pen goes: the guide line from its
+/// middle follows the pen): the eye shine oval upright dragged up, lying flat dragged
+/// across; and with Shift the drag goes in 15° steps, so a drag at 32° lays it at 30°.
+#[test]
+fn stamps_stand_along_their_drag_and_snap_to_15_degrees_with_shift() {
+    // the long axis of what a stamp painted (degrees, y down; ±90 is upright)
+    let stamp = |to: (f32, f32), shift: bool| -> f32 {
+        let (mut e, mut s) = engine();
+        e.tick(&mut s, std::time::Instant::now());
+        let lid = e.painter.active_layer();
+        s.tool = Tool::Brush;
+        s.brush_id = "studio-manga-eye-oval".into();
+        s.set_brush_px(60.0);
+        s.tooling.shift = shift;
+        e.down(&s, 200.0, 150.0, 1.0, (0.0, 0.0), 0);
+        for i in 1..=20 {
+            let t = i as f32 / 20.0;
+            e.moved(
+                200.0 + (to.0 - 200.0) * t,
+                150.0 + (to.1 - 150.0) * t,
+                1.0,
+                (0.0, 0.0),
+                i * 8,
+            );
+        }
+        e.up();
+        e.painter.flush();
+        let px = e.painter.layer_rgba(lid);
+        let (mut n, mut sx, mut sy, mut sxx, mut syy, mut sxy) =
+            (0f64, 0f64, 0f64, 0f64, 0f64, 0f64);
+        for y in 0..300 {
+            for x in 0..400 {
+                if px[(y * 400 + x) * 4 + 3] > 128 {
+                    let (xf, yf) = (x as f64, y as f64);
+                    n += 1.0;
+                    sx += xf;
+                    sy += yf;
+                    sxx += xf * xf;
+                    syy += yf * yf;
+                    sxy += xf * yf;
+                }
+            }
+        }
+        assert!(n > 500.0, "a stamp painted");
+        let (mx, my) = (sx / n, sy / n);
+        let (vx, vy, cxy) = (sxx / n - mx * mx, syy / n - my * my, sxy / n - mx * my);
+        (0.5 * (2.0 * cxy).atan2(vx - vy)).to_degrees() as f32
+    };
+    // (an axis: the same either way round)
+    let off = |a: f32, want: f32| {
+        let d = (a - want).rem_euclid(180.0);
+        d.min(180.0 - d)
+    };
+    let up = stamp((200.0, 60.0), false);
+    assert!(
+        off(up, 90.0) < 3.0,
+        "dragged up: upright, along the line ({up})"
+    );
+    let across = stamp((290.0, 150.0), false);
+    assert!(
+        off(across, 0.0) < 3.0,
+        "dragged across: lying along it ({across})"
+    );
+    let r = 32f32.to_radians();
+    let snapped = stamp((200.0 + 90.0 * r.cos(), 150.0 + 90.0 * r.sin()), true);
+    assert!(
+        off(snapped, 30.0) < 3.0,
+        "Shift: 32° goes to 30° ({snapped})"
+    );
+}
+
+/// #1142: the opacity set caps a stroke, as Procreate's does: a big brush at 5 %, a tap
+/// held still (its dabs all in one place) and a drag that crosses itself, never come out
+/// stronger than about 5 %; Build up picked for the brush, the drag builds up past it.
+#[test]
+fn a_stroke_at_5_percent_stays_at_5_percent() {
+    let most = |e: &mut Engine| -> u8 {
+        let id = e.painter.active_layer();
+        e.painter
+            .layer_rgba(id)
+            .chunks(4)
+            .map(|p| p[3])
+            .max()
+            .unwrap_or(0)
+    };
+    let paint = |e: &mut Engine, s: &mut State| {
+        let at = |x: f32, y: f32, ms: u32| Sample {
+            x,
+            y,
+            pressure: 1.0,
+            tilt: (0.0, 0.0),
+            ms,
+        };
+        // a tap held for half a second
+        e.pointer(s, Phase::Down, at(100.0, 150.0, 0));
+        for i in 1..60 {
+            e.pointer(s, Phase::Move, at(100.0, 150.0, i * 8));
+        }
+        e.pointer(s, Phase::Up, at(100.0, 150.0, 480));
+        // a drag there and back over itself
+        e.pointer(s, Phase::Down, at(220.0, 100.0, 1000));
+        for i in 1..80u32 {
+            let t = i as f32 / 79.0;
+            let x = 220.0 + (t * std::f32::consts::TAU).sin() * 120.0;
+            e.pointer(s, Phase::Move, at(x, 100.0 + t * 100.0, 1000 + i * 8));
+        }
+        e.pointer(s, Phase::Up, at(220.0, 200.0, 1700));
+    };
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Brush;
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    s.panel.opacity = 5.0;
+    s.brush_scale = 6.0;
+    paint(&mut e, &mut s);
+    let a = most(&mut e);
+    assert!(a > 0, "it painted");
+    // (5 % of 255 is 13; a little over for rounding)
+    assert!(a <= 16, "at most about 5 %: {a} of 255");
+    // Build up: the dabs of one stroke build up past the opacity
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Brush;
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    s.panel.opacity = 5.0;
+    s.brush_scale = 6.0;
+    crate::shell::engine::brushes::set_glaze(&mut s, false);
+    paint(&mut e, &mut s);
+    assert!(most(&mut e) > 30, "builds up: {}", most(&mut e));
+}
+
+/// #1124: Vector select on an ordinary layer (no vector layer: the canvas-first default),
+/// strokes drawn with the pen as anyone draws them: a tap on one picks it, Shift adds
+/// another, and the picked one moves.
+#[test]
+fn select_line_picks_a_stroke_on_an_ordinary_layer() {
+    let (mut e, mut s) = sheet_engine();
+    s.workspace = crate::state::Workspace::Draw;
+    s.tool = Tool::Brush;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(8.0);
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    let layer = e.painter.active_layer();
+    for y in [60.0, 120.0] {
+        let at = |x: f32, ms: u32| Sample {
+            x,
+            y,
+            pressure: 1.0,
+            tilt: (0.0, 0.0),
+            ms,
+        };
+        e.pointer(&mut s, Phase::Down, at(50.0, 0));
+        for i in 1..=50 {
+            e.pointer(&mut s, Phase::Move, at(50.0 + i as f32 * 4.0, i * 8));
+        }
+        e.pointer(&mut s, Phase::Up, at(250.0, 420));
+        e.tick(&mut s, std::time::Instant::now());
+    }
+    assert!(
+        lines_tool::editable(&e, layer),
+        "the layer's strokes are kept editable"
+    );
+    assert_eq!(lines_tool::strokes_of(&mut e, layer).len(), 2);
+    s.tool = Tool::Lines;
+    click(&mut e, &mut s, (150.0, 121.0));
+    let sel = s
+        .tooling
+        .line_sel
+        .clone()
+        .expect("a tap on a stroke picks it");
+    assert_eq!(sel.ids.len(), 1);
+    s.tooling.shift = true;
+    click(&mut e, &mut s, (150.0, 59.0));
+    s.tooling.shift = false;
+    assert_eq!(s.tooling.line_sel.as_ref().map(|x| x.ids.len()), Some(2));
+}
+
+/// #1128: holding the pen still at a stroke's end shows the hold's ring at once, filling
+/// as the hold goes on, and it's gone once the stroke has snapped.
+#[test]
+fn holding_at_a_strokes_end_shows_a_filling_ring_until_it_snaps() {
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Brush;
+    s.settings.quick_shape = true;
+    s.settings.shape_hold_ms = 550;
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    let at = |x: f32, ms: u32| Sample {
+        x,
+        y: 120.0,
+        pressure: 1.0,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    e.pointer(&mut s, Phase::Down, at(40.0, 0));
+    for i in 1..=40 {
+        e.pointer(&mut s, Phase::Move, at(40.0 + i as f32 * 5.0, i * 8));
+    }
+    assert!(e.shape_hold_ring().is_none(), "no ring while the pen moves");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let (_, k) = e.shape_hold_ring().expect("held still: the ring shows");
+    // (k < 1 unless this thread slept past the whole hold: a busy test machine)
+    assert!(k > 0.0, "filling: {k}");
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    e.tick(&mut s, std::time::Instant::now());
+    assert!(e.shape_hold_ring().is_none(), "snapped: the ring is gone");
+    e.pointer(&mut s, Phase::Up, at(240.0, 1200));
+}
+
+/// #1138: with the Adjust panel open on the layer, a tap on the canvas applies it and
+/// closes the panel, paints nothing, and the layer keeps its drawing.
+#[test]
+fn a_tap_on_the_canvas_applies_the_adjust_panel_and_closes_it() {
+    use crate::shell::engine::adjust;
+    let (mut e, mut s) = engine();
+    s.tool = Tool::Brush;
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    let at = |x: f32, ms: u32| Sample {
+        x,
+        y: 120.0,
+        pressure: 1.0,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    e.pointer(&mut s, Phase::Down, at(60.0, 0));
+    for i in 1..=40 {
+        e.pointer(&mut s, Phase::Move, at(60.0 + i as f32 * 4.0, i * 8));
+    }
+    e.pointer(&mut s, Phase::Up, at(220.0, 330));
+    e.tick(&mut s, std::time::Instant::now());
+    let inked = |e: &mut Engine| {
+        e.gpu_late_now();
+        let layer = e.painter.active_layer();
+        e.painter
+            .layer_rgba(layer)
+            .chunks(4)
+            .filter(|p| p[3] > 0)
+            .count()
+    };
+    let before = inked(&mut e);
+    assert!(before > 0, "a stroke to adjust");
+    assert!(other(&mut e, &mut s, adjust::OPEN));
+    assert!(s.adjust.is_some(), "the panel is open");
+    s.actions.clear();
+    click(&mut e, &mut s, (40.0, 40.0));
+    let acts: Vec<_> = std::mem::take(&mut s.actions);
+    assert!(
+        acts.iter()
+            .any(|a| matches!(a, crate::state::Action::Other(n) if n == adjust::APPLY)),
+        "a tap applies: {acts:?}"
+    );
+    for a in &acts {
+        e.apply(&mut s, a);
+    }
+    assert!(s.adjust.is_none(), "and the panel closes");
+    assert!(!e.is_stroking(), "the tap painted nothing");
+    assert_eq!(
+        inked(&mut e),
+        before,
+        "the layer keeps its drawing, nothing added"
+    );
+}
+
+/// #1163: the transform bar's Done and Cancel are actions the engine does (no Enter or
+/// Escape needed).
+#[test]
+fn the_transform_bar_keeps_or_lets_go_without_keys() {
+    for (label, action) in crate::shell::corners::TRANSFORM_BAR {
+        let (mut e, mut s) = engine();
+        s.tool = Tool::Brush;
+        s.colour = [0.0, 0.0, 0.0, 1.0];
+        click(&mut e, &mut s, (60.0, 60.0));
+        assert!(other(&mut e, &mut s, "Transform"), "a transform begun");
+        assert!(other(&mut e, &mut s, action), "{label} is the engine's");
+        assert!(
+            s.tooling.transform.is_none(),
+            "{label}: the transform is over"
+        );
+    }
+}
+
+/// #1137: every pill of the selection bar is an action the engine knows, and Deselect
+/// (the bar's first, Ctrl+D, or the Select button again) can be undone.
+#[test]
+fn the_selection_bar_acts_and_deselect_undoes() {
+    let (mut e, mut s) = engine();
+    other(&mut e, &mut s, "Select all");
+    assert!(!s.tooling.outline.is_empty(), "a selection");
+    assert_eq!(crate::shell::corners::SELECTION_BAR[0].1, "Deselect");
+    other(&mut e, &mut s, "Deselect");
+    assert!(s.tooling.outline.is_empty(), "deselected");
+    e.apply(&mut s, &crate::state::Action::Undo);
+    assert!(
+        !s.tooling.outline.is_empty(),
+        "Undo brings the selection back"
+    );
+    for (label, action) in crate::shell::corners::SELECTION_BAR {
+        if action == "Transform" {
+            continue;
+        }
+        let (mut e, mut s) = engine();
+        other(&mut e, &mut s, "Select all");
+        assert!(
+            other(&mut e, &mut s, action),
+            "the bar's {label} is an action the engine does ({action})"
+        );
+    }
+}
+
+/// #1124: a pen display's tip lands a little off the line: a tap 10 px from a stroke's
+/// edge still picks it, and a tap that picks nothing says why instead of doing nothing.
+#[test]
+fn select_line_forgives_a_near_miss_and_says_why_it_picked_nothing() {
+    let (mut e, mut s) = sheet_engine();
+    s.workspace = crate::state::Workspace::Draw;
+    s.tool = Tool::Brush;
+    s.brush_id = "deevad-liner".into();
+    s.set_brush_px(8.0);
+    s.colour = [0.0, 0.0, 0.0, 1.0];
+    let at = |x: f32, ms: u32| Sample {
+        x,
+        y: 100.0,
+        pressure: 1.0,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    e.pointer(&mut s, Phase::Down, at(50.0, 0));
+    for i in 1..=50 {
+        e.pointer(&mut s, Phase::Move, at(50.0 + i as f32 * 4.0, i * 8));
+    }
+    e.pointer(&mut s, Phase::Up, at(250.0, 420));
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Lines;
+    s.view.zoom = 1.0;
+    // well away from the line: nothing picked, and a note says so
+    s.project.note.clear();
+    click(&mut e, &mut s, (150.0, 300.0));
+    assert!(s.tooling.line_sel.is_none(), "nothing there to pick");
+    assert!(
+        s.project.note.starts_with("No line there"),
+        "a missed tap says why: {:?}",
+        s.project.note
+    );
+    // 10 px past the line's edge (it's about 8 px wide): still picks it
+    click(&mut e, &mut s, (150.0, 114.0));
+    assert!(
+        s.tooling
+            .line_sel
+            .as_ref()
+            .is_some_and(|x| x.ids.len() == 1),
+        "a near miss picks the line"
+    );
+}
+
+/// #1125: a fill inside lines drawn with tapered ends (thin, soft tips, a stroke ending
+/// inside the shape) leaves no white slivers: every pixel inside is either the line's or
+/// the fill's, the soft edges and tips filled under.
+#[test]
+fn a_fill_leaves_no_slivers_at_tapered_tips() {
+    let (mut e, mut s) = sheet_engine();
+    s.workspace = crate::state::Workspace::Draw;
+    // (no shape made of a stroke held at its end)
+    s.settings.quick_shape = false;
+    ring(&mut e, &mut s, [100.0, 80.0, 260.0, 220.0]);
+    // a tapered stroke inside: pressure falls to nothing at both ends
+    s.tool = Tool::Brush;
+    // (a G-pen: as wide as the pen presses, so its ends taper to a point)
+    s.brush_id = "aotz-007-ink-gpen".into();
+    s.set_brush_px(10.0);
+    e.down(&s, 120.0, 150.0, 0.05, (0.0, 0.0), 0);
+    for i in 1..=60 {
+        let t = i as f32 / 60.0;
+        let p = (t * std::f32::consts::PI).sin().max(0.02);
+        e.moved(
+            120.0 + t * 110.0,
+            150.0 - (t * 3.0).sin() * 30.0,
+            p,
+            (0.0, 0.0),
+            i * 8,
+        );
+    }
+    e.up();
+    e.tick(&mut s, std::time::Instant::now());
+    s.tool = Tool::Fill;
+    // (the lines on this layer only: the fill's own)
+    s.tooling.fill_all_layers = false;
+    s.colour = [0.2, 0.4, 1.0, 1.0];
+    click(&mut e, &mut s, (180.0, 200.0));
+    // inside the ring (clear of its own line): nothing left unfilled
+    let w = e.painter.width();
+    let l = e.painter.layer_rgba(e.painter.active_layer());
+    let mut holes = Vec::new();
+    for y in 90..210u32 {
+        for x in 110..250u32 {
+            let a = l[((y * w + x) * 4 + 3) as usize];
+            if a < 230 {
+                holes.push((x, y, a));
+            }
+        }
+    }
+    if let Ok(dir) = std::env::var("PP_SAVE") {
+        let file = std::fs::File::create(format!("{dir}/fill-slivers.png")).unwrap();
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, e.painter.height());
+        enc.set_color(png::ColorType::Rgba);
+        enc.write_header().unwrap().write_image_data(&l).unwrap();
+    }
+    assert!(
+        holes.is_empty(),
+        "{} pixels inside not filled, e.g. {:?}",
+        holes.len(),
+        &holes[..holes.len().min(8)]
+    );
+}
+
+/// #1162: the pen held still on the canvas off any stroke picks the colour there (its
+/// first dab dropped, nothing painted); a mouse held still paints as before; a pen moving
+/// slowly never picks.
+#[test]
+fn the_pen_held_still_picks_the_colour_there() {
+    let (mut e, mut s) = engine();
+    s.colour = krayumi_ui::theme::hex(0x3D6BFF);
+    // (a first tick before painting, as the app has had: the frame's drawing is set up then,
+    // and later ticks keep what's painted)
+    e.tick(&mut s, std::time::Instant::now());
+    block(&mut e, &mut s, [100.0, 100.0, 200.0, 200.0]);
+    e.tick(&mut s, std::time::Instant::now());
+    let blue = px(&mut e, 150, 150);
+    s.tool = Tool::Brush;
+    s.settings.hold_to_move = false;
+    s.settings.hold_to_pick = true;
+    s.colour = [1.0, 0.0, 0.0, 1.0];
+    let red = s.colour;
+    let hold = |e: &mut Engine, s: &mut State, moving: bool| {
+        e.pointer(s, Phase::Down, at(150.0, 150.0));
+        for k in 1..=7 {
+            std::thread::sleep(std::time::Duration::from_millis(90));
+            if moving {
+                e.pointer(s, Phase::Move, at(150.0 + k as f32 * 6.0, 150.0));
+            }
+            e.tick(s, std::time::Instant::now());
+        }
+        e.pointer(s, Phase::Up, at(150.0, 150.0));
+        e.painter.flush();
+    };
+    // the pen, still: the colour picked, nothing painted
+    s.tooling.pen_input = true;
+    hold(&mut e, &mut s, false);
+    let got = s.colour;
+    assert!(
+        (got[2] - blue[2] as f32 / 255.0).abs() < 0.05 && got[0] < 0.5,
+        "the blue picked: {got:?}"
+    );
+    assert_eq!(px(&mut e, 150, 150), blue, "no dab painted");
+    // the pen, moving slowly: a stroke, no pick
+    s.colour = red;
+    hold(&mut e, &mut s, true);
+    assert_eq!(s.colour, red, "a slow stroke picked a colour");
+    // the mouse, still: no pick
+    s.tooling.pen_input = false;
+    hold(&mut e, &mut s, false);
+    assert_eq!(s.colour, red, "the mouse picked a colour");
 }

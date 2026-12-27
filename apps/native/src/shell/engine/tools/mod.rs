@@ -250,6 +250,10 @@ pub struct ToolsUi {
     /// selection, keeps a shape square and a scale even, turns in 15° steps, moves along
     /// one axis; Alt takes away from the selection
     pub shift: bool,
+    /// the on-screen Shift (#1163, no keyboard): held as the key is, for the next stroke
+    /// or shape (`touch_shift_locked`: until it's tapped again)
+    pub touch_shift: bool,
+    pub touch_shift_locked: bool,
     /// the stroke's drawn with a pen (else a mouse or a finger: no pressure of its own)
     pub pen_input: bool,
     /// a colour being picked (S18-T28): the loupe the canvas shows under the pointer
@@ -361,15 +365,15 @@ pub struct ToolsUi {
     pub drop_continue: Option<([f32; 4], Tool)>,
     /// the Spread slider's value while it's dragged
     pub drop_spread: Option<f32>,
-    /// Select line: the picked strokes, the box being dragged out; the eraser on a line
+    /// Vector select: the picked strokes, the box being dragged out; the eraser on a line
     /// layer takes whole lines (else it stays as an erase mark)
     pub line_sel: Option<lines_tool::LineSel>,
     pub line_marquee: Option<[f32; 4]>,
-    /// what the eraser does on a line layer (an erase mark, a cut, whole lines); Smudge
-    /// on a line layer bends the strokes instead of smudging
+    /// what the eraser does on a vector layer (an erase mark, a cut, whole lines); Smudge
+    /// on a vector layer bends the strokes instead of smudging
     pub line_erase: lines_tool::LineErase,
     pub line_bend: bool,
-    /// Select line: the correction sliders (smooth, simplify, taper) and the width brush
+    /// Vector select: the correction sliders (smooth, simplify, taper) and the width brush
     pub line_fix: super::line_fix::Fix,
     pub line_width: super::line_fix::Width,
     /// what the canvas draws for the picked strokes (the engine's)
@@ -463,6 +467,8 @@ impl Default for ToolsUi {
             timelapse: true,
             has_clip: false,
             shift: false,
+            touch_shift: false,
+            touch_shift_locked: false,
             pen_input: false,
             loupe: None,
             twist: 0.0,
@@ -562,6 +568,7 @@ impl ToolsUi {
                     (g.perspective.points > 0).then(|| format!("{}-point", g.perspective.points)),
                     g.ruler.on.then(|| "Ruler".to_string()),
                     guides::composition_on(g).then(|| "Composition".to_string()),
+                    g.lighting.showing().then(|| "Lights".to_string()),
                 ]
                 .into_iter()
                 .flatten()
@@ -699,7 +706,7 @@ pub struct Tools {
     pasting: bool,
     /// a press taken by "Continue filling" (its moves and letting go are too)
     pub drop_press: bool,
-    /// the Select line tool's press, a live change, the strokes copied
+    /// the Vector select tool's press, a live change, the strokes copied
     pub lines: lines_tool::LineTool,
     /// a fill being carried through the next frames
     pub carry: Option<colour::Carry>,
@@ -749,8 +756,11 @@ pub fn measure_text(m: [(f32, f32); 2]) -> String {
     format!("{} px · {}°", len.round(), deg.round() as i32 % 180)
 }
 
+/// Shift's angle step for every tool (lines, strokes, gradients, turns): 15°.
+pub const SNAP_DEG: f32 = 15.0;
+
 /// `to` turned onto the nearest `deg`-degree step round `from`.
-fn snap_angle(from: (f32, f32), to: (f32, f32), deg: f32) -> (f32, f32) {
+pub(crate) fn snap_angle(from: (f32, f32), to: (f32, f32), deg: f32) -> (f32, f32) {
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
     let step = deg.to_radians();
     let a = (dy.atan2(dx) / step).round() * step;
@@ -1141,7 +1151,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                 }
             }
         }
-        // Gradient: a drag lays it, previewed as it goes (Shift: in 45° steps); one undo
+        // Gradient: a drag lays it, previewed as it goes (Shift: in 15° steps); one undo
         // step, as the current app's
         (Tool::Gradient, Phase::Down) => {
             xf_commit(e, s);
@@ -1156,11 +1166,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
             if let Drag::Gradient { from, moved } = e.tools.drag {
                 let mut to = at;
                 if s.tooling.shift {
-                    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
-                    let step = std::f32::consts::FRAC_PI_4;
-                    let a = (dy.atan2(dx) / step).round() * step;
-                    let d = dx.hypot(dy);
-                    to = (from.0 + d * a.cos(), from.1 + d * a.sin());
+                    to = snap_angle(from, to, SNAP_DEG);
                 }
                 let moved = moved || (to.0 - from.0).hypot(to.1 - from.1) >= 1.0;
                 if moved {
@@ -1211,7 +1217,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
             }
             // Shift: in 15° steps from the point before
             let p = match path.anchors.last() {
-                Some(l) if shift => snap_angle(l.p, at, 15.0),
+                Some(l) if shift => snap_angle(l.p, at, SNAP_DEG),
                 _ => at,
             };
             path.anchors.push(pen::corner(p));
@@ -1234,7 +1240,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                 let p0 = path.anchors.get(index).map(|a| a.p).unwrap_or(at);
                 if part != pen::Part::Out || (at.0 - p0.0).hypot(at.1 - p0.1) >= 2.0 {
                     let to = if shift && part != pen::Part::P {
-                        snap_angle(p0, at, 15.0)
+                        snap_angle(p0, at, SNAP_DEG)
                     } else {
                         at
                     };
@@ -1256,7 +1262,7 @@ pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
                 && let Some([from, _]) = s.tooling.measure
             {
                 let to = if s.tooling.shift {
-                    snap_angle(from, at, 15.0)
+                    snap_angle(from, at, SNAP_DEG)
                 } else {
                     at
                 };
@@ -1417,6 +1423,11 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
     let Action::Other(name) = a else {
         return false;
     };
+    // (the interface's own, asked for after it had looked this pass: it opens in the next)
+    if overlay::opens_settings(name) {
+        s.tooling.memo.settings_late = Some(name.clone());
+        return true;
+    }
     let (w, h) = (e.painter.width() as usize, e.painter.height() as usize);
     match name.as_str() {
         "Select all" => {
@@ -1543,11 +1554,11 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             text_commit(e, s);
             super::ink_over::act(e, s, n);
         }
-        // a new line layer above the active one, made the active one (one undo step)
-        "Layer: new line layer" => {
+        // a new vector layer above the active one, made the active one (one undo step)
+        "Layer: new vector layer" => {
             text_commit(e, s);
             let n = e.painter.layers().len() + 1;
-            let id = e.painter.add_line_layer(&format!("Line layer {n}"));
+            let id = e.painter.add_line_layer(&format!("Vector layer {n}"));
             if id != 0 {
                 colour::activate(e, s, id);
             }
@@ -1647,7 +1658,7 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 s.project.note = "This layer can't be made a smart layer.".into();
             }
         }
-        // the active text or line layer becomes plain pixels (one undo step)
+        // the active text or vector layer becomes plain pixels (one undo step)
         "Layer: to pixels" => {
             text_commit(e, s);
             let id = e.painter.active_layer();
@@ -1772,7 +1783,7 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 s.tooling.pen = path;
             }
         }
-        // strokes picked with Select line: copied (cut) as strokes
+        // strokes picked with Vector select: copied (cut) as strokes
         "Copy" | "Cut" if s.tooling.line_sel.is_some() => {
             lines_tool::apply(
                 e,
@@ -1784,7 +1795,7 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 },
             );
         }
-        // strokes copied, on a line layer with Select line: pasted as strokes
+        // strokes copied, on a vector layer with Vector select: pasted as strokes
         "Paste"
             if s.tool == Tool::Lines
                 && !e.tools.lines.copied.is_empty()
@@ -1821,6 +1832,7 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 if paste_floating(e, s) {
                     s.tool = Tool::Transform;
                     s.tooling.memo.transform_asked = true;
+                    put_down_for_others(e, s);
                 }
             }
         }
@@ -1833,6 +1845,7 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 if paste_floating(e, s) {
                     s.tool = Tool::Transform;
                     s.tooling.memo.transform_asked = true;
+                    put_down_for_others(e, s);
                 }
             }
         }
@@ -2381,12 +2394,19 @@ fn wand_lines(e: &Engine, s: &mut State) -> Option<Vec<u32>> {
         .into_iter()
         .find(|&r| there(r));
     let Some(r) = r else {
-        s.project.note = "Lines from reference needs a reference: right-click your line layer › Reference, or pick it in the Fill's Lines from.".into();
+        s.project.note = "Lines from reference needs a reference: right-click your vector layer › Reference, or pick it in the Fill's Lines from.".into();
         return None;
     };
     let mut refs = vec![r];
     refs.extend(colour::tone_layers(e, s, e.painter.active_layer(), r));
     Some(refs)
+}
+
+/// A pick begun as Alt+click's (#1162: the pen held still on the canvas): the loupe under
+/// `at`, on with the pen's moves ([`alt_pick`]), the colour kept on lift.
+pub(crate) fn start_pick(e: &mut Engine, s: &mut State, at: (f32, f32)) {
+    e.tools.drag = Drag::Pick;
+    pick(e, s, at);
 }
 
 /// The colour under `at` (document px) picked (as Alt+click: a finger held still, checks).
@@ -2903,6 +2923,16 @@ pub fn import_picture(e: &mut Engine, s: &mut State, name: &str, w: u32, h: u32,
     });
     s.tool = Tool::Transform;
     s.tooling.memo.transform_asked = true;
+    put_down_for_others(e, s);
+}
+
+/// Drawing together, a paste is on its layer at once (then moved as anything on a layer
+/// is): floating, only this person would see it until they press Enter.
+fn put_down_for_others(e: &mut Engine, s: &mut State) {
+    if e.together.live() && e.together.synced() && e.tools.pasting {
+        xf_commit(e, s);
+        xf_show(e, s);
+    }
 }
 
 /// A new layer above the active one, named `name`, made the active one.
@@ -3686,7 +3716,12 @@ pub enum GuideHandle {
     Centre,
     /// an assistant's centre, its turn / size handle, its other size
     Assistant(usize, u8),
+    /// a light source (Guides › Light sources): always there to drag while the lights show
+    Lamp(usize),
 }
+
+/// How near a light's handle a press takes it (screen px): its sun's size.
+pub const LAMP_REACH: f32 = 20.0;
 
 /// The guides' points that can be moved, for those that are on.
 pub fn guide_handles(g: &guides::Guides, zoom: f32) -> Vec<(GuideHandle, guides::Pt)> {
@@ -3726,7 +3761,42 @@ pub fn guide_handles(g: &guides::Guides, zoom: f32) -> Vec<(GuideHandle, guides:
         }
         out.push((GuideHandle::Assistant(i, 0), c));
     }
+    // (the lights last: drawn over the rest, and the first looked for when pressed)
+    if g.lighting.show {
+        for (i, l) in g.lighting.lamps.iter().enumerate() {
+            out.push((GuideHandle::Lamp(i), l.at));
+        }
+    }
     out
+}
+
+/// Where a light's handle shows on a `w` × `h` canvas: where it is, or pinned to the
+/// canvas's edge while it's off it (document points).
+pub fn lamp_pin(at: guides::Pt, w: f32, h: f32, zoom: f32) -> guides::Pt {
+    guides::edge_pin(at, w, h, 12.0 / zoom.max(1e-3)).map_or(at, |(q, _)| q)
+}
+
+/// Whether a press at `p` (a document point) is on a light's handle: it's the light's
+/// before any tool, card or view move gets it (#1175).
+pub fn over_lamp(s: &State, w: f32, h: f32, p: (f32, f32)) -> bool {
+    let g = &s.tooling.guides;
+    let zoom = s.view.zoom.max(1e-3);
+    g.lighting.show
+        && g.lighting.lamps.iter().any(|l| {
+            let q = lamp_pin(l.at, w, h, zoom);
+            (q[0] - p.0).hypot(q[1] - p.1) <= LAMP_REACH / zoom
+        })
+}
+
+/// A light being dragged, or a press on one: taken before anything else on the canvas.
+pub fn lamp_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32)) -> bool {
+    let dragging = matches!(e.tools.drag, Drag::Guide(GuideHandle::Lamp(_)));
+    let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
+    if !(dragging && phase != Phase::Down || phase == Phase::Down && over_lamp(s, w, h, p)) {
+        return false;
+    }
+    sync_guides(e, s);
+    guide_pointer(e, s, phase, p)
 }
 
 /// Move guides: a press on a guide's point drags it (whatever the tool); its moves and its
@@ -3745,14 +3815,29 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
                 RULER_END_REACH
             } / s.view.zoom.max(1e-3);
             let (w, h) = (e.painter.width() as f32, e.painter.height() as f32);
-            let hit = guide_handles(&s.tooling.guides, s.view.zoom)
+            let lamp_reach = LAMP_REACH / s.view.zoom.max(1e-3);
+            let mut handles = guide_handles(&s.tooling.guides, s.view.zoom);
+            // (the lights first: their suns sit over the rest)
+            handles.reverse();
+            let hit = handles
                 .into_iter()
-                .filter(|(k, _)| move_all || matches!(k, GuideHandle::RulerA | GuideHandle::RulerB))
-                .find(|(_, q)| {
+                .filter(|(k, _)| {
+                    move_all
+                        || matches!(
+                            k,
+                            GuideHandle::RulerA | GuideHandle::RulerB | GuideHandle::Lamp(_)
+                        )
+                })
+                .find(|(k, q)| {
                     // (a point off the canvas is taken by its handle on the edge)
                     let q = guides::edge_pin(*q, w, h, 12.0 / s.view.zoom.max(1e-3))
                         .map_or(*q, |(at, _)| at);
-                    (q[0] - p.0).hypot(q[1] - p.1) <= reach
+                    let r = if matches!(k, GuideHandle::Lamp(_)) {
+                        lamp_reach
+                    } else {
+                        reach
+                    };
+                    (q[0] - p.0).hypot(q[1] - p.1) <= r
                 });
             let Some((handle, _)) = hit else {
                 return false;
@@ -3764,6 +3849,7 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
             let Drag::Guide(handle) = e.tools.drag else {
                 return false;
             };
+            let shift = s.tooling.shift;
             let g = &mut s.tooling.guides;
             let to = [p.0, p.1];
             match handle {
@@ -3772,9 +3858,29 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
                         *v = to;
                     }
                 }
-                GuideHandle::RulerA => g.ruler.a = to,
-                GuideHandle::RulerB => g.ruler.b = to,
+                // (Shift: the ruler in 15° steps round its other end)
+                GuideHandle::RulerA => {
+                    g.ruler.a = if shift {
+                        let q = snap_angle((g.ruler.b[0], g.ruler.b[1]), (to[0], to[1]), SNAP_DEG);
+                        [q.0, q.1]
+                    } else {
+                        to
+                    }
+                }
+                GuideHandle::RulerB => {
+                    g.ruler.b = if shift {
+                        let q = snap_angle((g.ruler.a[0], g.ruler.a[1]), (to[0], to[1]), SNAP_DEG);
+                        [q.0, q.1]
+                    } else {
+                        to
+                    }
+                }
                 GuideHandle::Centre => g.symmetry.c = to,
+                GuideHandle::Lamp(i) => {
+                    if let Some(l) = g.lighting.lamps.get_mut(i) {
+                        l.at = to;
+                    }
+                }
                 GuideHandle::Assistant(i, part) => {
                     if let Some(a) = g.assistants.get_mut(i) {
                         let (vx, vy) = (to[0] - a.x, to[1] - a.y);
@@ -3788,6 +3894,11 @@ pub fn guide_pointer(e: &mut Engine, s: &mut State, phase: Phase, p: (f32, f32))
                             0 => (a.x, a.y) = (to[0], to[1]),
                             1 => {
                                 a.angle = (-vy).atan2(vx).to_degrees().rem_euclid(360.0);
+                                // (Shift: in 15° steps)
+                                if shift {
+                                    a.angle =
+                                        ((a.angle / SNAP_DEG).round() * SNAP_DEG).rem_euclid(360.0);
+                                }
                                 if matches!(a.kind.as_str(), "ellipse" | "concentric" | "fisheye") {
                                     a.rx = vx.hypot(vy).max(2.0);
                                 }
@@ -3858,19 +3969,14 @@ fn symmetry_of(s: &State) -> Option<Symmetry> {
 
 // ---- shapes ----
 
-/// Where a shape's drag ends: with Shift, a line at a multiple of 45°, a square, a circle.
+/// Where a shape's drag ends: with Shift, a line in 15° steps, a square, a circle.
 fn shape_end(s: &State, from: (f32, f32), to: (f32, f32)) -> (f32, f32) {
     if !s.tooling.shift {
         return to;
     }
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
     match s.tooling.shape_kind {
-        ShapeKind::Line => {
-            let q = std::f32::consts::FRAC_PI_4;
-            let a = (dy.atan2(dx) / q).round() * q;
-            let len = dx.hypot(dy);
-            (from.0 + len * a.cos(), from.1 + len * a.sin())
-        }
+        ShapeKind::Line => snap_angle(from, to, SNAP_DEG),
         _ => {
             let k = dx.abs().max(dy.abs());
             (from.0 + k.copysign(dx), from.1 + k.copysign(dy))

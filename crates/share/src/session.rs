@@ -11,6 +11,7 @@
 //!   carries on, numbering from where it was.
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -29,6 +30,10 @@ use crate::{ALPN, Error, Identity, Result, err};
 const HANDSHAKE: Duration = Duration::from_secs(15);
 /// How long to keep trying to reach a member who should take over as host.
 const TAKEOVER: Duration = Duration::from_secs(12);
+/// The most that may wait to be sent to one member before they're dropped (see [`Out`]).
+const OUT_MAX: usize = 2 << 30;
+/// How long one try to reach a member waits while the session is changing hands.
+const HANDOVER_DIAL: Duration = Duration::from_secs(4);
 /// Recent numbered edits kept, to catch up members after a hand-over: at most this many,
 /// and at most this many bytes (edits can carry pictures).
 const LOG: usize = 1024;
@@ -93,6 +98,15 @@ pub enum Event {
     },
 }
 
+/// How a member is reached (see [`Session::way`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Way {
+    /// through a relay (no direct way was found)
+    pub relay: bool,
+    /// there and back
+    pub rtt: Duration,
+}
+
 /// A live shared session.
 pub struct Session {
     core: Arc<Core>,
@@ -129,19 +143,79 @@ struct St {
     /// this app's edits not yet seen numbered
     unacked: Vec<Signed>,
     closed: bool,
+    /// how many others may be in it (None: any number)
+    guests: Option<usize>,
 }
 
 struct Peer {
     n: u64,
+    /// takes a receipt for its own edits
+    receipts: bool,
     conn: Connection,
-    out: UnboundedSender<Frame>,
+    out: Out,
 }
 
 struct Link {
     n: u64,
     host: EndpointId,
     conn: Connection,
-    out: UnboundedSender<Frame>,
+    out: Out,
+}
+
+/// What's waiting to go to one member (or to the host), in order.
+///
+/// It has a size: a member who stops reading (or whose connection can't keep up for a very
+/// long time) is dropped once this much is waiting for them, so their backlog can't fill
+/// this computer's memory. The limit is far above any project sent to someone joining.
+#[derive(Clone)]
+struct Out {
+    tx: UnboundedSender<(Frame, usize)>,
+    waiting: Arc<AtomicUsize>,
+    conn: Connection,
+}
+
+impl Out {
+    fn new(conn: &Connection) -> (Self, UnboundedReceiver<(Frame, usize)>) {
+        let (tx, rx) = unbounded_channel();
+        let out = Self {
+            tx,
+            waiting: Arc::new(AtomicUsize::new(0)),
+            conn: conn.clone(),
+        };
+        (out, rx)
+    }
+
+    /// Queue a frame; false when it couldn't be (they're gone, or too far behind).
+    fn send(&self, f: Frame) -> bool {
+        let n = weight(&f);
+        if self
+            .waiting
+            .fetch_add(n, Ordering::Relaxed)
+            .saturating_add(n)
+            > OUT_MAX
+        {
+            self.waiting.fetch_sub(n, Ordering::Relaxed);
+            self.conn.close(2u32.into(), b"too far behind");
+            return false;
+        }
+        if self.tx.send((f, n)).is_err() {
+            self.waiting.fetch_sub(n, Ordering::Relaxed);
+            return false;
+        }
+        true
+    }
+}
+
+/// About how much memory a waiting frame holds.
+fn weight(f: &Frame) -> usize {
+    let edit = |e: &Signed| e.body.len() + e.sig.len() + e.from.len();
+    256 + match f {
+        Frame::Edit { edit: e } => edit(e),
+        Frame::Ordered(o) => edit(&o.edit),
+        Frame::Direct { body, .. } => body.len(),
+        Frame::Welcome { missed, .. } => missed.iter().map(|o| edit(&o.edit)).sum(),
+        _ => 0,
+    }
 }
 
 enum Answer {
@@ -209,6 +283,12 @@ impl Session {
         &self.core.me
     }
 
+    /// At most `n` others at once while this app hosts (someone coming back over a new
+    /// connection isn't one more).
+    pub fn limit_guests(&self, n: usize) {
+        self.core.st.lock().unwrap().guests = Some(n);
+    }
+
     pub fn is_host(&self) -> bool {
         self.core.st.lock().unwrap().hosting
     }
@@ -268,6 +348,28 @@ impl Session {
     /// Send passing state (a cursor). It may be lost; send the newest often instead.
     pub fn presence(&self, body: Value) {
         self.presencer().send(body);
+    }
+
+    /// How this app reaches the others now: straight, or through a relay (slow: the public
+    /// ones carry about 45 KB/s). The slowest way of those in use; None with no one here.
+    pub fn way(&self) -> Option<Way> {
+        let st = self.core.st.lock().unwrap();
+        let conns: Vec<&Connection> = if st.hosting {
+            st.peers.values().map(|p| &p.conn).collect()
+        } else {
+            st.link.iter().map(|l| &l.conn).collect()
+        };
+        conns
+            .iter()
+            .filter_map(|c| {
+                let paths = c.paths();
+                let p = paths.iter().find(|p| p.is_selected())?;
+                Some(Way {
+                    relay: p.is_relay(),
+                    rtt: p.rtt(),
+                })
+            })
+            .max_by_key(|w| (w.relay, w.rtt))
     }
 
     /// Something that sends passing state from any thread, without waiting for the
@@ -384,8 +486,15 @@ impl Core {
         }
         st.seq += 1;
         let o = Ordered { seq: st.seq, edit };
-        for p in st.peers.values() {
-            let _ = p.out.send(Frame::Ordered(o.clone()));
+        for (id, p) in &st.peers {
+            let _ = p.out.send(if p.receipts && id.to_string() == o.edit.from {
+                Frame::Numbered {
+                    seq: o.seq,
+                    n: o.edit.n,
+                }
+            } else {
+                Frame::Ordered(o.clone())
+            });
         }
         self.apply(&mut st, o);
     }
@@ -463,7 +572,14 @@ impl Core {
 
     async fn dial(self: Arc<Self>, addr: EndpointAddr, resume: Option<Resume>) -> Result<Answer> {
         let target = addr.id;
-        let conn = tokio::time::timeout(HANDSHAKE, self.endpoint.connect(addr.clone(), ALPN))
+        // (while the session changes hands a member may pass this app back to the host that
+        // went: that try gives up soon, so the next comes while there's still time)
+        let wait = if resume.is_some() {
+            HANDOVER_DIAL
+        } else {
+            HANDSHAKE
+        };
+        let conn = tokio::time::timeout(wait, self.endpoint.connect(addr.clone(), ALPN))
             .await
             .map_err(|_| Error("Couldn't reach the session: is someone in it online?".into()))?
             .map_err(|e| err(format!("Couldn't reach the session: {e}")))?;
@@ -475,6 +591,7 @@ impl Core {
             addr: self.me.addr.clone(),
             resume,
             badge: self.me.badge,
+            receipts: true,
         };
         wire::write(&mut send, &hello).await?;
         let answer = tokio::time::timeout(HANDSHAKE, wire::read(&mut recv))
@@ -491,7 +608,7 @@ impl Core {
             Some(Frame::Refused { reason }) => return Ok(Answer::Refused(reason)),
             _ => return Err(Error("The session answered something unexpected.".into())),
         };
-        let (out, out_rx) = unbounded_channel();
+        let (out, out_rx) = Out::new(&conn);
         let n = {
             let mut st = self.st.lock().unwrap();
             if st.closed {
@@ -507,10 +624,16 @@ impl Core {
             });
             st.host = Some(addr);
             st.members = members;
-            for o in missed {
+            for o in missed.into_iter().filter(|o| o.edit.verify(&self.project)) {
                 self.apply(&mut st, o);
             }
             st.seq = st.seq.max(seq);
+            // (back in a session that went on without this app: its edits number on from
+            // the last the host has of its, or they'd be taken for ones already in)
+            if st.unacked.is_empty() {
+                let had = host_seen.get(&self.me.id).copied().unwrap_or(0);
+                st.my_n = st.my_n.max(had);
+            }
             // what the host hasn't seen: this app's edits it never numbered, and others'
             // edits this app has but the host doesn't (signed by their authors)
             let unseen = |e: &Signed| host_seen.get(&e.from).is_none_or(|&h| e.n > h);
@@ -524,7 +647,7 @@ impl Core {
             }
             n
         };
-        tokio::spawn(writer(send, out_rx));
+        tokio::spawn(writer(send, out_rx, out.waiting.clone()));
         let reader: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> =
             Box::pin(self.clone().guest_reader(recv, n));
         tokio::spawn(reader);
@@ -540,7 +663,15 @@ impl Core {
                 return;
             }
             match frame {
+                // (signed by its author: a host can order edits, not write them in
+                // someone else's name)
+                Ok(Some(Frame::Ordered(o))) if !o.edit.verify(&self.project) => {}
                 Ok(Some(Frame::Ordered(o))) => self.apply(&mut st, o),
+                Ok(Some(Frame::Numbered { seq, n })) => {
+                    if let Some(edit) = st.unacked.iter().find(|e| e.n == n).cloned() {
+                        self.apply(&mut st, Ordered { seq, edit });
+                    }
+                }
                 Ok(Some(Frame::Joined { member })) => {
                     st.members.retain(|x| x.id != member.id);
                     st.members.push(member.clone());
@@ -620,6 +751,9 @@ impl Core {
 
 async fn bind(id: &Identity, relays: &Relays) -> Result<Endpoint> {
     let builder = match relays {
+        // (iroh picks among them: of the four, only some answer the address lookup a direct
+        // connection needs, from some networks, and those may not be the nearest. Keeping
+        // only the nearest was tried: it lost the lookup, and with it the direct way)
         Relays::Iroh => Endpoint::builder(presets::N0),
         Relays::Custom(urls) => {
             let urls = urls
@@ -634,6 +768,12 @@ async fn bind(id: &Identity, relays: &Relays) -> Result<Endpoint> {
             b
         }
         Relays::Off => Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled),
+    };
+    // (checks: as between networks that don't let each other in, everything by relay)
+    let builder = if std::env::var_os("KRAYUMI_RELAY_ONLY").is_some() {
+        builder.clear_ip_transports()
+    } else {
+        builder
     };
     // someone whose app closes or loses its connection is noticed within about 10 s
     let quic = iroh::endpoint::QuicTransportConfig::builder()
@@ -694,9 +834,15 @@ fn send_datagram(conn: &Connection, p: &Presence) {
     }
 }
 
-async fn writer(mut send: iroh::endpoint::SendStream, mut rx: UnboundedReceiver<Frame>) {
-    while let Some(f) = rx.recv().await {
-        if wire::write(&mut send, &f).await.is_err() {
+async fn writer(
+    mut send: iroh::endpoint::SendStream,
+    mut rx: UnboundedReceiver<(Frame, usize)>,
+    waiting: Arc<AtomicUsize>,
+) {
+    while let Some((f, n)) = rx.recv().await {
+        let sent = wire::write(&mut send, &f).await;
+        waiting.fetch_sub(n, Ordering::Relaxed);
+        if sent.is_err() {
             break;
         }
     }
@@ -731,6 +877,7 @@ async fn serve(conn: Connection, core: Arc<Core>) -> Result<()> {
         addr,
         resume,
         badge,
+        receipts,
     }) = hello
     else {
         conn.close(1u32.into(), b"hello first");
@@ -746,10 +893,14 @@ async fn serve(conn: Connection, core: Arc<Core>) -> Result<()> {
             "This invite isn't valid any more: ask for a new one.",
         ))
     } else {
-        // asked to take over by someone whose host left: if it was this app's host too
+        // asked to take over by someone whose host left: if it was this app's host too, and
+        // this app's own link to that host is down as well. (A member's word alone isn't
+        // enough: with the host still here, taking over would split the session in two. Until
+        // this app notices for itself, the asker is passed to the host and tries again.)
         let host_gone = {
             let st = core.st.lock().unwrap();
             !st.hosting
+                && st.link.is_none()
                 && resume.as_ref().is_some_and(|r| {
                     st.host
                         .as_ref()
@@ -764,6 +915,13 @@ async fn serve(conn: Connection, core: Arc<Core>) -> Result<()> {
             Some(refuse("This session has ended."))
         } else if !st.hosting {
             st.host.clone().map(|host| Frame::Redirect { host })
+        } else if st
+            .guests
+            .is_some_and(|n| !st.peers.contains_key(&remote) && st.peers.len() >= n)
+        {
+            Some(refuse(
+                "This room is full right now. Try again in a little while.",
+            ))
         } else {
             None
         }
@@ -782,7 +940,8 @@ async fn serve(conn: Connection, core: Arc<Core>) -> Result<()> {
         addr: EndpointAddr::from_parts(remote, addr.addrs),
         badge,
     };
-    let (out, out_rx) = unbounded_channel();
+    let (out, out_rx) = Out::new(&conn);
+    let waiting = out.waiting.clone();
     let n = {
         let mut st = core.st.lock().unwrap();
         st.next_conn += 1;
@@ -819,6 +978,7 @@ async fn serve(conn: Connection, core: Arc<Core>) -> Result<()> {
             remote,
             Peer {
                 n,
+                receipts,
                 conn: conn.clone(),
                 out,
             },
@@ -826,7 +986,7 @@ async fn serve(conn: Connection, core: Arc<Core>) -> Result<()> {
         n
     };
     core.emit(Event::Joined(member.clone()));
-    tokio::spawn(writer(send, out_rx));
+    tokio::spawn(writer(send, out_rx, waiting));
     tokio::spawn(host_datagrams(conn.clone(), core.clone(), remote));
 
     // their edits (and, after a hand-over, others' this app missed), until they leave
@@ -1188,6 +1348,72 @@ mod tests {
         assert_eq!(host.members().len(), 1);
         host.close().await;
     }
+
+    /// Someone who leaves and comes back while the session goes on: what they do then
+    /// counts (their edits number on from what the host has of theirs).
+    #[tokio::test]
+    async fn coming_back_to_a_running_session_the_edits_still_count() {
+        let mut h = Session::host(&Identity::generate(), "Host", Relays::Off)
+            .await
+            .unwrap();
+        let invite = h.invite();
+        let id = Identity::generate();
+        for round in 0..2 {
+            let a = Session::join(&id, &invite, "Ana", Relays::Off)
+                .await
+                .unwrap();
+            for k in 0..3 {
+                a.edit(json!({"round": round, "k": k})).unwrap();
+            }
+            for k in 0..3 {
+                let (_, _, body) = next_edit(&mut h).await;
+                assert_eq!(body, json!({"round": round, "k": k}));
+            }
+            a.close().await;
+        }
+    }
+
+    /// A room with a limit takes that many and refuses the next.
+    /// Its own edit comes back to a guest as a receipt, not whole: the numbers and the
+    /// contents the same as everyone's.
+    #[tokio::test]
+    async fn a_guests_own_edits_come_back_as_receipts() {
+        let mut h = host().await;
+        let code = code_from(&h);
+        let mut a = join(&code, "Ana").await;
+        let mut b = join(&code, "Bo").await;
+        let received = |s: &Session| {
+            let st = s.core.st.lock().unwrap();
+            st.link.as_ref().unwrap().conn.stats().udp_rx.bytes
+        };
+        let before = received(&a);
+        let big = json!({"px": "x".repeat(400_000)});
+        a.edit(big.clone()).unwrap();
+        a.edit(json!({"small": 1})).unwrap();
+        let me = a.me().id.clone();
+        for s in [&mut h, &mut b, &mut a] {
+            assert_eq!(next_edit(s).await, (1, me.clone(), big.clone()));
+            assert_eq!(next_edit(s).await, (2, me.clone(), json!({"small": 1})));
+        }
+        let back = received(&a) - before;
+        assert!(back < 100_000, "{back} bytes came back");
+        assert!(a.core.st.lock().unwrap().unacked.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_full_session_refuses_the_next() {
+        let h = Session::host(&Identity::generate(), "Room", Relays::Off)
+            .await
+            .unwrap();
+        h.limit_guests(1);
+        let invite = h.invite();
+        let a = Session::join(&Identity::generate(), &invite, "Ana", Relays::Off)
+            .await
+            .unwrap();
+        let full = Session::join(&Identity::generate(), &invite, "Bo", Relays::Off).await;
+        assert!(full.err().unwrap().to_string().contains("full"));
+        a.close().await;
+    }
 }
 
 /// Through our own relay (a relay server run in the test, as on the VPS): members that know
@@ -1293,6 +1519,10 @@ mod online {
         .await
         .unwrap();
         println!("joined through the relay in {:?}", t.elapsed());
+        println!(
+            "the host's relay: {:?}",
+            invite.addrs[0].relay_urls().next()
+        );
         assert_eq!(
             tokio::time::timeout(Duration::from_secs(10), host.next_event())
                 .await
@@ -1304,6 +1534,8 @@ mod online {
             .await
             .unwrap();
         assert!(matches!(e, Some(Event::Edit { seq: 1, .. })), "{e:?}");
+        println!("reached: {:?}", a.way());
+        assert!(a.way().is_some() && host.way().is_some());
         a.close().await;
         host.close().await;
     }

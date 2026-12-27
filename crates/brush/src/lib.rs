@@ -1656,8 +1656,9 @@ pub struct Painter {
     gpu_end_later: bool,
     /// the GPU stroke that ended with its last tiles to come: its layer, and whether it was
     /// on the layer's mask ([`Painter::gpu_land_late`] puts them there whatever is edited
-    /// by then)
-    gpu_late: Option<(u32, bool)>,
+    /// by then), and the drawing it showed (its colour tiles go to that drawing, wherever
+    /// it is by then)
+    gpu_late: Option<(u32, bool, u32)>,
     /// GPU strokes' paint off the canvas, being painted aside ([`Painter::land_off_canvas`]):
     /// the layer, whether on its mask, the work
     #[allow(clippy::type_complexity)]
@@ -4107,7 +4108,7 @@ impl Painter {
                 gpu_held = tiles.is_some();
                 if self.gpu_end_later && tiles.is_some() {
                     // (the GPU's tiles come after: [`Painter::gpu_land_late`])
-                    self.gpu_late = Some((id, l.editing_mask));
+                    self.gpu_late = Some((id, l.editing_mask, l.drawing));
                     let off = gpu_land(
                         &mut l.surface,
                         &all,
@@ -4519,12 +4520,29 @@ impl Painter {
     /// colour or its mask) the stroke was on.
     pub fn gpu_land_late(&mut self, tiles: GpuTiles) {
         let on = self.on_canvas();
-        let Some((layer, mask)) = self.gpu_late.take() else {
+        let Some((layer, mask, drawing)) = self.gpu_late.take() else {
             return;
         };
         let Some(l) = self.layers.iter_mut().find(|l| l.id == layer) else {
             return;
         };
+        // (another drawing showing on the layer by now, a frame further: the stroke's colour
+        // tiles go to the drawing it was drawn on, kept, #1145)
+        if !mask && drawing != 0 && l.drawing != drawing {
+            if let Some(kept) = self.cels.get_mut(&drawing) {
+                for (k, px) in tiles.into_iter().filter(|t| on(&t.0)) {
+                    match px {
+                        Some(px) => {
+                            kept.insert(k, px);
+                        }
+                        None => {
+                            kept.remove(&k);
+                        }
+                    }
+                }
+            }
+            return;
+        }
         // (the surface the stroke was on: the mask, or the colour, whichever is edited now)
         let s = if mask == l.editing_mask {
             &mut l.surface
@@ -4544,6 +4562,40 @@ impl Painter {
                 }
             }
         }
+    }
+
+    /// A check found these tiles of `layer`'s colour different on the GPU, where they show
+    /// as drawn: the painter's put right from there (the drawing it shows), and noted as
+    /// changed (they go to others drawing together, and to the file). Not an undo step:
+    /// undoing the stroke still takes it all back. Whether any changed.
+    pub fn mend_from_gpu(&mut self, layer: u32, tiles: GpuTiles) -> bool {
+        let on = self.on_canvas();
+        let Some(i) = self.index_of(layer) else {
+            return false;
+        };
+        let drawing = self.layers[i].drawing;
+        let s = self.layers[i].colour_mut();
+        let mut keys = Vec::new();
+        for (k, px) in tiles.into_iter().filter(|t| on(&t.0)) {
+            s.dirty.insert(k);
+            match px {
+                Some(px) => {
+                    s.tiles.insert(k, px);
+                }
+                None => {
+                    s.tiles.remove(&k);
+                }
+            }
+            keys.push(k);
+        }
+        if keys.is_empty() {
+            return false;
+        }
+        self.mark_layer(i);
+        if let Some(m) = &mut self.edited {
+            m.entry(drawing).or_default().extend(keys);
+        }
+        true
     }
 
     /// The tiles a GPU stroke left to come ([`Painter::set_gpu_end_later`]) won't: the
@@ -4886,6 +4938,12 @@ impl Painter {
             self.wrap,
         );
         let mut mask = grow_mask(&flood, w, h, grow as usize);
+        // (filling under the lines: on under their soft edges and tapered tips too, so no
+        // light halo or sliver is left between the fill and a line, #1125)
+        if grow > 0 {
+            let seed = source[y as usize * w + x as usize];
+            soak_edges(&mut mask, &source, w, h, seed, tol, SOAK_REACH);
+        }
         if let Some(sel) = &self.selection {
             for (m, &s) in mask.iter_mut().zip(sel) {
                 *m &= s > 0;
@@ -5061,15 +5119,34 @@ impl Painter {
         if fills.len() == 1 {
             return 0;
         }
+        // (specks aren't areas: whichever area they're in the corner of takes them)
+        if gap > 0 {
+            for l in &mut labels {
+                if !outside[*l as usize] && sizes[*l as usize] < min {
+                    *l = 0;
+                }
+            }
+        }
         // 3. each area grown back to its lines (by the gap) and under them (by `grow`), the
         // nearest area taking each pixel (as far as squares go, as `grow_mask`); `reach` is
         // how far it grew (0 inside)
-        let reach = grow_labels(
-            &mut labels,
-            w,
-            h,
-            (gap + grow).min(u16::MAX as u32 - 1) as u16,
-        );
+        // (first back to their lines, into the sharp corners too, then under the lines)
+        let gap16 = gap.min(u16::MAX as u32 / 2) as u16;
+        let mut reach = grow_labels(&mut labels, w, h, gap16);
+        if gap > 0 {
+            into_corners(&mut labels, &line, w, h, gap as usize);
+            for (r, &l) in reach.iter_mut().zip(&labels) {
+                if l != 0 {
+                    *r = (*r).min(gap16);
+                }
+            }
+        }
+        let under = grow_labels(&mut labels, w, h, grow.min(u16::MAX as u32 / 2) as u16);
+        for (r, u) in reach.iter_mut().zip(under) {
+            if u > 0 {
+                *r = gap16.saturating_add(u);
+            }
+        }
         let soft = self.selection.clone();
         let alpha_lock = self.layers[li].props.alpha_lock;
         let ts = TILE_SIZE;
@@ -6248,6 +6325,10 @@ impl Painter {
 
     /// `transform_preview_h` on a session `t` (a transform's, or lifted strokes').
     pub(crate) fn preview_float(&mut self, t: &mut TransformSession, hm: [f32; 9]) -> bool {
+        // a move alone (no scale, turn or distortion) goes by whole pixels: resampled at a
+        // fraction of a pixel each frame, thin lines shimmered and changed width as they
+        // moved, and the move put them down softened (#1134)
+        let hm = whole_pixel_move(hm);
         let Some(inv) = h_invert(hm) else {
             return false;
         };
@@ -7724,7 +7805,12 @@ impl Painter {
         if let Some(idx) = self.index_of(id) {
             self.mark_layer(idx);
             self.unstyle(idx);
-            self.layers[idx].colour_mut().tiles.clear();
+            // (the tiles emptied are changes too: the GPU's copy is told, or it went on
+            // showing them, someone's live stroke left on screen after its preview went)
+            let c = self.layers[idx].colour_mut();
+            let gone: Vec<TileKey> = c.tiles.keys().copied().collect();
+            c.dirty.extend(gone);
+            c.tiles.clear();
         }
     }
 
@@ -10691,6 +10777,84 @@ fn scaled_keys(t: &TileMap, sx: f32, sy: f32, w: u32, h: u32) -> HashSet<TileKey
 
 /// Pixels connected to (x, y) whose colour is within `tol` (per channel, 0–255)
 /// of the seed pixel (scanline flood fill).
+/// A projective map that only moves (its linear part the identity, no perspective) with
+/// its move rounded to whole pixels; any other map as it is.
+fn whole_pixel_move(hm: [f32; 9]) -> [f32; 9] {
+    let near = |v: f32, to: f32| (v - to).abs() < 1e-4;
+    let [a, b, e, c, d, f, g, h, i] = hm;
+    if near(a, 1.0)
+        && near(b, 0.0)
+        && near(c, 0.0)
+        && near(d, 1.0)
+        && near(g, 0.0)
+        && near(h, 0.0)
+        && near(i, 1.0)
+    {
+        [1.0, 0.0, e.round(), 0.0, 1.0, f.round(), 0.0, 0.0, 1.0]
+    } else {
+        hm
+    }
+}
+
+/// How far a fill under the lines reaches into their soft edges ([`soak_edges`]), px.
+const SOAK_REACH: usize = 8;
+/// A line pixel this far from the fill's seed colour (a channel, 0–255) is its solid core:
+/// the fill stops there.
+const SOAK_SOLID: i32 = 240;
+
+/// The fill `mask` carried on under the lines' soft edges: into pixels that aren't the
+/// filled area's colour (they're a line's) but aren't a line's solid core either, up to
+/// `reach` px, never into another area's open pixels (so it can't go past a line).
+fn soak_edges(
+    mask: &mut [bool],
+    src: &[[u8; 4]],
+    w: usize,
+    h: usize,
+    seed: [u8; 4],
+    tol: i32,
+    reach: usize,
+) {
+    let far = |p: [u8; 4]| {
+        (0..4)
+            .map(|k| (p[k] as i32 - seed[k] as i32).abs())
+            .max()
+            .unwrap_or(0)
+    };
+    let soft = |i: usize| {
+        let d = far(src[i]);
+        d > tol && d < SOAK_SOLID
+    };
+    let mut front: Vec<usize> = (0..w * h).filter(|&i| mask[i]).collect();
+    for _ in 0..reach {
+        let mut next = Vec::new();
+        for &i in &front {
+            let (x, y) = (i % w, i / w);
+            let mut go = |j: usize| {
+                if !mask[j] && soft(j) {
+                    mask[j] = true;
+                    next.push(j);
+                }
+            };
+            if x > 0 {
+                go(i - 1);
+            }
+            if x + 1 < w {
+                go(i + 1);
+            }
+            if y > 0 {
+                go(i - w);
+            }
+            if y + 1 < h {
+                go(i + w);
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        front = next;
+    }
+}
+
 fn flood(src: &[[u8; 4]], w: usize, h: usize, x: usize, y: usize, tol: i32) -> Vec<bool> {
     let seed = src[y * w + x];
     let near = |p: [u8; 4]| (0..4).all(|k| (p[k] as i32 - seed[k] as i32).abs() <= tol);
@@ -11294,8 +11458,8 @@ fn flood_closed(
     }
     let seed = src[y * w + x];
     let near = |p: [u8; 4]| (0..4).all(|k| (p[k] as i32 - seed[k] as i32).abs() <= tol);
-    let wall: Vec<bool> = src.iter().map(|&p| !near(p)).collect();
-    let wall = grow_mask(&wall, w, h, gap);
+    let line: Vec<bool> = src.iter().map(|&p| !near(p)).collect();
+    let wall = grow_mask(&line, w, h, gap);
     if wall[y * w + x] {
         // clicked right by a line
         return flood(src, x, y, tol);
@@ -11304,7 +11468,124 @@ fn flood_closed(
         .iter()
         .map(|&b| if b { [0, 0, 0, 0] } else { [255; 4] })
         .collect();
-    grow_mask(&flood(&open, x, y, 0), w, h, gap)
+    let ours = flood(&open, x, y, 0);
+    let mut others: Vec<bool> = wall.iter().zip(&ours).map(|(&w, &o)| !w && !o).collect();
+    // (pockets hardly wider than the gap aren't areas of their own: a thin tip breaks up into
+    // them. Only one with room for more, once its rim's gone, keeps what's its own)
+    let room: Vec<bool> = others.iter().map(|&o| !o).collect();
+    let core = grow_mask(&room, w, h, 1);
+    let (labels, sizes) = label_areas(&room, w);
+    let mut roomy = vec![false; sizes.len()];
+    for (&l, &c) in labels.iter().zip(&core) {
+        if !c {
+            roomy[l as usize] = true;
+        }
+    }
+    for (o, &l) in others.iter_mut().zip(&labels) {
+        *o &= roomy[l as usize];
+    }
+    // (1: the area; 2: the others, which keep what's theirs)
+    let mut areas: Vec<u32> = grow_mask(&others, w, h, gap)
+        .into_iter()
+        .map(|o| if o { 2 } else { 0 })
+        .collect();
+    for (a, o) in areas.iter_mut().zip(grow_mask(&ours, w, h, gap)) {
+        if o {
+            *a = 1;
+        }
+    }
+    into_corners(&mut areas, &line, w, h, gap);
+    areas.into_iter().map(|a| a == 1).collect()
+}
+
+/// An area found with its lines thickened by `gap` stops short of its sharp corners: the
+/// lines there meet before their corner does, and growing back by `gap` doesn't reach it.
+/// Each of `areas` (a number a pixel, 0: nobody's yet) goes on into them, as far as the lines
+/// go.
+///
+/// A corner only narrows on the way in; a gap in a line narrows, then opens out into what's
+/// beyond, which is another area's, or wider. So an area spreads over what's nobody's and
+/// isn't `line`, by the widest way first, to places no further from the lines than the
+/// narrowest it came through (a pixel's slack for lines at an angle): never through a gap.
+fn into_corners(areas: &mut [u32], line: &[bool], w: usize, h: usize, gap: usize) {
+    // how far each pixel is from a line (in squares, as `grow_mask`), up to just past `gap`
+    let far = (gap + 2).min(u16::MAX as usize) as u16;
+    let mut dist: Vec<u16> = line.iter().map(|&l| if l { 0 } else { far }).collect();
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            let mut d = dist[i];
+            if x > 0 {
+                d = d.min(dist[i - 1] + 1);
+            }
+            if y > 0 {
+                d = d.min(dist[i - w] + 1);
+                if x > 0 {
+                    d = d.min(dist[i - w - 1] + 1);
+                }
+                if x + 1 < w {
+                    d = d.min(dist[i - w + 1] + 1);
+                }
+            }
+            dist[i] = d;
+        }
+    }
+    for y in (0..h).rev() {
+        for x in (0..w).rev() {
+            let i = y * w + x;
+            let mut d = dist[i];
+            if x + 1 < w {
+                d = d.min(dist[i + 1] + 1);
+            }
+            if y + 1 < h {
+                d = d.min(dist[i + w] + 1);
+                if x > 0 {
+                    d = d.min(dist[i + w - 1] + 1);
+                }
+                if x + 1 < w {
+                    d = d.min(dist[i + w + 1] + 1);
+                }
+            }
+            dist[i] = d;
+        }
+    }
+    // the widest way first: a queue for each width (the narrowest point so far)
+    let mut by_width: Vec<Vec<usize>> = vec![Vec::new(); far as usize + 1];
+    for i in 0..w * h {
+        if areas[i] != 0 && !line[i] {
+            by_width[dist[i].min(gap as u16 + 1) as usize].push(i);
+        }
+    }
+    let mut width = far as usize;
+    loop {
+        let Some(i) = by_width[width].pop() else {
+            if width == 0 {
+                return;
+            }
+            width -= 1;
+            continue;
+        };
+        let (x, y) = (i % w, i / w);
+        let area = areas[i];
+        let mut go = |j: usize| {
+            if areas[j] == 0 && !line[j] && dist[j] as usize <= width + 1 {
+                areas[j] = area;
+                by_width[(dist[j] as usize).min(width)].push(j);
+            }
+        };
+        if x > 0 {
+            go(i - 1);
+        }
+        if x + 1 < w {
+            go(i + 1);
+        }
+        if y > 0 {
+            go(i - w);
+        }
+        if y + 1 < h {
+            go(i + w);
+        }
+    }
 }
 
 /// The areas between the walls (4-connected): each pixel's area (0: a wall), numbered in
@@ -11472,13 +11753,17 @@ type StampDrag = ((f32, f32), (f32, f32));
 pub const STAMP_MAX_RADIUS: f32 = 500.0;
 
 /// A stamp's radius and angle (degrees) from its drag: the drag's length (at most
-/// [`STAMP_MAX_RADIUS`]) and direction; a tap, or a pen that wobbled a little, the brush's
-/// own size (`r0`), upright.
+/// [`STAMP_MAX_RADIUS`]) and its direction, the picture's top pointing the way the drag
+/// goes (dragged up it stands upright, as a tap does; the guide line from its middle to
+/// its top follows the pen); a tap, or a pen that wobbled a little, the brush's own size
+/// (`r0`), upright.
 fn stamp_geometry(from: (f32, f32), to: (f32, f32), r0: f32) -> (f32, f32) {
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
     let drag = dx.hypot(dy);
     if drag > (r0 * 0.3).max(4.0) {
-        (drag.min(STAMP_MAX_RADIUS), dy.atan2(dx).to_degrees())
+        // (0° is upright: the drag's angle, measured from straight up)
+        let a = (dy.atan2(dx).to_degrees() + 90.0 + 180.0).rem_euclid(360.0) - 180.0;
+        (drag.min(STAMP_MAX_RADIUS), a)
     } else {
         (r0, 0.0)
     }
@@ -13895,6 +14180,75 @@ mod tests {
         assert!(px(&p, 200, 60)[0] < 40);
     }
 
+    /// A picture of black lines (a pixel or two thick) on nothing: for the fill's own tests.
+    fn drawn(w: usize, h: usize, lines: &[[f32; 4]]) -> Vec<[u8; 4]> {
+        let mut px = vec![[0u8; 4]; w * h];
+        for [x0, y0, x1, y1] in lines {
+            let n = ((x1 - x0).hypot(y1 - y0) * 3.0) as usize + 1;
+            for k in 0..=n {
+                let t = k as f32 / n as f32;
+                let (x, y) = (x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+                for (dx, dy) in [(0.0, 0.0), (0.6, 0.0), (0.0, 0.6)] {
+                    let (cx, cy) = ((x + dx) as usize, (y + dy) as usize);
+                    if cx < w && cy < h {
+                        px[cy * w + cx] = [0, 0, 0, 255];
+                    }
+                }
+            }
+        }
+        px
+    }
+
+    /// With gaps closed, a fill still reaches right into sharp corners (it used to leave
+    /// them white: a box in perspective had a white triangle in each), and still never
+    /// leaves by a gap: not a pixel outside, along the line either.
+    #[test]
+    fn a_fill_reaches_into_sharp_corners_and_not_out_of_gaps() {
+        let (w, h) = (300usize, 200usize);
+        // a slanted box side, sharp at two corners, and a thin wedge
+        let quad = [[20.0, 90.0], [150.0, 20.0], [280.0, 80.0], [165.0, 170.0]];
+        let wedge = [[10.0, 20.0], [290.0, 60.0], [290.0, 100.0]];
+        for (what, pts) in [("box", quad.to_vec()), ("wedge", wedge.to_vec())] {
+            let n = pts.len();
+            let sides: Vec<[f32; 4]> = (0..n)
+                .map(|i| {
+                    let (a, b) = (pts[i], pts[(i + 1) % n]);
+                    [a[0], a[1], b[0], b[1]]
+                })
+                .collect();
+            let px = drawn(w, h, &sides);
+            let c = (
+                pts.iter().map(|p| p[0]).sum::<f32>() / n as f32,
+                pts.iter().map(|p| p[1]).sum::<f32>() / n as f32,
+            );
+            let (cx, cy) = (c.0 as usize, c.1 as usize);
+            // (what a fill with no gap closing takes is the whole of it)
+            let whole = flood_closed(&px, w, h, cx, cy, 10, 0, false);
+            assert!(!whole[0], "{what}: closed");
+            for gap in [1, 3, 5, 10] {
+                let got = flood_closed(&px, w, h, cx, cy, 10, gap, false);
+                let missed = whole.iter().zip(&got).filter(|(a, b)| **a && !**b).count();
+                let out = whole.iter().zip(&got).filter(|(a, b)| !**a && **b).count();
+                assert_eq!((missed, out), (0, 0), "{what}, gap {gap}");
+            }
+            // a gap in the middle of a side: held, and the corners are still reached
+            let [x0, y0, x1, y1] = sides[1];
+            let l = (x1 - x0).hypot(y1 - y0);
+            let cut = |t: f32| [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t];
+            let (p, q) = (cut(0.5 - 2.0 / l), cut(0.5 + 2.0 / l));
+            let mut open = sides.clone();
+            open[1] = [x0, y0, p[0], p[1]];
+            open.push([q[0], q[1], x1, y1]);
+            let px = drawn(w, h, &open);
+            assert!(flood_closed(&px, w, h, cx, cy, 10, 0, false)[0], "it leaks");
+            let got = flood_closed(&px, w, h, cx, cy, 10, 4, false);
+            let missed = whole.iter().zip(&got).filter(|(a, b)| **a && !**b).count();
+            let out = whole.iter().zip(&got).filter(|(a, b)| !**a && **b).count();
+            assert!(missed < 6 && out < 30, "{what}: {missed} missed, {out} out");
+            assert!(!got[0]);
+        }
+    }
+
     #[test]
     fn gap_closing_stops_leaks_through_small_gaps() {
         let mut p = Painter::new(256, 128);
@@ -14516,6 +14870,44 @@ mod tests {
         assert!(p.redo());
         p.flush();
         assert!(px(&p, 100, 80)[0] < 100);
+    }
+
+    /// #1134: a move by a fraction of a pixel shows (and puts down) the lifted pixels
+    /// exactly as they were, a whole pixel on: never resampled, so thin lines don't
+    /// shimmer as they move.
+    #[test]
+    fn a_move_goes_by_whole_pixels() {
+        let mut p = Painter::new(256, 128);
+        let b = pen();
+        line(&mut p, &b, 30.0);
+        p.flush();
+        let before = p.rgba().to_vec();
+        p.transform_begin();
+        let row = |p: &Painter, y: u32| -> Vec<[u8; 3]> { (0..256).map(|x| px(p, x, y)).collect() };
+        for (dy, at) in [(10.4f32, 10u32), (10.6, 11), (20.5, 21)] {
+            assert!(p.transform_preview([1.0, 0.0, 0.0, 1.0, 0.0, dy]));
+            p.flush();
+            for y in 20..40u32 {
+                let was: Vec<[u8; 3]> = (0..256)
+                    .map(|x| {
+                        let i = ((y * 256 + x) * 4) as usize;
+                        [before[i], before[i + 1], before[i + 2]]
+                    })
+                    .collect();
+                assert_eq!(
+                    row(&p, y + at),
+                    was,
+                    "moved {dy}: row {y} as it was, {at} px on"
+                );
+            }
+        }
+        assert!(p.transform_commit());
+        p.flush();
+        let i = |x: u32, y: u32| ((y * 256 + x) * 4) as usize;
+        assert_eq!(
+            p.rgba()[i(100, 51)..i(100, 51) + 4],
+            before[i(100, 30)..i(100, 30) + 4]
+        );
     }
 
     #[test]

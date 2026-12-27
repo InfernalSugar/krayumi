@@ -95,7 +95,7 @@ impl Session {
                     match n {
                         Notice::Note(t) => r.notes.push(t),
                         Notice::Tiles { from } => r.tiles.push(from),
-                        Notice::Changed => {}
+                        Notice::Changed | Notice::Differed { .. } | Notice::Mended { .. } => {}
                     }
                 }
                 r.t.take_out()

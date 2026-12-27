@@ -183,7 +183,7 @@ fn start(e: &mut Engine, s: &mut State, mask: Vec<u8>, kind: Kind, what: &'stati
         s.project.note = format!(
             "{what} works on a paint layer: this one is {}.",
             if props.lines {
-                "a line layer"
+                "a vector layer"
             } else if !props.text.is_empty() {
                 "a text layer"
             } else if !props.fill.is_empty() {

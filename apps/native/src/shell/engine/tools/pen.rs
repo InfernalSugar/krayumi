@@ -1,4 +1,4 @@
-//! The Pen path (P), as the current app's `pen-path.ts`: click for a corner, drag out of a
+//! The Pen tool (P), as the current app's `pen-path.ts`: click for a corner, drag out of a
 //! new point for smooth handles, click the first point to close; the path stays editable
 //! until it's stroked with the brush or filled.
 

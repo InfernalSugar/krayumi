@@ -69,6 +69,7 @@ mod ink_tests;
 pub mod labels;
 pub mod library;
 pub mod light;
+pub mod light_guide;
 pub mod line_colour;
 pub mod line_fix;
 pub mod line_weight;
@@ -228,7 +229,7 @@ struct ShapeHold {
     steps: bool,
     /// where the pen was last while held (a lift paints the shape there, past the 30 ms)
     last: Option<(f32, f32)>,
-    /// the stroke as steadied (what's painted: Steady lines' string pulled along), which a
+    /// the stroke as steadied (what's painted: Smoothing's string pulled along), which a
     /// shape is fitted to
     steady: Vec<(f32, f32)>,
     /// how far from its end a flick as the pen lifts is looked for (document px)
@@ -540,7 +541,12 @@ impl Filter {
     }
 }
 
-/// The pen pressed on a stroke that can be picked up: if it stays put, it picks it up.
+/// A rest this long at a stroke's end shows the hold's ring (shorter rests are pauses).
+pub const HOLD_RING_LEAD: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// The pen pressed and held still: on a stroke that can be picked up, it picks it up; on
+/// the canvas anywhere else (`id` None), it picks the colour there (#1162: the eyedropper,
+/// picking as it moves and on lift).
 #[derive(Debug, Clone)]
 struct Hold {
     at: (f32, f32),
@@ -548,7 +554,7 @@ struct Hold {
     /// how far it may wander (document px) and still be resting
     tol: f32,
     layer: u32,
-    id: String,
+    id: Option<String>,
 }
 
 /// The GPU strokes are painted on: the device, and the layers' compositor whose tiles they're
@@ -595,6 +601,26 @@ pub fn brush_by_id(id: &str) -> Option<hokusai::Brush> {
     brushes::parsed(id)
 }
 
+/// A GPU stroke that ended without waiting: its source, its layer, its tiles.
+type LateStroke = (u64, u32, Vec<(i32, i32)>);
+
+/// A check of strokes' tiles waiting ([`Engine::gpu_check`]).
+#[derive(Debug, Clone)]
+struct GpuCheck {
+    layer: u32,
+    src: u64,
+    keys: Vec<(i32, i32)>,
+    /// the painter's edits as the stroke was done with (its undo step made: the first tick
+    /// after it), anything else changed since: not checked
+    edits: Option<u64>,
+    at: std::time::Instant,
+}
+
+/// A stroke's tiles are checked this long after it ends (quiet by then).
+const GPU_CHECK_AFTER: std::time::Duration = std::time::Duration::from_millis(1000);
+/// The most tiles one check reads (a huge stroke: its first ones).
+const GPU_CHECK_MOST: usize = 1024;
+
 pub struct Engine {
     pub painter: Painter,
     /// where strokes are painted on the GPU (none: the painter paints them)
@@ -613,8 +639,14 @@ pub struct Engine {
     /// decided it (the painter has its own reasons: [`brush::Painter::cpu_why`]), #960
     cpu_why: Option<&'static str>,
     /// a GPU stroke that ended without waiting for its last tiles (#959): they're read with
-    /// the next frame, then put in its layer (its source, its layer)
-    gpu_late: Option<(u64, u32)>,
+    /// the next frame, then put in its layer (its source, its layer, its tiles: read from
+    /// the GPU there and then if the read with the frame is lost, #1145)
+    gpu_late: Option<LateStroke>,
+    /// strokes' tiles to check a moment after they end: the GPU's copy (what shows) against
+    /// the painter's (what's saved and sent), put right from the GPU where they differ
+    gpu_check: Option<GpuCheck>,
+    /// for checks: tiles a check put right
+    pub gpu_mended: u64,
     /// the GPU stroke has dabs made since they last went to the GPU: they go together with
     /// the next frame ([`Engine::pen_flush`]), not one hand-off per pen sample
     gpu_due: bool,
@@ -660,6 +692,11 @@ pub struct Engine {
     /// a snapped stroke kept as drawn, to be made its shape at the next tick: its layer,
     /// id, shape
     shape_due: Option<(u32, String, quickshape::EditShape)>,
+    /// The stroke's glaze and dual brush as it began ([`Engine::down`]): the painter lets go
+    /// of both when a stroke is dropped, so a stroke begun again in its place (a snapped
+    /// shape) is given them back, its opacity with them ([`Engine::stroke_setup_again`]).
+    stroke_glaze: Option<f32>,
+    stroke_dual: Option<(hokusai::Brush, brush::DualMode)>,
     shape: ShapeHold,
     /// the stroke's tapers: its start eased in, its last stretch held back to be eased out
     /// when the pen lifts
@@ -687,7 +724,7 @@ pub struct Engine {
     pub float: Option<Float>,
     /// the open project on disk ([`files`])
     pub files: files::Files,
-    /// strokes on line layers kept as line data ([`lines`])
+    /// strokes on vector layers kept as line data ([`lines`])
     pub lines: lines::Lines,
     /// an export in progress ([`export`])
     pub exporter: export::Exporter,
@@ -703,6 +740,9 @@ pub struct Engine {
     pub recorder: Option<krayumi_sound::record::Recorder>,
     /// the missed-fill checker's scan under way (S23-T28)
     pub fill_check: fill_check::Job,
+    /// the light sources' preview: the drawing's shapes read, and the map (Guides › Light
+    /// sources…)
+    pub light_guide: light_guide::Cache,
     /// a spot heal, patch or content-aware fill working on its own thread (S19-T04)
     /// (boxed: the engine is moved whole, so it stays as small as it can)
     pub heal: Option<Box<heal::Job>>,
@@ -742,7 +782,7 @@ pub struct Engine {
     pub wet: std::collections::HashMap<u32, Vec<u8>>,
     /// a path stroked (the Pen's): no steady lines, it's already the line
     no_steady: bool,
-    /// Adjust the layer: its preview being worked out
+    /// Adjustments: its preview being worked out
     pub adjusting: adjust::Adjusting,
     /// colorize masks: their flats made again as the hints change
     pub colorizing: colorize::Colorizing,
@@ -752,7 +792,7 @@ pub struct Engine {
     pub bones: bones::BonesCache,
     /// Line weight: the lines as they were while its window is open
     pub line_weight: Option<line_weight::WeightJob>,
-    /// Select line's corrections (smooth, simplify, taper) showing, and a drag of the line
+    /// Vector select's corrections (smooth, simplify, taper) showing, and a drag of the line
     /// width brush
     pub line_fix: Option<line_fix::FixJob>,
     pub line_width: Option<line_fix::WidthRun>,
@@ -762,7 +802,7 @@ pub struct Engine {
     pub batch: Option<batch::Runner>,
     /// a hand-off to editors under way (S23-T23)
     pub handoff: Option<handoff::Running>,
-    /// Convert to line layer… while its window is open
+    /// Convert to vector layer… while its window is open
     pub scan_lines: Option<scan_lines::ScanJob>,
     /// a replay open in the Replay window
     pub replay: Option<replay::Viewer>,
@@ -776,7 +816,7 @@ pub struct Engine {
     pub strokelog: strokelog::StrokeLog,
     /// a sketchbook's own picture and view (None: an ordinary project)
     pub sketch: Option<Box<sketch::Sketch>>,
-    /// Check my drawing: the AI being asked
+    /// Drawing review: the AI being asked
     pub check: check::Check,
     /// the History panel's Strokes tab (change the past)
     pub past: past::Past,
@@ -934,6 +974,8 @@ impl Engine {
             put_back_failed: false,
             cpu_why: None,
             gpu_late: None,
+            gpu_check: None,
+            gpu_mended: 0,
             gpu_due: false,
             gpu_handoffs: 0,
             gpu_reads: GpuReads::default(),
@@ -955,6 +997,8 @@ impl Engine {
             taper: Taper::default(),
             filter: Filter::default(),
             shape_due: None,
+            stroke_glaze: None,
+            stroke_dual: None,
             shape_edit: None,
             painter: Painter::new(width, height),
             slide_after: SLIDE_AFTER,
@@ -1013,6 +1057,7 @@ impl Engine {
             video: video_ref::VideoFrames::default(),
             clips: clips::ClipCopies::default(),
             fill_check: fill_check::Job::default(),
+            light_guide: light_guide::Cache::default(),
             scene_meshes: Default::default(),
             live: None,
             live_stroke: None,
@@ -1189,23 +1234,45 @@ impl Engine {
 
     fn pointer_inner(&mut self, s: &mut State, phase: Phase, p: Sample) {
         self.frames.gpu.input_at = Some(std::time::Instant::now());
-        // drawing time (S19-T12): presses on the canvas counted
+        // drawing time (S19-T12): presses on the canvas counted; and XP's (S17-T23)
+        let now = drawtime::clock();
         match phase {
-            Phase::Down => drawtime::press(s, true),
-            Phase::Up => drawtime::press(s, false),
-            _ => {}
+            Phase::Down => {
+                drawtime::press(s, true);
+                s.xp.clock.down(now, p.x, p.y);
+                // (a prompt being drawn: something's on its page)
+                if let Some(r) = s.prompts.run.as_mut() {
+                    r.strokes += 1;
+                }
+                // (a brush never used before: a daily challenge, S17-T24)
+                if s.tool == crate::state::Tool::Brush {
+                    crate::xp::note(crate::challenges::Event::Brush(s.brush_id.clone()));
+                }
+            }
+            Phase::Move => s.xp.clock.moved(p.x, p.y),
+            Phase::Up => {
+                drawtime::press(s, false);
+                s.xp.clock.up(now);
+            }
         }
         // (the pen's twist, for the points it paints)
         self.twist_now = s.tooling.twist;
         // a sketchbook: the card's picture is its view; framing drags a frame; tools that
         // need edges aren't there yet
         let mut p = p;
+        // a light source's handle: before every tool and card (#1175)
+        if self.sketch.is_none()
+            && !self.is_stroking()
+            && tools::lamp_pointer(self, s, phase, (p.x, p.y))
+        {
+            return;
+        }
         // manga panels being cut: drags cut and move them, taps pick one
         if s.panels_ui.open && s.panels_ui.cutting && s.page.is_some() {
             panels::pointer(self, s, phase, (p.x, p.y));
             return;
         }
-        // Check my drawing's proportions: taps mark the head, the eyes…
+        // Drawing review's proportions: taps mark the head, the eyes…
         if s.check.open && s.check.marking {
             if phase == Phase::Up {
                 check::tap(self, s, (p.x, p.y));
@@ -1252,7 +1319,7 @@ impl Engine {
         if adjust::paint(self, s, phase, p) {
             return;
         }
-        // Smudge bending a line layer's strokes
+        // Smudge bending a vector layer's strokes
         if s.tool == Tool::Smudge
             && s.tooling.line_bend
             && (phase != Phase::Down || !self.is_stroking())
@@ -1261,8 +1328,9 @@ impl Engine {
         {
             return;
         }
-        // a filter open: a drag sets it (drag to adjust), no paint
-        if adjust::drag(self, s, phase, p.x) {
+        // the Adjust panel open: a tap applies it, a drag with a filter sets it (drag to
+        // adjust), no paint
+        if adjust::canvas_press(self, s, phase, (p.x, p.y)) {
             return;
         }
         self.shape.steps = s.tooling.shift;
@@ -1293,7 +1361,7 @@ impl Engine {
             }
             return;
         }
-        // a stroke picked from another tool: a press on it edits it (as Select line), one
+        // a stroke picked from another tool: a press on it edits it (as Vector select), one
         // elsewhere only lets it go (the next press draws)
         if phase == Phase::Down && self.tools.lines.picked && !self.is_stroking() {
             if s.tool != Tool::Lines && tools::lines_tool::on_selection(self, s, (p.x, p.y)) {
@@ -1467,6 +1535,12 @@ impl Engine {
         self.gpu_late_now();
         krayumi_probe::event("action", || format!("{a:?}"));
         let _probe = krayumi_probe::span("engine.action");
+        // (anything asked for is activity for XP's drawing time, S17-T23; undo and redo
+        // only a few in a row)
+        match a {
+            Action::Undo | Action::Redo => s.xp.clock.undo(drawtime::clock()),
+            _ => s.xp.clock.act(drawtime::clock()),
+        }
         self.apply_inner(s, a)
     }
 
@@ -1506,6 +1580,43 @@ impl Engine {
             self.shape_edit = None;
             s.tooling.shape_handles.clear();
             s.tooling.shape_now = None;
+        }
+        // courses (S17-T13): a passed final project's page kept for its certificate; the rest
+        if let Action::Other(n) = a
+            && let Some(id) = n.strip_prefix(crate::shell::courses_ui::PICTURE)
+        {
+            let (w, h) = (self.painter.width(), self.painter.height());
+            if let Some(png) = crate::profile::square_png(self.painter.rgba(), w, h, 512) {
+                s.courses.pictures.retain(|(k, _)| k != id);
+                s.courses.pictures.push((id.to_string(), png));
+            }
+            return false;
+        }
+        if let Action::Other(n) = a
+            && crate::shell::courses_ui::act(s, n)
+        {
+            return false;
+        }
+        // the monthly progress report (S17-T14)
+        if let Action::Other(n) = a
+            && crate::shell::reports_ui::act(s, n)
+        {
+            return false;
+        }
+        // the open drawing as the profile picture (S17-T26)
+        if let Action::Other(n) = a
+            && n == crate::shell::badges_ui::USE_DRAWING
+        {
+            let (w, h) = (self.painter.width(), self.painter.height());
+            let rgba = self.painter.rgba().to_vec();
+            crate::shell::badges_ui::send_picture(s, &rgba, w, h);
+            return false;
+        }
+        // the endless daily challenge's prompts (S17-T21)
+        if let Action::Other(n) = a
+            && crate::shell::prompts_ui::act(s, n)
+        {
+            return false;
         }
         // QuickShape after the fact: the last stroke snapped to its shape (one step)
         if let Action::Other(n) = a
@@ -1733,6 +1844,7 @@ impl Engine {
                             || colour_script::apply(self, s, n)
                             || crate::shell::phone_ui::apply(self, s, n)
                             || light::apply(self, s, n)
+                            || light_guide::apply(self, s, n)
                             || track::apply(self, s, n)
                             || anim_brush::apply(self, s, n)
                             || pencil_test::apply(self, s, n)
@@ -1795,6 +1907,16 @@ impl Engine {
     /// Returns whether the picture changed.
     pub fn tick(&mut self, s: &mut State, now: std::time::Instant) -> bool {
         let _probe = krayumi_probe::span("engine.tick");
+        // the start page over a drawing never saved: its picture, for Recent (#1108)
+        if s.home.current_due {
+            s.home.current_due = false;
+            if s.project.path.is_none() && !self.painter.is_blank() {
+                self.gpu_late_now();
+                frames::picture(self, s);
+                let (w, h, px) = files::save::thumbnail(self);
+                s.home.current = Some(std::sync::Arc::new((w, h, px)));
+            }
+        }
         // (a stroke that ended without waiting: its last tiles in if a frame has read them;
         // a shape about to be made from it needs them now)
         if self.shape_due.is_some() {
@@ -1802,6 +1924,7 @@ impl Engine {
         } else {
             self.gpu_late_ready();
         }
+        self.gpu_check_now(now);
         // a greyscale project: a colour picked since (the panel, the eyedropper, a palette,
         // the mixer) is its grey
         let greyed = greyscale::enforce(s);
@@ -1904,12 +2027,14 @@ impl Engine {
         krayumi_probe::measure("tick.past.publish", || past::publish(self, s));
         // the project's branches, as File › Versions… lists them
         krayumi_probe::measure("tick.branches.publish", || branches::publish(self, s));
-        // Check my drawing: the AI's answer
+        // Drawing review: the AI's answer
         let checked = krayumi_probe::measure("tick.check.tick", || check::tick(self, s));
         // (first: layers and drawings from the session join before the frames part syncs)
         let t = krayumi_probe::measure("tick.together.tick", || together::tick(self, s, now));
         let f = krayumi_probe::measure("tick.files.tick", || files::tick(self, s, now));
         let x = krayumi_probe::measure("tick.export.tick", || export::tick(self, s, now));
+        // (a post's frames, once the export wrote them)
+        post::tick(s);
         let p = krayumi_probe::measure("tick.frames.tick", || frames::tick(self, s, now));
         // a snapped stroke kept as drawn: its shape now, a step after the stroke's (and after
         // the timeline's note of a frame it began, which joins the stroke's)
@@ -2004,7 +2129,8 @@ impl Engine {
             | track::tick(self, s)
             | pencil_test::tick(self, s)
             | recording::tick(self, s)
-            | titles::tick(self, s);
+            | titles::tick(self, s)
+            | krayumi_probe::measure("tick.light_guide.tick", || light_guide::tick(self, s));
         // (changes the interface made itself: a static layer, a clip moved or muted)
         krayumi_probe::measure("tick.frames.history.record", || {
             frames::history::record(self, s, false)
@@ -2030,10 +2156,32 @@ impl Engine {
             | normals
     }
 
+    /// The pen held still at a stroke's end, about to snap to a shape (#1128): where it
+    /// rests (document px) and how far along the hold is (0–1), once it's clearly a hold
+    /// (past [`HOLD_RING_LEAD`]); None otherwise, or once it has snapped.
+    pub fn shape_hold_ring(&self) -> Option<((f32, f32), f32)> {
+        if !self.shape.on || self.shape.snapped || self.stroking.is_none() {
+            return None;
+        }
+        let (t, at) = self.shape.rest?;
+        let gone = t.elapsed();
+        if gone < HOLD_RING_LEAD {
+            return None;
+        }
+        let span = self
+            .shape
+            .wait
+            .saturating_sub(HOLD_RING_LEAD)
+            .as_secs_f32()
+            .max(0.01);
+        Some((at, ((gone - HOLD_RING_LEAD).as_secs_f32() / span).min(1.0)))
+    }
+
     /// When [`Engine::tick`] next has something to do (the shell sleeps until then).
     pub fn next_tick_at(&self, s: &State) -> Option<std::time::Instant> {
         [
             frames::next_tick_at(self, s),
+            self.gpu_check.as_ref().map(|c| c.at + GPU_CHECK_AFTER),
             adjust::next_tick_at(self, s),
             lipsync::next_tick_at(self),
             replay::next_tick_at(self, s),
@@ -2055,6 +2203,14 @@ impl Engine {
                 .rest
                 .filter(|_| self.stroking.is_some() && !self.shape.snapped)
                 .map(|(t, _)| t + self.shape.wait),
+            // (the hold's ring filling: drawn again each frame while it does, #1128)
+            self.shape
+                .rest
+                .filter(|_| self.shape.on && self.stroking.is_some() && !self.shape.snapped)
+                .map(|(t, _)| {
+                    (t + HOLD_RING_LEAD)
+                        .max(std::time::Instant::now() + std::time::Duration::from_millis(16))
+                }),
             tools::lines_tool::reshape_due(self),
             // (a held shape's latest place, when its time comes)
             self.shape
@@ -2069,6 +2225,7 @@ impl Engine {
                 .map(|_| std::time::Instant::now() + std::time::Duration::from_millis(200)),
             sound::next_tick_at(self, s),
             sound::mixer::next_tick_at(s, s.playing),
+            light_guide::next_tick_at(self, s),
             video_ref::next_tick_at(self, s),
             pencil_test::next_tick_at(self, s),
             recording::next_tick_at(s),
@@ -2215,6 +2372,14 @@ impl Engine {
 
     /// A plain stroke begun: held inside the reference's lines (the shape where it began,
     /// the colour tucked 2 px under the lines) when `inside_at` says.
+    /// The stroke's glaze and dual brush given back to a stroke begun again in its place
+    /// (the painter let go of them with the stroke dropped): a snapped shape keeps the
+    /// brush's opacity.
+    fn stroke_setup_again(&mut self) {
+        self.painter.set_glaze(self.stroke_glaze);
+        self.painter.set_dual_brush(self.stroke_dual.clone());
+    }
+
     fn begin_plain(&mut self) -> bool {
         match self.inside_at {
             Some((x, y, r, gap)) => self.painter.begin_stroke_inside(x, y, &[r], gap, 2),
@@ -2269,6 +2434,15 @@ impl Engine {
         // Snap to ink: the stroke starts on ink close by; Shift: a line from the last end
         let (x, y) = self.ink_begin(s, x, y);
         let line_from = self.line_from(s);
+        // (where the pen landed, before Shift's line moves its end onto a 15° step)
+        let landed = (x, y);
+        // (Shift's line from the last end goes in 15° steps, as every tool's Shift does)
+        let (x, y) = match &line_from {
+            Some(l) if !s.tooling.guides.grid.on => {
+                tools::snap_angle((l.x, l.y), (x, y), tools::SNAP_DEG)
+            }
+            _ => (x, y),
+        };
         self.keep = self.keep_for(s, x, y);
         let (x, y) = match &self.keep {
             Keep::Along { origin, u } => {
@@ -2317,8 +2491,8 @@ impl Engine {
             brush::Blend::Normal
         });
         // a glazing brush: painted whole at full strength, laid over at its opacity
-        self.painter
-            .set_glaze(brushes::glazes_now(s).then(|| tools::stroke_opacity(s)));
+        self.stroke_glaze = brushes::glazes_now(s).then(|| tools::stroke_opacity(s));
+        self.painter.set_glaze(self.stroke_glaze);
         // a dual brush: its second brush along the same stroke, combined as it says
         let dual = (s.tool == Tool::Brush)
             .then(|| brushes::texture(s.paint_brush()).dual_brush)
@@ -2330,6 +2504,7 @@ impl Engine {
                     brushes::setup(&src, tools::paint_scale(s) * d.size, 1.0, [r, g, bl], false);
                 Some((b2, d.engine_mode()))
             });
+        self.stroke_dual = dual.clone();
         self.painter.set_dual_brush(dual);
         // (the GPU paints the stroke where it can; a stroke drawn again (to end on ink,
         // straight) too, the one it replaces put back at once, `abandon_stroke`; if that
@@ -2349,7 +2524,7 @@ impl Engine {
         self.gpu_stroke_failed = false;
         self.gpu_sent_any = false;
         self.gpu_clip_sent = None;
-        // on a line layer, the Brush paints a line stroke (kept as the current app keeps it),
+        // on a vector layer, the Brush paints a line stroke (kept as the current app keeps it),
         // and the Eraser an erase mark (or takes whole lines)
         let b = match self
             .line_brush(s)
@@ -2387,7 +2562,16 @@ impl Engine {
             }
         };
         match line_from {
-            Some(from) => self.begin_with_line(s, b, from, (x, y), pressure, tilt, ms),
+            Some(from) => {
+                self.begin_with_line(s, b, from, (x, y), pressure, tilt, ms);
+                // (a pen wobbles as it lands and lifts: that isn't a stroke on from the
+                // line, only a move past a few pixels on screen is)
+                self.ink.line_slop = Some((
+                    landed.0,
+                    landed.1,
+                    ink::LINE_SLOP_PX / s.view.zoom.max(0.01),
+                ));
+            }
             None => self.start_stroke(s, b, x, y, pressure, tilt, ms),
         }
         // Snap shapes: the stroke's points kept, for a rest at its end
@@ -2427,15 +2611,22 @@ impl Engine {
         };
         // pressed on a stroke that can be picked up: held there, it is ([`Engine::tick`])
         self.hold = None;
-        if s.settings.hold_to_move && s.tool == Tool::Brush && !self.no_steady {
+        if s.tool == Tool::Brush && !self.no_steady {
             let layer = self.painter.active_layer();
-            if let Some(id) = tools::lines_tool::stroke_at(self, s, layer, (x, y)) {
+            let on_stroke = if s.settings.hold_to_move {
+                tools::lines_tool::stroke_at(self, s, layer, (x, y))
+            } else {
+                None
+            };
+            // (on a stroke: picked up; elsewhere, if asked: the colour picked, #1162)
+            // (the pick is the pen's: a mouse has Alt and the eyedropper)
+            if on_stroke.is_some() || (s.settings.hold_to_pick && s.tooling.pen_input) {
                 self.hold = Some(Hold {
                     at: (x, y),
                     since: std::time::Instant::now(),
                     tol: 4.0 / s.view.zoom.max(1e-3),
                     layer,
-                    id,
+                    id: on_stroke,
                 });
             }
         }
@@ -2615,7 +2806,7 @@ impl Engine {
     fn snap_shape(&mut self, perfect: bool, curved: bool) -> bool {
         let _probe = krayumi_probe::span("shape.snap");
         let rest = self.shape.rest.take();
-        // (the stroke as steadied, to where the pen rests: Steady lines' string still slack)
+        // (the stroke as steadied, to where the pen rests: Smoothing's string still slack)
         let mut pts = self.shape.steady.clone();
         if let (Some(&end), Some(&(x, y, _))) = (pts.last(), self.shape.pts.last())
             && (end.0 - x).hypot(end.1 - y) > 0.5
@@ -3185,6 +3376,10 @@ impl Engine {
         let dropped = self.painter.gpu_stroke_keys();
         let layer = self.painter.active_layer();
         self.painter.cancel_stroke();
+        // (the dropped stroke's tiles still on their way back from the GPU must never land:
+        // they'd put pieces of the hand-drawn stroke back under the shape, and its undo
+        // would keep them)
+        self.gpu_reads_drop();
         if let Some(link) = self.stroke_link()
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
@@ -3213,8 +3408,7 @@ impl Engine {
             self.together.live_out.on = false;
             return true;
         }
-        // Draw together: the hand-drawn stroke dropped there too, the shape drawn instead
-        self.together.live_out.restart();
+        self.stroke_setup_again();
         self.gpu_stroke_failed = false;
         self.gpu_clip_sent = None;
         self.gpu_sent_any = false;
@@ -3226,9 +3420,15 @@ impl Engine {
         // (exactly along it: the brush's slow tracking off)
         let mut exact = b.clone();
         lines::shaped(&mut exact);
+        // Live collaboration: the hand-drawn stroke dropped there too, the shape drawn instead
+        // (once it rests: a held shape is painted again with every move of the pen)
+        self.together.live_out.reshape(
+            path.iter()
+                .map(|&(x, y, p, _, dt)| [x as f64, y as f64, p as f64, dt * 1000.0])
+                .collect(),
+        );
         for (x, y, p, tilt, dt) in path {
             self.stroke_point(&exact, x, y, p, tilt, dt);
-            self.together.live_out.point(x, y, p, dt * 1000.0);
         }
         self.stroking = Some(b);
         self.shape.snapped = true;
@@ -3242,8 +3442,23 @@ impl Engine {
         if self.stroking.is_none() {
             return false;
         }
+        // held still off any stroke: the stroke's first dab dropped, the colour there
+        // picked (it goes on picking where the pen moves, and is kept on lift)
+        let Some(id) = h.id else {
+            // (the dab ended as a step and that step undone: undo puts the paint under it
+            // back exactly as it was; only if it made one)
+            let steps = self.painter.undo_depth();
+            self.up();
+            self.painter.flush();
+            if self.painter.undo_depth() > steps {
+                self.apply(s, &crate::state::Action::Undo);
+            }
+            tools::start_pick(self, s, h.at);
+            return true;
+        };
         self.slide_drop();
         self.painter.cancel_stroke();
+        self.gpu_reads_drop();
         if let Some(link) = self.stroke_link()
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
@@ -3261,7 +3476,7 @@ impl Engine {
         self.strokelog.current = None;
         self.together.live_out.end(true);
         self.together.live_out.on = false;
-        self.grabbed = tools::lines_tool::grab(self, s, h.layer, h.id, h.at);
+        self.grabbed = tools::lines_tool::grab(self, s, h.layer, id, h.at);
         true
     }
 
@@ -3300,7 +3515,7 @@ impl Engine {
     }
 
     /// A stroke with the brush along `pts` (x, y, pressure: the Pen's path), one undo step,
-    /// as a stroke drawn is (on a line layer, a line).
+    /// as a stroke drawn is (on a vector layer, a line).
     pub fn path_stroke(&mut self, s: &State, pts: &[(f32, f32, f32)]) {
         let _probe = krayumi_probe::span("engine.path_stroke");
         let Some(&(x, y, p)) = pts.first() else {
@@ -3331,7 +3546,7 @@ impl Engine {
         }
         // (the current app decides once the stroke has gone 20 screen px)
         let after = 20.0 / s.view.zoom.max(1e-3);
-        // Shift + drag: straight, across, down or at 45° (from a grid crossing, grid on)
+        // Shift + drag: straight, in 15° steps (from a grid crossing, grid on)
         if s.tooling.shift && matches!(s.tool, Tool::Brush | Tool::Eraser | Tool::Smudge) {
             let origin = if g.grid.on {
                 gd::snap_to_grid(g, [x, y])
@@ -3340,9 +3555,11 @@ impl Engine {
             };
             return Keep::Deciding {
                 origin,
-                dirs: gd::STRAIGHT_DIRS.to_vec(),
+                dirs: gd::straight_dirs(),
                 choices: Vec::new(),
-                after,
+                // (twice as far before choosing: 15° steps are close together, and a
+                // short dip at the start mustn't tip a flat line onto the next step)
+                after: after * 2.0,
                 held: Vec::new(),
             };
         }
@@ -3400,7 +3617,16 @@ impl Engine {
             return true;
         }
         let origin = *origin;
-        let u = gd::closest_direction(dirs, d);
+        // (which way: the held points of the far half together, so a hand's wobble
+        // evens out, and a dip at the start doesn't tip it onto the next of Shift's 15°
+        // lines)
+        let half = *after * 0.5;
+        let way = held
+            .iter()
+            .map(|p| [p.0 - origin[0], p.1 - origin[1]])
+            .filter(|v| v[0].hypot(v[1]) >= half)
+            .fold([0.0f32, 0.0], |a, v| [a[0] + v[0], a[1] + v[1]]);
+        let u = gd::closest_direction(dirs, way);
         // an assistant when it fits the way the stroke goes better than a guide line
         let c = tools::assistants::choose(choices, d);
         let held = std::mem::take(held);
@@ -3582,6 +3808,14 @@ impl Engine {
             .is_some_and(|h| (x - h.at.0).hypot(y - h.at.1) > h.tol)
         {
             self.hold = None;
+        }
+        // (a Shift+press line: the pen's wobble where it landed paints nothing; moved
+        // further, the stroke carries on from the line's end)
+        if let Some((lx, ly, r)) = self.ink.line_slop {
+            if (x - lx).hypot(y - ly) <= r {
+                return;
+            }
+            self.ink.line_slop = None;
         }
         // (still deciding which way: held back)
         if self.decide(x, y, pressure, tilt, ms) {
@@ -4071,23 +4305,152 @@ impl Engine {
         if self.gpu_late.is_none() {
             return;
         }
-        if flush && comp.flush_reads(gpu).is_err() {
+        if flush && let Err(err) = comp.flush_reads(gpu) {
+            crate::applog::warn(format!("reading a GPU stroke's last tiles failed: {err}"));
+            // (what was read already is kept: only the rest is given up)
+            let read = comp.take_reads(GPU_LATE_TAG);
             comp.drop_reads();
+            if let Some(tiles) = read {
+                self.painter.gpu_land_late(tiles);
+                self.gpu_late = None;
+                return;
+            }
         }
         match comp.take_reads(GPU_LATE_TAG) {
             Some(tiles) => self.painter.gpu_land_late(tiles),
             // (still to go with a frame)
             None if comp.reads_waiting() && !flush => return,
-            // (lost: the GPU failed, or its tiles were let go: the painter's own, as they
-            // were, stand; the GPU's put back from them)
             None => {
-                self.painter.gpu_late_lost();
-                if let Some((src, _)) = self.gpu_late {
-                    comp.forget(src);
+                let Some((src, _, keys)) = self.gpu_late.clone() else {
+                    return;
+                };
+                // (nothing was left to read: every tile of the stroke landed as it was drawn)
+                if keys.is_empty() {
+                    self.painter.gpu_land_late(Vec::new());
+                    self.gpu_late = None;
+                    return;
+                }
+                // (the read with the frame lost: the stroke is still on the GPU, as it shows,
+                // so its tiles are read from there now, waited for; without that the layer
+                // kept its pixels from before the stroke, and the next thing to put the
+                // layer's tiles back on the GPU (a stroke snapped to a shape beside it) wiped
+                // it off the screen too, #1145)
+                match comp.read_tiles(gpu, src, &keys) {
+                    Ok(tiles) => {
+                        crate::applog::info(format!(
+                            "a GPU stroke's last tiles read again after their read was lost (flush {flush}, {} tiles, #1145)",
+                            tiles.len()
+                        ));
+                        self.painter.gpu_land_late(tiles);
+                    }
+                    // (lost for now: the painter's own stand, and the check a moment later
+                    // puts them right from the GPU's copy, which still shows the stroke)
+                    Err(why) => {
+                        crate::applog::warn(format!(
+                            "a GPU stroke's last tiles were lost (flush {flush}, reads waiting {}, \
+                             reading them again: {why}): the check puts them right from what \
+                             shows (#1145)",
+                            comp.reads_waiting()
+                        ));
+                        self.painter.gpu_late_lost();
+                        let layer = self.gpu_late.as_ref().map_or(0, |l| l.1);
+                        self.gpu_check_after(layer, src, keys);
+                    }
                 }
             }
         }
         self.gpu_late = None;
+    }
+
+    /// A stroke's tiles to check ([`GpuCheck`]), with any still waiting on the same layer.
+    fn gpu_check_after(&mut self, layer: u32, src: u64, keys: Vec<(i32, i32)>) {
+        let mut all = match self.gpu_check.take() {
+            Some(c) if c.layer == layer && c.src == src => c.keys,
+            _ => Vec::new(),
+        };
+        all.extend(keys);
+        all.sort_unstable();
+        all.dedup();
+        self.gpu_check = Some(GpuCheck {
+            layer,
+            src,
+            keys: all,
+            edits: None,
+            at: std::time::Instant::now(),
+        });
+    }
+
+    /// The strokes' tiles waiting to be checked, once things are quiet: the GPU's copy
+    /// against the painter's. Where they differ the GPU's is what showed as drawn, so the
+    /// painter's is put right from it (and goes to the file and to anyone drawing
+    /// together): a stroke whose end the painter lost (#1145) is never kept half.
+    fn gpu_check_now(&mut self, now: std::time::Instant) {
+        let edits = self.painter.edits();
+        let Some(c) = &mut self.gpu_check else {
+            return;
+        };
+        if c.edits.is_none() && self.stroking.is_none() {
+            c.edits = Some(edits);
+        }
+        if now < c.at + GPU_CHECK_AFTER
+            || self.stroking.is_some()
+            || self.gpu_late.is_some()
+            || self.painter.off_canvas_pending()
+        {
+            return;
+        }
+        let Some(c) = self.gpu_check.take() else {
+            return;
+        };
+        // (anything else changed since, an undo, another drawing showing: not checked)
+        if Some(self.painter.edits()) != c.edits
+            || self.sketch.is_some()
+            || self.painter.is_editing_mask()
+            || frames::gpu::stroke_source(&self.painter, c.layer) != c.src
+        {
+            return;
+        }
+        let Some(link) = self.gpu_link.clone() else {
+            return;
+        };
+        let Ok(mut comp) = link.comp.try_borrow_mut() else {
+            // (busy: another go next tick)
+            self.gpu_check = Some(c);
+            return;
+        };
+        let Some(comp) = comp.as_mut() else {
+            return;
+        };
+        if !comp.has(c.src) || comp.is_parked(c.src) {
+            return;
+        }
+        let keys = &c.keys[..c.keys.len().min(GPU_CHECK_MOST)];
+        let Ok(gpu) = comp.read_tiles(&link.gpu, c.src, keys) else {
+            return;
+        };
+        let blank = |px: &krayumi_gpu::TilePx| px.iter().flatten().all(|p| p[3] == 0);
+        let differ: brush::GpuTiles = gpu
+            .into_iter()
+            .filter(|(k, g)| {
+                let here = self.painter.layer_tile(c.layer, *k).filter(|p| !blank(p));
+                let there = g.as_deref().filter(|p| !blank(p));
+                match (here, there) {
+                    (None, None) => false,
+                    (Some(a), Some(b)) => a != b,
+                    _ => true,
+                }
+            })
+            .collect();
+        if differ.is_empty() {
+            return;
+        }
+        let n = differ.len();
+        if self.painter.mend_from_gpu(c.layer, differ) {
+            self.gpu_mended += n as u64;
+            crate::applog::warn(format!(
+                "{n} of a stroke's tiles were kept differently from how they show: put right from the GPU (#1145)"
+            ));
+        }
     }
 
     /// A stroke that ended without waiting: its last tiles put in if a frame has read them
@@ -4122,11 +4485,13 @@ impl Engine {
             return;
         }
         let Some(link) = self.gpu_link.clone() else {
+            crate::applog::warn("a GPU stroke's last tiles were lost: no GPU any more (#1145)");
             self.gpu_late = None;
             self.painter.gpu_late_lost();
             return;
         };
         let Ok(mut c) = link.comp.try_borrow_mut() else {
+            crate::applog::warn("a GPU stroke's last tiles couldn't land yet: the GPU was busy");
             return;
         };
         if let Some(c) = c.as_mut() {
@@ -4170,6 +4535,9 @@ impl Engine {
     /// Reads of the GPU stroke's tiles asked for and not landed dropped (a stroke over, or
     /// the painter taking it over): any still coming are for no stroke.
     fn gpu_reads_drop(&mut self) {
+        // (the last stroke's tiles still to come aren't these: they land first, or dropping
+        // every read would lose them and its lines, #1145)
+        self.gpu_late_tiles_now();
         let r = &mut self.gpu_reads;
         r.tag = r.tag.wrapping_add(1);
         r.waiting = false;
@@ -4299,7 +4667,7 @@ impl Engine {
         }
     }
 
-    /// On a line layer with the Brush (no symmetry, not its mask): the brush set up as the
+    /// On a vector layer with the Brush (no symmetry, not its mask): the brush set up as the
     /// current app replays a line stroke, the stroke begun (seeded), and its record.
     fn line_brush(&mut self, s: &State) -> Option<(hokusai::Brush, lines::Recording)> {
         let eraser = s.tool == Tool::Eraser;
@@ -4308,11 +4676,11 @@ impl Engine {
         }
         let layer = self.painter.active_layer();
         let pl = self.painter.layers().iter().find(|l| l.id == layer)?;
-        // (the eraser makes marks on line layers only)
+        // (the eraser makes marks on vector layers only)
         if eraser && !pl.props.lines {
             return None;
         }
-        // (a line layer; or a plain layer's drawing whose strokes are editable, as the
+        // (a vector layer; or a plain layer's drawing whose strokes are editable, as the
         // current app keeps them there: Settings' "Keep strokes editable", or the file kept
         // them; not alpha-locked, no selection)
         // (an empty cel too: the stroke starts its drawing, which keeps it editable; see
@@ -4519,6 +4887,9 @@ impl Engine {
             self.painter.set_gpu_end_later(later);
             let mut asked_later = false;
             let asked = &mut asked_later;
+            let mut late_keys: Vec<(i32, i32)> = Vec::new();
+            let mut check_keys: Vec<(i32, i32)> = Vec::new();
+            let plain = !whole && style.is_none() && !self.painter.is_editing_mask();
             self.painter.end_stroke_gpu(&b, |rest, keys| {
                 let link = link?;
                 if let Some(put) = &put
@@ -4550,17 +4921,28 @@ impl Engine {
                     styled.extend(around);
                 }
                 let mut c = link.comp.try_borrow_mut().ok()?;
+                check_keys.extend_from_slice(&keys);
                 if later {
                     c.as_mut()?
                         .read_later_kept(&link.gpu, src, &keys, GPU_LATE_TAG)
                         .ok()?;
                     *asked = true;
+                    late_keys.extend_from_slice(&keys);
                     return Some(Vec::new());
                 }
                 c.as_mut()?.read_tiles(&link.gpu, src, &keys).ok()
             });
             if asked_later {
-                self.gpu_late = Some((src, layer));
+                if self.gpu_late.is_some() {
+                    crate::applog::warn(
+                        "a GPU stroke ended with the last one's tiles still to come (#1145)",
+                    );
+                }
+                self.gpu_late = Some((src, layer, late_keys));
+            }
+            // (a moment from now: what shows against what's kept)
+            if plain && self.sketch.is_none() && !check_keys.is_empty() {
+                self.gpu_check_after(layer, src, check_keys);
             }
             self.gpu_stroke_failed = false;
             self.gpu_clip_sent = None;
@@ -4825,13 +5207,28 @@ impl Engine {
             return;
         };
         let drawn = std::mem::take(&mut self.shape.drawn);
+        // (as for the shape, `paint_shape`: the shape's tiles put back on the GPU as the
+        // painter has them before the drawn stroke's dabs land there, and its reads still
+        // coming dropped. Without that the shape's paint stayed on the GPU under the
+        // stroke as drawn, and undo gave back both (double lines); and its tiles marked to
+        // go up again could land over what the GPU painted there since, wiping lines
+        // beside the shape)
+        let gpu = self.gpu_paints() && !self.ink_replay_why();
+        let dropped = self.painter.gpu_stroke_keys();
+        let layer = self.painter.active_layer();
         self.painter.cancel_stroke();
+        self.gpu_reads_drop();
         if let Some(link) = self.stroke_link()
             && let Ok(mut c) = link.comp.try_borrow_mut()
             && let Some(c) = c.as_mut()
         {
             c.drop_dabs();
         }
+        let gpu = gpu && self.gpu_put_back(layer, &dropped);
+        self.painter.set_gpu_strokes(gpu);
+        self.gpu_stroke_failed = false;
+        self.gpu_clip_sent = None;
+        self.gpu_sent_any = false;
         let again = match &mut self.lines.recording {
             Some(r) => {
                 r.stroke.pts.clear();
@@ -4845,6 +5242,7 @@ impl Engine {
             self.stroking = Some(b);
             return;
         }
+        self.stroke_setup_again();
         if let Some(c) = &mut self.strokelog.current {
             c.points.clear();
         }

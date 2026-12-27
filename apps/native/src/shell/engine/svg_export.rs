@@ -1,5 +1,5 @@
 //! The picture as one SVG (#403, File › Export as SVG…): every layer that shows, bottom
-//! first, each as what it is: a shape layer as its vector shape, a line layer as its
+//! first, each as what it is: a shape layer as its vector shape, a vector layer as its
 //! strokes (vector paths, round ends), and any other layer as a picture of its paint
 //! (cropped to it, a PNG inside the file). Each keeps its name (`id`), opacity and blend
 //! mode (CSS's `mix-blend-mode` where SVG has one). Adjustment layers can't be drawn in
@@ -58,7 +58,7 @@ fn num(v: f32) -> String {
     }
 }
 
-/// A line layer's strokes as SVG paths: each its colour, opacity and width (its size at
+/// A vector layer's strokes as SVG paths: each its colour, opacity and width (its size at
 /// the stroke's mean pressure: an even width a stroke).
 pub fn strokes_svg(strokes: &[krayumi_together::lines::LineStroke]) -> String {
     use krayumi_together::lines::STRIDE;

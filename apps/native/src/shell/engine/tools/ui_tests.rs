@@ -121,6 +121,50 @@ impl Shell {
         }
     }
 
+    /// Where `name` is drawn once it has stopped moving (a pop-up grows in over a few
+    /// passes: a press read from a pass mid-way can miss it).
+    fn settled(&mut self, name: &str) -> Rect {
+        let mut last = self.ui.rect_of(name);
+        for _ in 0..60 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            self.pass();
+            let now = self.ui.rect_of(name);
+            if now.is_some() && now == last {
+                break;
+            }
+            last = now;
+        }
+        last.unwrap_or_else(|| panic!("{name} never drawn"))
+    }
+
+    /// Scrolls the list (`list`: its scroll bar, as tall as what shows) until `name` is
+    /// drawn inside its visible part, once it has stopped gliding. Where it is then.
+    fn reveal(&mut self, name: &str, list: &str) -> Rect {
+        for _ in 0..60 {
+            self.pass();
+            let v = self.ui.rect_of(list).expect(list);
+            let r = self.ui.rect_of(name);
+            match r {
+                Some(r) if r.y + r.h / 2.0 > v.y + 4.0 && r.y + r.h / 2.0 < v.bottom() - 4.0 => {
+                    // (still gliding? wait for it to stop)
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                    self.pass();
+                    if self.ui.rect_of(name) == Some(r) {
+                        return r;
+                    }
+                }
+                _ => {
+                    let up = r.is_some_and(|r| r.y < v.y);
+                    self.ui.pointer_moved(v.x - 60.0, v.y + v.h / 2.0);
+                    self.pass();
+                    self.ui.scrolled(if up { -96.0 } else { 96.0 });
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                }
+            }
+        }
+        panic!("{name} never came into view in {list}");
+    }
+
     fn click(&mut self, p: (f32, f32)) {
         self.ui.pointer_moved(p.0, p.1);
         self.pass();
@@ -184,14 +228,28 @@ impl Shell {
 
     /// Choice `k` of the submenu of `item` in the menu open at `at`: the item clicked (its
     /// choices open beside it), then the choice.
-    fn sub_choice(&mut self, at: (f32, f32), items: &[&str], item: &str, k: usize) {
-        self.click(Shell::menu_item(at, items, item));
-        assert!(
-            self.ui.overlay_open(),
-            "{item}'s choices open, the menu stays"
-        );
-        let sr = self.ui.submenu_shown().expect("its choices shown");
-        self.click((sr.x + 30.0, sr.y + 6.0 + k as f32 * 32.0 + 16.0));
+    fn sub_choice(&mut self, _at: (f32, f32), _items: &[&str], item: &str, k: usize) {
+        // (one level, #1109: the choices are in the menu itself, as chips or rows, each
+        // named by what it picks)
+        use crate::shell::engine::tools::Sym;
+        let choice = match item {
+            "Symmetry" if k == 12 => crate::shell::canvas::RADIAL_CUSTOM.to_string(),
+            "Symmetry" => [Sym::Off, Sym::Vertical, Sym::Horizontal, Sym::Both][k]
+                .name()
+                .to_string(),
+            "Notan view" => ["Off", "2 tones", "3 tones"][k].to_string(),
+            _ => ::colour::vision::Vision::ALL[k].label().to_string(),
+        };
+        self.menu_named(&format!("{item} › {choice}"));
+    }
+
+    /// The canvas menu's item (or choice) that picks `value`, clicked.
+    fn menu_named(&mut self, value: &str) {
+        let r = self
+            .ui
+            .rect_of(&format!("{}/text/{value}", crate::shell::canvas::MENU))
+            .unwrap_or_else(|| panic!("no {value} in the canvas menu"));
+        self.click((r.x + r.w / 2.0, r.y + r.h / 2.0));
     }
 
     /// What's on screen, with the drawing (and pixels being moved), as PNG in `PP_SAVE`.
@@ -358,10 +416,6 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
     sh.sub_choice(outside, &canvas_items, "Symmetry", 1);
     assert_eq!(sh.s.tooling.symmetry(), Sym::Vertical);
     sh.canvas_menu(outside);
-    sh.sub_choice(outside, &canvas_items, "Symmetry", 7);
-    assert_eq!(sh.s.tooling.symmetry(), Sym::Radial);
-    assert_eq!(sh.s.tooling.guides.symmetry.n, 6.0, "radial with 6 copies");
-    sh.canvas_menu(outside);
     sh.sub_choice(outside, &canvas_items, "Symmetry", 0);
     assert_eq!(sh.s.tooling.symmetry(), Sym::Off);
     // the last choice, Radial: custom count…: radial on, and the settings with its
@@ -377,6 +431,13 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
     );
     // every assistant's + button inside the card (as wide as the Copies slider at most)
     let full = sh.ui.rect_of("canvas/guides/copies").unwrap();
+    // (the assistants: on their own tab)
+    let tab = sh
+        .ui
+        .rect_of("canvas/guides/tabs/4")
+        .expect("the Assist tab");
+    sh.click((tab.x + tab.w / 2.0, tab.y + tab.h / 2.0));
+    sh.pass();
     for k in 0..crate::shell::engine::tools::assistants::KINDS.len() {
         let b = sh
             .ui
@@ -392,7 +453,7 @@ fn a_right_click_in_the_selection_opens_its_menu_and_its_items_work() {
     sh.sub_choice(outside, &canvas_items, "Symmetry", 0);
     assert_eq!(sh.s.tooling.symmetry(), Sym::Off);
     sh.canvas_menu(outside);
-    sh.click(Shell::menu_item(outside, &canvas_items, "Guides"));
+    sh.menu_named("Guides");
     // (the guides' settings open: the grid switched on there)
     sh.pass();
     assert!(sh.ui.overlay_open(), "the guides' settings");
@@ -465,7 +526,7 @@ fn the_canvas_menu_s_views_change_how_it_shows() {
     let pick = |sh: &mut Shell, item: &str| {
         sh.canvas_menu(menu_at);
         assert!(sh.ui.overlay_open(), "the canvas menu");
-        sh.click(Shell::menu_item(menu_at, &items, item));
+        sh.menu_named(item);
         assert!(!sh.ui.overlay_open(), "{item} closes the menu");
     };
     // grey: equal channels where the paint is
@@ -1187,8 +1248,9 @@ fn the_quick_rings_brush_type_picks_a_brush() {
     sh.click((px + 140.0, top + 14.0 + 16.0));
     assert!(sh.s.panel.ring_kinds_open, "the kinds listed");
     sh.save("tools-quick-ring-kinds");
-    // (Favourites, Recent, My brushes, then the library's: its first, the fourth row)
-    sh.click((px + 140.0, top + 14.0 + 32.0 + 8.0 + 3.0 * 32.0 + 16.0));
+    // (Favourites, Recent, My brushes, Sketching, then the library's: its first, the
+    // fifth row)
+    sh.click((px + 140.0, top + 14.0 + 32.0 + 8.0 + 4.0 * 32.0 + 16.0));
     assert!(!sh.s.panel.ring_kinds_open, "back to the brushes");
     assert_eq!(
         sh.s.panel.ring_kind,
@@ -1432,36 +1494,14 @@ fn everything_shows_the_whole_suite() {
     sh.save("everything");
 }
 
-/// Submenus: by the window's right edge the choices open on the menu's other side, inside
-/// the window and not over the item; hovering another submenu's item switches to its
-/// choices, a plain item's closes them; Escape closes the menu and its choices.
+/// #1109: the canvas menu is one level: wherever it opens (by the window's edges too) it
+/// stays inside the window, hovering down it never opens a menu beside it, its choices are
+/// in it (Symmetry's as chips, the one now lit), and Escape closes it.
 #[test]
-fn submenus_stay_in_the_window_switch_on_hover_and_close_with_escape() {
+fn the_canvas_menu_is_one_level_and_stays_in_the_window() {
     let Some(mut sh) = Shell::new(Workspace::Draw) else {
         return;
     };
-    let items = [
-        "Paste",
-        "Select all",
-        "Quick mask",
-        "-",
-        "Guides",
-        "Artboards…",
-        "3D model…",
-        "Pose mannequin…",
-        "Symmetry",
-        "Snap to guides",
-        "Wrap around (seamless tile)",
-        "-",
-        "Rotate view",
-        "Flip view",
-        "Reset view",
-        "-",
-        "Grayscale view",
-        "Notan view",
-        "Squint view",
-        "Colour-blind view",
-    ];
     let c = sh.canvas;
     for at in [
         (c.right() - 4.0, c.y + 40.0),
@@ -1469,60 +1509,38 @@ fn submenus_stay_in_the_window_switch_on_hover_and_close_with_escape() {
         (c.right() - 4.0, c.bottom() - 4.0),
     ] {
         sh.canvas_menu(at);
-        // (the menu may have moved to stay inside: find Symmetry's row by hovering down
-        // its right part, where the menu is wherever it went)
-        let sym = Shell::menu_item(at, &items, "Symmetry");
-        let mx = (W - 40.0).min(at.0 + 40.0);
-        let mut found = None;
-        for dy in (-600..600).step_by(8) {
-            let p = (mx, sym.1 + dy as f32);
-            if p.1 < 0.0 || p.1 > H {
-                continue;
-            }
-            sh.ui.pointer_moved(p.0, p.1);
-            sh.pass();
-            if let Some(sr) = sh.ui.submenu_shown()
-                && sr.h > 12.0 * 32.0
-            {
-                found = Some((p, sr));
-                break;
-            }
-        }
-        let (p, sr) = found.expect("Symmetry's twelve choices open on hover");
+        let m = sh
+            .ui
+            .rect_of(&format!("{}/menu", crate::shell::canvas::MENU))
+            .expect("the canvas menu");
         assert!(
-            sr.x >= 0.0 && sr.right() <= W && sr.y >= 0.0 && sr.bottom() <= H,
-            "inside the window: {sr:?} (menu at {at:?})"
+            m.x >= 0.0 && m.right() <= W && m.y >= 0.0 && m.bottom() <= H,
+            "inside the window: {m:?} (opened at {at:?})"
         );
-        assert!(
-            !(sr.x <= p.0 && p.0 <= sr.right()),
-            "not over the item: {sr:?}, item at {p:?}"
-        );
-        // down to Notan view: its three choices instead (via the plain items: none)
-        let mut saw_none = false;
-        let mut notan = None;
-        for dy in (8..520).step_by(8) {
-            let q = (p.0, p.1 + dy as f32);
-            if q.1 > H {
-                break;
-            }
-            sh.ui.pointer_moved(q.0, q.1);
-            sh.pass();
-            match sh.ui.submenu_shown() {
-                None => saw_none = true,
-                Some(r) if r.h < 4.0 * 32.0 + 12.0 => {
-                    notan = Some(r);
-                    break;
-                }
-                _ => {}
-            }
+        for k in ["Off", "Vertical", "Horizontal", "Both"] {
+            assert!(
+                sh.ui
+                    .rect_of(&format!(
+                        "{}/text/Symmetry › {k}",
+                        crate::shell::canvas::MENU
+                    ))
+                    .is_some(),
+                "Symmetry's {k} in the menu"
+            );
         }
-        assert!(saw_none, "a plain item hovered closes the choices");
-        let nr = notan.expect("Notan view's choices on hover");
-        assert!(nr.x >= 0.0 && nr.right() <= W && nr.bottom() <= H, "{nr:?}");
+        let mut y = m.y + 4.0;
+        while y < m.bottom() - 4.0 {
+            sh.ui.pointer_moved(m.x + m.w / 2.0, y);
+            sh.pass();
+            assert!(
+                sh.ui.submenu_shown().is_none(),
+                "a menu opened beside it at y {y}"
+            );
+            y += 12.0;
+        }
         sh.key("Escape", None, false, false);
         sh.pass();
         assert!(!sh.ui.overlay_open(), "Escape closes it");
-        assert!(sh.ui.submenu_shown().is_none(), "and its choices");
     }
 }
 
@@ -1757,7 +1775,7 @@ fn an_eased_value_slides_after_an_idle_and_rests() {
     );
 }
 
-/// A stroke snapped to a shape: the Edit shape bar at the top of the canvas offers its other
+/// A stroke snapped to a shape: the Edit shape bar beside the shape offers its other
 /// forms; Square makes the snapped rectangle a square (one step).
 #[test]
 fn the_edit_shape_bar_makes_a_snapped_rectangle_a_square() {
@@ -1766,7 +1784,7 @@ fn the_edit_shape_bar_makes_a_snapped_rectangle_a_square() {
         return;
     };
     sh.s.settings.quick_shape = true;
-    // (strokes kept editable: a line layer, as the engine's own checks have it)
+    // (strokes kept editable: a vector layer, as the engine's own checks have it)
     sh.e.apply(&mut sh.s, &crate::state::Action::NewLayer);
     let line = sh.e.painter.active_layer();
     assert!(sh.e.painter.set_lines_silent(line, true));
@@ -1950,6 +1968,244 @@ fn a_flick_with_the_pens_side_button_picks_from_the_quick_ring() {
     sh.pass();
     assert_eq!(sh.s.tool, Tool::Eraser, "flicked to the Eraser");
     assert!(!sh.ui.overlay_open());
+}
+
+/// The rainbow circle beside the light's colours: its page opens beside the card, dragging
+/// in it changes the light and never the colour painted with, and it goes away by its own
+/// circle, by a press outside and by Escape.
+#[test]
+fn the_rainbow_circle_picks_any_colour_for_the_light() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.actions.push(Action::Other(
+        crate::shell::engine::light_guide::OPEN.into(),
+    ));
+    sh.pass();
+    sh.s.settings.colour_wheel = false;
+    sh.s.settings.colour_values = false;
+    let mid = |r: Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let paint = sh.s.colour;
+    let before = sh.s.colour_before;
+    let any = sh.settled("lights/colour/any");
+    let light = |sh: &Shell| sh.s.tooling.guides.lighting.lamps[0].colour.clone();
+    let was = light(&sh);
+    let page = "window/Any colour";
+    sh.click(mid(any));
+    let r = sh.settled(page);
+    let card = sh.ui.rect_of("window/Light sources").unwrap();
+    assert!(
+        r.right() <= card.x || r.x >= card.right(),
+        "beside its card: {r:?} and {card:?}"
+    );
+    // a drag across the square: the light follows, the painting colour doesn't
+    let field = sh.ui.rect_of("panel/field").expect("the square");
+    sh.ui
+        .pointer_moved(field.x + field.w * 0.9, field.y + field.h * 0.2);
+    sh.pass();
+    sh.ui.pointer_button(true);
+    for _ in 0..3 {
+        sh.pass();
+    }
+    let one = light(&sh);
+    assert_ne!(one, was, "the light takes the colour while it's dragged");
+    sh.ui
+        .pointer_moved(field.x + field.w * 0.3, field.y + field.h * 0.6);
+    for _ in 0..3 {
+        sh.pass();
+    }
+    sh.ui.pointer_button(false);
+    for _ in 0..3 {
+        sh.pass();
+    }
+    assert_ne!(light(&sh), one, "and goes on following");
+    assert_eq!(sh.s.colour, paint, "the colour painted with stays");
+    assert_eq!(sh.s.colour_before, before, "and the one before it");
+    assert!(sh.ui.rect_of(page).is_some(), "still open");
+    // its own circle puts it away
+    sh.click(mid(any));
+    sh.pass();
+    assert!(sh.ui.rect_of(page).is_none(), "the circle closes it");
+    // a press outside, and Escape (which leaves the light card itself open)
+    sh.click(mid(any));
+    sh.settled(page);
+    let c = sh.canvas;
+    let out = (c.x + 60.0, c.y + c.h * 0.3);
+    let r = sh.ui.rect_of(page).unwrap();
+    assert!(!r.contains(out.0, out.1), "{r:?} {out:?} {c:?}");
+    sh.click(out);
+    sh.pass();
+    assert!(sh.ui.rect_of(page).is_none(), "a press outside closes it");
+    sh.click(mid(any));
+    sh.settled(page);
+    // (the pointer still on the circle, as it is just after opening it)
+    sh.key("Escape", None, false, false);
+    sh.pass();
+    assert!(sh.ui.rect_of(page).is_none(), "Escape closes it");
+    assert!(sh.s.light_guide.is_some(), "the light card stays");
+}
+
+/// The names of `screen_state`'s arms: every screen `--render` knows.
+fn screen_names() -> Vec<&'static str> {
+    let src = include_str!("../../mod.rs");
+    let from = src.find("pub fn screen_state(").unwrap();
+    let to = from + src[from..].find("pub fn render_png(").unwrap();
+    let mut names: Vec<&str> = Vec::new();
+    for l in src[from..to].lines() {
+        let l = l.trim();
+        if (l.starts_with('"') || l.starts_with("| \""))
+            && (l.contains("=>") || l.starts_with('|') || l.ends_with('"'))
+        {
+            let arm = l.split("=>").next().unwrap();
+            names.extend(arm.split('"').skip(1).step_by(2));
+        }
+    }
+    names.extend([
+        "hub-practice",
+        "hub-library",
+        "hub-progress",
+        "hub-community",
+    ]);
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
+/// Escape puts away every window whose × says "Close (Esc)", on every screen.
+#[test]
+fn escape_closes_every_window_with_a_close_button() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.ui.tooltips = false;
+    sh.ui.smooth_scroll = false;
+    sh.ui.spill_check = true;
+    let (mut left, mut seen) = (Vec::new(), 0);
+    // (a film being saved: its window stays till it's done or cancelled)
+    for name in screen_names().into_iter().filter(|n| *n != "film") {
+        crate::shell::corner_cards::close();
+        let Some(s) = crate::shell::screen_state(name) else {
+            continue;
+        };
+        sh.s = s;
+        for _ in 0..3 {
+            sh.pass();
+        }
+        sh.ui.floating.clear();
+        sh.pass();
+        let shown: Vec<String> = std::mem::take(&mut sh.ui.floating)
+            .into_iter()
+            .map(|w| w.0)
+            .filter(|w| sh.ui.rect_of(&format!("{w}/close")).is_some())
+            .collect();
+        if shown.is_empty() {
+            continue;
+        }
+        seen += 1;
+        // (a menu or a field open in it has the first)
+        for _ in 0..2 {
+            sh.key("Escape", None, false, false);
+            sh.pass();
+        }
+        sh.ui.floating.clear();
+        sh.pass();
+        for (w, _) in std::mem::take(&mut sh.ui.floating) {
+            if shown.contains(&w) {
+                left.push(format!("{name}: {w}"));
+            }
+        }
+    }
+    assert!(seen > 25, "only {seen} looked at");
+    assert!(left.is_empty(), "Escape left open: {left:#?}");
+}
+
+/// Two windows open: Escape puts away the top one, and a second press the other.
+#[test]
+fn escape_closes_one_window_at_a_time() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.s.actions.push(Action::Other(
+        crate::shell::engine::light_guide::OPEN.into(),
+    ));
+    sh.s.xp.badges_open = true;
+    for _ in 0..3 {
+        sh.pass();
+    }
+    assert!(sh.s.light_guide.is_some() && sh.s.xp.badges_open);
+    let open =
+        |sh: &Shell| usize::from(sh.s.light_guide.is_some()) + usize::from(sh.s.xp.badges_open);
+    for left in [1, 0] {
+        sh.key("Escape", None, false, false);
+        sh.pass();
+        assert_eq!(open(&sh), left);
+    }
+}
+
+/// Every pop-up is the same frosted glass (`kit::glass`, docs/design/GUIDELINES.md section
+/// 6): on every screen `--render` knows, in both themes, each floating `window/…` has glass
+/// for its back and nothing solid laid over most of it.
+#[test]
+fn every_pop_up_is_glass() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.ui.tooltips = false;
+    sh.ui.smooth_scroll = false;
+    sh.ui.spill_check = true;
+    sh.ui.frosted = true;
+    let names = screen_names();
+    let (mut bad, mut seen) = (Vec::new(), std::collections::BTreeSet::new());
+    let mut screens = 0;
+    for name in names {
+        crate::shell::corner_cards::close();
+        let Some(s) = crate::shell::screen_state(name) else {
+            continue;
+        };
+        screens += 1;
+        for _ in 0..3 {
+            if sh.ui.overlay_open() {
+                sh.key("Escape", None, false, false);
+            }
+        }
+        sh.s = s;
+        for _ in 0..3 {
+            sh.pass();
+        }
+        sh.ui.floating.clear();
+        sh.pass();
+        let k = sh.ui.scale;
+        let quads: Vec<_> = sh.ui.shown().to_vec();
+        for (w, r) in std::mem::take(&mut sh.ui.floating) {
+            seen.insert(w.clone());
+            let near = |q: &krayumi_gpu::Quad| {
+                let b = q.rect_xywh().map(|v| v / k);
+                (b[0] - r.x).abs() < 2.0
+                    && (b[1] - r.y).abs() < 2.0
+                    && (b[2] - r.w).abs() < 3.0
+                    && (b[3] - r.h).abs() < 3.0
+            };
+            let Some(at) = quads.iter().position(|q| q.is_frosted() && near(q)) else {
+                bad.push(format!("{name}: {w} has no glass back"));
+                continue;
+            };
+            let covers = |q: &krayumi_gpu::Quad| {
+                let b = q.rect_xywh().map(|v| v / k);
+                let x = (b[0] + b[2]).min(r.right()) - b[0].max(r.x);
+                let y = (b[1] + b[3]).min(r.bottom()) - b[1].max(r.y);
+                q.is_solid() && x.max(0.0) * y.max(0.0) > 0.6 * r.w * r.h
+            };
+            // (the backs under this one don't count, only what's laid on it)
+            if quads[at + 1..].iter().any(covers) {
+                bad.push(format!("{name}: {w} has a solid sheet over its glass"));
+            }
+        }
+    }
+    bad.sort();
+    bad.dedup();
+    eprintln!("{screens} screens, {} pop-ups: {seen:?}", seen.len());
+    assert!(screens > 80 && seen.len() > 30, "too few looked at");
+    assert!(bad.is_empty(), "not glass:\n{}", bad.join("\n"));
 }
 
 /// Every window, every tool's settings and the menus of the header and the canvas, at a
@@ -2278,6 +2534,7 @@ fn every_control_has_a_card_in_guide_mode() {
                 // (what isn't a control of its own: scroll areas, a menu's rows by number,
                 // the regions)
                 if n.ends_with("/scroll")
+                    || n.ends_with("/scroll/bar")
                     || n.contains("/item/")
                     || n.ends_with("/menu")
                     || n.ends_with("/button")
@@ -2382,7 +2639,7 @@ fn the_first_steps_tour_runs_start_to_end() {
     assert_eq!(at(&sh), 0);
     sh.save("tour-welcome");
     press(&mut sh, "tour/next");
-    assert_eq!(at(&sh), 1, "on to the tool rail");
+    assert_eq!(at(&sh), 1, "on to the brush");
     sh.s.tool = Tool::Eraser;
     sh.pass();
     sh.pass();
@@ -2403,29 +2660,35 @@ fn the_first_steps_tour_runs_start_to_end() {
     sh.pass();
     sh.pass();
     assert_eq!(at(&sh), 4, "another brush");
+    // size and opacity (#1113): a stroke moves on
+    sh.canvas_drag(&[a, b]);
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.pass();
+    assert_eq!(at(&sh), 5, "size and opacity, then drawn");
     sh.s.colour = [0.2, 0.4, 0.9, 1.0];
     sh.pass();
     sh.pass();
-    assert_eq!(at(&sh), 5, "another colour");
+    assert_eq!(at(&sh), 6, "another colour");
     sh.save("tour-layer-tab");
     let i = crate::shell::panel::tabs_for(Workspace::Draw)
         .iter()
         .position(|t| t.0 == "Layer")
         .unwrap();
     press(&mut sh, &format!("panel/tab/{i}"));
-    assert_eq!(at(&sh), 6, "the Layer tab");
+    assert_eq!(at(&sh), 7, "the Layer tab");
     press(&mut sh, "panel/new-layer");
     sh.e.tick(&mut sh.s, std::time::Instant::now());
     sh.pass();
     sh.pass();
-    assert_eq!(at(&sh), 7, "a layer added");
+    assert_eq!(at(&sh), 8, "a layer added");
     // (the window says whether there's anything to undo)
     sh.s.can_undo = sh.e.painter.can_undo();
     press(&mut sh, "header/undo");
     sh.e.tick(&mut sh.s, std::time::Instant::now());
     sh.pass();
     sh.pass();
-    assert_eq!(at(&sh), 8, "undone");
+    assert_eq!(at(&sh), 9, "undone");
     press(&mut sh, "tour/next");
     sh.save("tour-help");
     press(&mut sh, "tour/next");
@@ -2707,23 +2970,6 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
                 .push((1, crate::shell::engine::mannequin::Spec::default()));
             s.tooling.history_done += 2;
         }
-        Wait::Faced => {
-            s.mannequin.faced += 1;
-            let sp = crate::shell::engine::mannequin::Spec {
-                model: "abcd".into(),
-                ..Default::default()
-            };
-            s.mannequin.guides.push((1, sp));
-            s.tooling.history_done += 2;
-        }
-        Wait::Figured => {
-            let sp = crate::shell::engine::mannequin::Spec {
-                model: "abcd".into(),
-                ..Default::default()
-            };
-            s.mannequin.guides.push((1, sp));
-            s.tooling.history_done += 2;
-        }
         Wait::Fisted => {
             s.mannequin.hands_posed += 1;
             s.mannequin
@@ -2878,6 +3124,25 @@ fn meet(sh: &mut Shell, wait: &crate::shell::tour::Wait) {
                 margin: 0.0,
                 gutter: 0.0,
                 cuts: Vec::new(),
+                boxes: Vec::new(),
+                panels: vec![
+                    crate::shell::engine::panels::PanelLayers {
+                        group: 0,
+                        frame: 1,
+                        drawing: 1,
+                        border: 1,
+                        width: 1.0,
+                    };
+                    3
+                ],
+            })
+        }
+        Wait::PanelBoxes => {
+            s.page = Some(crate::shell::engine::panels::Page {
+                margin: 0.0,
+                gutter: 0.0,
+                cuts: Vec::new(),
+                boxes: vec![[0.0, 0.0, 10.0, 10.0]; 3],
                 panels: vec![
                     crate::shell::engine::panels::PanelLayers {
                         group: 0,
@@ -3005,6 +3270,47 @@ fn practice_starts_from_its_list_and_from_a_card() {
     sh.pass();
     sh.pass();
     sh.save("practice-list");
+    // (the groups fold, one open at a time: Layers' group opened from its row's arrow)
+    let g = crate::shell::tour::SETS
+        .iter()
+        .find(|x| x.id == "layers")
+        .unwrap()
+        .group;
+    let open_one = |sh: &Shell| -> usize {
+        (0..crate::shell::tour::GROUPS.len())
+            .filter(|k| {
+                sh.ui.rect_of(&format!("practice/group/{k}")).is_some()
+                    && crate::shell::tour::SETS
+                        .iter()
+                        .filter(|x| x.group == *k)
+                        .any(|x| sh.ui.rect_of(&format!("practice/start/{}", x.id)).is_some())
+            })
+            .count()
+    };
+    assert_eq!(open_one(&sh), 1, "one group open at a time");
+    // another group opened: its sets show, the first folds away; then back
+    let other = (g + 1) % crate::shell::tour::GROUPS.len();
+    let other_set = crate::shell::tour::SETS
+        .iter()
+        .find(|x| x.group == other)
+        .unwrap()
+        .id;
+    for (to, shows, hides) in [(other, other_set, "layers"), (g, "layers", other_set)] {
+        let h = sh.ui.rect_of(&format!("practice/group/{to}")).unwrap();
+        sh.click((h.x + h.w / 2.0, h.y + h.h / 2.0));
+        std::thread::sleep(std::time::Duration::from_millis(260));
+        sh.pass();
+        sh.pass();
+        assert_eq!(open_one(&sh), 1, "one group open at a time");
+        assert!(
+            sh.ui.rect_of(&format!("practice/start/{shows}")).is_some(),
+            "{shows} shown"
+        );
+        assert!(
+            sh.ui.rect_of(&format!("practice/start/{hides}")).is_none(),
+            "{hides} folded"
+        );
+    }
     let b = sh.ui.rect_of("practice/start/layers").unwrap();
     sh.click((b.x + b.w / 2.0, b.y + b.h / 2.0));
     sh.pass();
@@ -3157,10 +3463,8 @@ fn practice_notes_menus_items_windows_and_keys() {
         "{:?}",
         sh.s.did
     );
-    let it = sh
-        .ui
-        .rect_of("header/file/text/Canvas size…")
-        .expect("Canvas size… in the File menu");
+    // (the File menu is longer than the window: scrolled to it)
+    let it = sh.reveal("header/file/text/Canvas size…", "header/file/scroll/bar");
     sh.click((it.x + it.w / 2.0, it.y + it.h / 2.0));
     for _ in 0..3 {
         sh.pass();
@@ -3411,6 +3715,66 @@ fn the_pictures_tab_and_a_daily_challenge() {
 /// The command palette (S19-T11): Ctrl+Space opens it, typing finds, Enter runs what's
 /// picked through the app's own code (a filter opens in Adjust; a View menu item and a layer
 /// menu item go through their menus), and what was used last comes first next time.
+/// Quick find's on-screen keyboard: its button in the pill brings it up; a tap types a
+/// letter; a stroke across a word's letters types the word; Done puts it away.
+#[test]
+fn the_quick_find_keyboard_types_taps_and_swiped_words() {
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    sh.key("space", None, true, false);
+    assert!(sh.s.command_palette.open);
+    sh.pass();
+    let centre = |r: krayumi_ui::ui::Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let b = sh.settled(crate::shell::palette::KEYBOARD_BUTTON);
+    sh.click(centre(b));
+    sh.pass();
+    assert!(sh.s.command_palette.keyboard, "the keyboard is up");
+    let key = |sh: &Shell, k: &str| {
+        sh.ui
+            .rect_of(&format!("palette/key/{k}"))
+            .unwrap_or_else(|| panic!("the {k} key"))
+    };
+    // (the keyboard in place before a key's looked for)
+    sh.settled("palette/key/g");
+    // a tap: the letter
+    let g = key(&sh, "g");
+    sh.click(centre(g));
+    assert_eq!(sh.s.command_palette.query, "g");
+    let back = key(&sh, "backspace");
+    sh.click(centre(back));
+    assert_eq!(sh.s.command_palette.query, "");
+    // a stroke across o-n-i-o-n: the word
+    let pts: Vec<(f32, f32)> = "onion"
+        .chars()
+        .map(|c| centre(key(&sh, &c.to_string())))
+        .collect();
+    sh.ui.pointer_moved(pts[0].0, pts[0].1);
+    sh.pass();
+    sh.ui.pointer_button(true);
+    sh.pass();
+    for w in pts.windows(2) {
+        for i in 1..=8 {
+            let t = i as f32 / 8.0;
+            sh.ui.pointer_moved(
+                w[0].0 + (w[1].0 - w[0].0) * t,
+                w[0].1 + (w[1].1 - w[0].1) * t,
+            );
+            sh.pass();
+        }
+    }
+    sh.ui.pointer_button(false);
+    sh.pass();
+    sh.pass();
+    assert_eq!(sh.s.command_palette.query, "onion", "the word swiped");
+    assert!(sh.s.command_palette.open, "Quick find stays open");
+    // Done: the keyboard goes, the search stays
+    let done = key(&sh, "done");
+    sh.click(centre(done));
+    assert!(!sh.s.command_palette.keyboard);
+    assert_eq!(sh.s.command_palette.query, "onion");
+}
+
 #[test]
 fn the_command_palette_runs_what_it_finds() {
     use crate::shell::engine::adjust;
@@ -3452,21 +3816,18 @@ fn the_command_palette_runs_what_it_finds() {
     assert_eq!(list[0].id, "layer:Duplicate");
     assert_eq!(list[1].id, "view:Flip view");
     let n = sh.s.layers.len();
-    // a menu that isn't showing (the panel hidden): its item is forgotten, and said
+    // the layer's menu with the panel hidden (as canvas first has it): it still runs, for
+    // the active layer
     run(&mut sh, "view panel");
     run(&mut sh, "layer dup");
     for _ in 0..4 {
         sh.pass();
     }
-    assert_eq!(sh.s.layers.len(), n, "nothing ran");
-    assert!(
-        sh.s.project.note.contains("isn't showing"),
-        "{}",
-        sh.s.project.note
-    );
+    assert_eq!(sh.s.layers.len(), n + 1, "the layer was duplicated");
     assert!(!sh.ui.overlay_open(), "no menu left open");
     run(&mut sh, "view panel");
-    // Escape closes it, running nothing
+    // Escape closes it, running nothing (no layer added)
+    let n = sh.s.layers.len();
     sh.key("space", None, true, false);
     sh.typed("new lay");
     sh.key("Escape", None, false, false);
@@ -3922,4 +4283,195 @@ fn colour_schemes_shots() {
     sh.save("settings-looks-general");
     krayumi_ui::theme::set_scheme(None);
     crate::looks::set_subscriber(false);
+}
+
+/// Light sources (Guides › Light sources…): the card opens with a light, the drawing shows
+/// shaded from its side on screen (the drawing itself unchanged), a preset changes the
+/// look, Cel takes more tones, each tab shows its controls, Build makes a shadow and a
+/// highlight layer (one undo step), and the mannequin takes the light.
+#[test]
+fn light_sources_light_the_drawing_on_screen_and_build_layers() {
+    use crate::shell::engine::light_guide;
+    use crate::state::Action;
+    let Some(mut sh) = Shell::new(Workspace::Draw) else {
+        return;
+    };
+    // a ball: a filled blue disc on a layer of its own
+    let (dw, dh) = (sh.s.view.doc_w as usize, sh.s.view.doc_h as usize);
+    let mut px = vec![0u8; dw * dh * 4];
+    for y in 0..dh {
+        for x in 0..dw {
+            let d = ((x as f32 - 700.0).powi(2) + (y as f32 - 500.0).powi(2)).sqrt();
+            if d < 220.0 {
+                px[(y * dw + x) * 4..(y * dw + x) * 4 + 4].copy_from_slice(&[140, 180, 230, 255]);
+            }
+        }
+    }
+    crate::shell::engine::frames::take_layer(&mut sh.e, &mut sh.s, "Ball", &px);
+    sh.pass();
+    // (the window's loop ticks the engine every frame: its history keeps each step)
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    sh.e.painter.flush();
+    let before_doc = sh.e.painter.rgba().to_vec();
+    let plain = sh.drawn();
+    // the card, a light to the left of the drawing
+    let act = |sh: &mut Shell, a: &str| {
+        sh.s.actions.push(Action::Other(a.into()));
+        sh.pass();
+    };
+    act(&mut sh, light_guide::OPEN);
+    assert!(sh.s.light_guide.is_some(), "the card's open");
+    assert_eq!(sh.s.tooling.guides.lighting.lamps.len(), 1, "with a light");
+    act(&mut sh, "Light sources: move 0 300 500");
+    act(&mut sh, "Light sources: light sun");
+    let wait_map = |sh: &mut Shell| {
+        for _ in 0..400 {
+            light_guide::tick(&mut sh.e, &mut sh.s);
+            if sh.s.light_map.is_some() && light_guide::next_tick_at(&sh.e, &sh.s).is_none() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("no light map");
+    };
+    wait_map(&mut sh);
+    let lit = sh.drawn();
+    sh.save("light-sources-one");
+    // brightness at a point of the drawing, on screen
+    let at = |px: &[u8], d: (f32, f32)| {
+        let (x, y) = sh.screen(d);
+        let i = (y as usize * W as usize + x as usize) * 4;
+        px[i] as i32 + px[i + 1] as i32 + px[i + 2] as i32
+    };
+    let (left, right) = ((560.0, 500.0), (840.0, 500.0));
+    assert!(
+        at(&lit, left) > at(&lit, right) + 60,
+        "lit from the left: {} vs {}",
+        at(&lit, left),
+        at(&lit, right)
+    );
+    assert!(
+        at(&lit, right) < at(&plain, right),
+        "the far side darker than without lights"
+    );
+    sh.e.painter.flush();
+    assert_eq!(sh.e.painter.rgba(), &before_doc[..], "only on screen");
+    // a preset: Night tints everything bluer and darker
+    act(&mut sh, "Light sources: preset Night");
+    assert_eq!(sh.s.tooling.guides.lighting.preset, "Night");
+    wait_map(&mut sh);
+    let night = sh.drawn();
+    sh.save("light-sources-night");
+    let i = {
+        let (x, y) = sh.screen(left);
+        (y as usize * W as usize + x as usize) * 4
+    };
+    assert!(
+        (night[i] as i32) < lit[i] as i32,
+        "night: darker red where it was lit"
+    );
+    // Cel with two tones: the tones nest, the look's own now (no preset named)
+    act(&mut sh, "Light sources: style cel");
+    act(&mut sh, "Light sources: tone add");
+    assert_eq!(sh.s.tooling.guides.lighting.tones.len(), 2);
+    assert!(sh.s.tooling.guides.lighting.preset.is_empty());
+    // the tabs show their own controls
+    for (tab, key) in [
+        (1, "lights/style/1"),
+        (2, "lights/tint-none"),
+        (0, "lights/kind/1"),
+    ] {
+        act(&mut sh, &format!("Light sources: tab {tab}"));
+        sh.pass();
+        assert!(sh.ui.rect_of(key).is_some(), "tab {tab}: {key}");
+        sh.save(&format!("light-sources-tab-{tab}"));
+    }
+    // back to the plain look for Build
+    act(&mut sh, "Light sources: preset Standard");
+    wait_map(&mut sh);
+    // its handles: a press on a sun drags it
+    let sun = sh.s.tooling.guides.lighting.lamps[0].at;
+    sh.canvas_drag(&[(sun[0], sun[1]), (320.0, 420.0), (340.0, 400.0)]);
+    let moved = sh.s.tooling.guides.lighting.lamps[0].at;
+    assert!(
+        (moved[0] - 340.0).abs() < 1.0 && (moved[1] - 400.0).abs() < 1.0,
+        "{moved:?}"
+    );
+    sh.e.painter.flush();
+    assert_eq!(
+        sh.e.painter.rgba(),
+        &before_doc[..],
+        "dragging a light doesn't paint"
+    );
+    // the card never covers the light: with it dragged there, the card changes sides
+    // (#1175), and comes back when it's in the way again
+    let card = |sh: &Shell| sh.ui.rect_of("window/Light sources").expect("the card");
+    for _ in 0..2 {
+        let c = card(&sh);
+        let mid = (c.x + c.w / 2.0, c.y + c.h / 2.0);
+        let to = sh.s.view.to_doc(sh.canvas, mid.0, mid.1);
+        let from = sh.s.tooling.guides.lighting.lamps[0].at;
+        sh.canvas_drag(&[(from[0], from[1]), to, to]);
+        sh.pass();
+        let at = sh.s.tooling.guides.lighting.lamps[0].at;
+        let (x, y) = sh.screen((at[0], at[1]));
+        assert!(!card(&sh).contains(x, y), "the light's clear of the card");
+        assert_ne!(card(&sh).x, c.x, "it changed sides");
+    }
+    let at = sh.s.tooling.guides.lighting.lamps[0].at;
+    sh.canvas_drag(&[(at[0], at[1]), (340.0, 400.0), (340.0, 400.0)]);
+    wait_map(&mut sh);
+    // Build: two layers, one undo step
+    let n = sh.e.painter.layers().len();
+    act(&mut sh, light_guide::BUILD);
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    sh.pass();
+    let painter_names: Vec<String> =
+        sh.e.painter
+            .layers()
+            .iter()
+            .map(|l| l.props.name.clone())
+            .collect();
+    assert_eq!(sh.e.painter.layers().len(), n + 2, "{painter_names:?}");
+    assert_eq!(
+        painter_names[painter_names.len() - 2..],
+        [light_guide::SHADOW_LAYER, light_guide::HIGHLIGHT_LAYER],
+        "on top"
+    );
+    assert!(
+        !sh.s.tooling.guides.lighting.show,
+        "the preview hidden after Build (it'd light it twice)"
+    );
+    sh.save("light-sources-built");
+    sh.e.apply(&mut sh.s, &Action::Undo);
+    sh.e.tick(&mut sh.s, std::time::Instant::now());
+    assert_eq!(sh.e.painter.layers().len(), n, "one undo takes both away");
+    // the pose mannequin, lit by the same lights (shown again)
+    act(&mut sh, "Light sources: show on");
+    sh.s.mannequin.open = true;
+    crate::shell::engine::mannequin::tick(&mut sh.e, &mut sh.s, std::time::Instant::now());
+    assert_eq!(
+        sh.s.mannequin.lamps.as_ref().map(|l| l.list.len()),
+        Some(1),
+        "the light on the mannequin"
+    );
+    sh.pass();
+    sh.pass();
+    sh.save("light-sources-mannequin");
+    sh.s.mannequin.open = false;
+    sh.pass();
+    // the card's Show switch, then Close
+    act(&mut sh, "Light sources: show off");
+    wait_map_off(&mut sh);
+    act(&mut sh, light_guide::CLOSE);
+    assert!(sh.s.light_guide.is_none());
+}
+
+fn wait_map_off(sh: &mut Shell) {
+    crate::shell::engine::light_guide::tick(&mut sh.e, &mut sh.s);
+    assert!(
+        sh.s.light_map.is_none(),
+        "no preview while the lights are hidden"
+    );
 }

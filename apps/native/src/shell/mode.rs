@@ -128,6 +128,71 @@ pub fn tour_steps(st: &Settings, steps: Vec<Step>) -> Vec<Step> {
     if kept.is_empty() { steps } else { kept }
 }
 
+/// Simple's and Studio's icons (one easy stroke; the full set of sliders).
+pub const SIMPLE_ICON: &str = "M4 18c3-7 9-11 16-12";
+pub const STUDIO_ICON: &str =
+    "M4 21v-7 M4 10V3 M12 21v-9 M12 8V3 M20 21v-5 M20 12V3 M1 14h6 M9 8h6 M17 16h6";
+/// A button of the icon switch (the canvas-first interface's top bar).
+pub const ICON_B: f32 = 36.0;
+
+/// The icon switch's width: two icon buttons in a pill.
+pub fn icon_switch_width() -> f32 {
+    2.0 * ICON_B + 8.0
+}
+
+/// Simple | Studio as two icons in `r` (the canvas-first interface's top bar, on the right):
+/// the one in use filled; their names as tooltips.
+pub fn icon_switch(f: &mut Frame, r: Rect, s: &mut State) {
+    let t = f.theme();
+    let simple_now = simple(&s.settings);
+    let mut pick = None;
+    for (i, (name, label, icon, is_simple)) in [
+        ("header/mode/simple", SIMPLE, SIMPLE_ICON, true),
+        ("header/mode/studio", STUDIO, STUDIO_ICON, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let b = Rect::new(
+            r.x + 4.0 + i as f32 * ICON_B,
+            r.y + (r.h - ICON_B) / 2.0,
+            ICON_B,
+            ICON_B,
+        );
+        let wid = id(name);
+        let res = f.interact(wid, b);
+        f.describe(name, krayumi_ui::a11y::Role::Tab, &format!("{label} mode"));
+        let on = simple_now == is_simple;
+        if let Some(n) = f.node(wid) {
+            n.selected = Some(on);
+        }
+        let (bg, fg) = if on {
+            (t.ink, t.on_ink)
+        } else if res.hovered || res.held {
+            (alpha(t.ink, 0.08), t.ink)
+        } else {
+            ([0.0; 4], mix(t.ink, t.card, 0.3))
+        };
+        f.put(Quad::rect(b.x, b.y, b.w, b.h, bg).radius(ICON_B / 2.0));
+        f.icon(
+            icon,
+            b.x + (b.w - 18.0) / 2.0,
+            b.y + (b.h - 18.0) / 2.0,
+            18.0,
+            fg,
+        );
+        if res.hovered {
+            f.tooltip(wid, &format!("{label} mode"), b);
+        }
+        if res.clicked && !on {
+            pick = Some(is_simple);
+        }
+    }
+    if let Some(to_simple) = pick {
+        set(s, to_simple);
+    }
+}
+
 /// The header's Simple | Studio switch's width.
 pub fn switch_width(f: &mut Frame) -> f32 {
     let style = krayumi_ui::text::Style::body(13.0, [0.0; 4]).weight(600);

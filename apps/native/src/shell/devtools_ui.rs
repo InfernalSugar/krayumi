@@ -23,11 +23,7 @@ pub fn build(f: &mut Frame, canvas: Rect) {
         let t = f.theme();
         f.block(r);
         f.name_rect("window/Devtools", r);
-        f.put(
-            Quad::rect(r.x, r.y, r.w, r.h, alpha(t.card, 0.94))
-                .radius(14.0)
-                .border(1.0, t.line),
-        );
+        kit::glass(f, r, kit::POPOVER_RADIUS);
         // the frames' bars: green under 16.7 ms, amber to the slow line, red past it
         let g = Rect::new(r.x + 14.0, r.y + 40.0, r.w - 28.0, 70.0);
         f.put(Quad::rect(g.x, g.y, g.w, g.h, alpha(t.ink, 0.05)).radius(6.0));
