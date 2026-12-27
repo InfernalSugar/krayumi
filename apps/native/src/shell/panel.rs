@@ -5802,10 +5802,39 @@ mod tests {
         // A (the first row) → Eyedropper
         let b = reveal(&mut h, "dialog/settings/device-map/0");
         click(&mut h, b);
+        h.save("settings-input-devices-list");
+        // Escape puts the list away, not Settings; its button opens and closes it
+        let key = |h: &mut Harness, name: &str, text: Option<&str>| {
+            h.ui.key(krayumi_ui::ui::Key {
+                name: name.into(),
+                text: text.map(String::from),
+                ctrl: false,
+                shift: false,
+                alt: false,
+            });
+            pass(h);
+            pass(h);
+        };
+        assert_eq!(h.s.devices.choosing, Some(0));
+        key(&mut h, "Escape", None);
+        assert_eq!(h.s.devices.choosing, None);
+        assert!(h.s.dialogs.settings.open, "Settings stays");
+        click(&mut h, b);
+        assert_eq!(h.s.devices.choosing, Some(0));
+        click(&mut h, b);
+        assert_eq!(h.s.devices.choosing, None, "its button again closes it");
+        // a search, then a click on what it found (over the rows of the page under it)
+        click(&mut h, b);
+        for c in ["e", "y", "e", "d"] {
+            key(&mut h, c, Some(c));
+        }
+        assert_eq!(h.s.devices.find, "eyed");
+        h.save("settings-input-devices-search");
         let item =
             h.ui.rect_of("dialog/settings/device-action/picker")
-                .expect("the actions under it");
+                .expect("found");
         click(&mut h, item);
+        assert_eq!(h.s.devices.choosing, None);
         let l = &h.s.settings.device_maps["Xbox controller 1"];
         assert_eq!(l[0].control, "button:0");
         assert_eq!(l[0].action, "picker");
@@ -5824,13 +5853,14 @@ mod tests {
         pass(&mut h);
         pass(&mut h);
         h.save("settings-input-devices-choose");
-        let item =
-            h.ui.rect_of("dialog/settings/device-action/fill")
-                .expect("what it does: asked at once");
-        click(&mut h, item);
+        // (asked at once what it does: typed, and Enter)
+        for c in ["g", "r", "a", "d"] {
+            key(&mut h, c, Some(c));
+        }
+        key(&mut h, "Return", None);
         let l = &h.s.settings.device_maps["Xbox controller 1"];
         assert_eq!(l[0].control, "button:10");
-        assert_eq!(l[0].action, "fill");
+        assert_eq!(l[0].action, "gradient");
         h.save("settings-input-devices-own");
         // the card
         h.s.dialogs.settings.open = false;

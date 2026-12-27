@@ -3409,8 +3409,6 @@ impl Engine {
             return true;
         }
         self.stroke_setup_again();
-        // Live collaboration: the hand-drawn stroke dropped there too, the shape drawn instead
-        self.together.live_out.restart();
         self.gpu_stroke_failed = false;
         self.gpu_clip_sent = None;
         self.gpu_sent_any = false;
@@ -3422,9 +3420,15 @@ impl Engine {
         // (exactly along it: the brush's slow tracking off)
         let mut exact = b.clone();
         lines::shaped(&mut exact);
+        // Live collaboration: the hand-drawn stroke dropped there too, the shape drawn instead
+        // (once it rests: a held shape is painted again with every move of the pen)
+        self.together.live_out.reshape(
+            path.iter()
+                .map(|&(x, y, p, _, dt)| [x as f64, y as f64, p as f64, dt * 1000.0])
+                .collect(),
+        );
         for (x, y, p, tilt, dt) in path {
             self.stroke_point(&exact, x, y, p, tilt, dt);
-            self.together.live_out.point(x, y, p, dt * 1000.0);
         }
         self.stroking = Some(b);
         self.shape.snapped = true;

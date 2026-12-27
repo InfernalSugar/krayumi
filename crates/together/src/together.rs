@@ -22,7 +22,7 @@ use crate::js::{self, from_base64, is_lid, to_base64};
 use crate::lines::{LineStroke, apply_line_edit, line_edits, read_line_edit, with_base};
 use crate::saved::{SavedMember, SavedShare};
 use crate::shared::{Shared, made_by};
-use crate::tiles::{TileKey, TileMap, pack, unpack};
+use crate::tiles::{TILE, TileKey, TileMap, pack, unpack};
 use crate::timeline::{Timeline, from_shared, to_shared};
 
 /// A drawing's line strokes, as the app keeps them (shared, so an unchanged list is
@@ -339,6 +339,41 @@ fn random_start() -> u64 {
     h.finish() % 100_000_000
 }
 
+/// Changed tiles whose wire text is more than this together are a big change (a pasted
+/// picture, a fill): with [`Together::trickle_big`] on, they go a few at a time.
+pub const BIG_CHANGE: usize = 24 * 1024;
+/// How a big change goes: each tile as squares this wide of one colour, all of them so, then
+/// the next (1: whole). A photo's tiles take about a thirtieth of the bytes the first time,
+/// a tenth the second: it shows at once, and sharpens.
+const STEPS: [usize; 3] = [8, 4, 1];
+
+/// A tile's rough copy: each `n` × `n` square its average colour.
+fn rough(px: &[u8], n: usize) -> Vec<u8> {
+    let mut out = vec![0u8; px.len()];
+    for by in (0..TILE).step_by(n) {
+        for bx in (0..TILE).step_by(n) {
+            let mut sum = [0u32; 4];
+            for y in by..by + n {
+                for x in bx..bx + n {
+                    let i = (y * TILE + x) * 4;
+                    for (c, s) in sum.iter_mut().enumerate() {
+                        *s += px[i + c] as u32;
+                    }
+                }
+            }
+            let all = (n * n) as u32;
+            let avg = sum.map(|v| ((v + all / 2) / all) as u8);
+            for y in by..by + n {
+                for x in bx..bx + n {
+                    let i = (y * TILE + x) * 4;
+                    out[i..i + 4].copy_from_slice(&avg);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// How many times a drawing changed here is looked for on a layer before it's let go (the
 /// studio retries about every 30–50 ms: some 3 s).
 const UNPLACED_TRIES: u32 = 100;
@@ -399,6 +434,12 @@ pub struct Together {
     askers: Vec<String>,
     /// edits sent from here that the session hasn't handed back yet
     unseen: usize,
+    /// big changes go a few tiles at a time ([`Together::trickle_big`])
+    trickle: bool,
+    no_rough: bool,
+    /// tiles of big changes still to go ("lid|did" → which, for each of [`STEPS`]): sent by
+    /// [`Together::trickle`], as they are by then
+    to_go: IndexMap<String, [IndexSet<TileKey>; 3]>,
 }
 
 impl Together {
@@ -448,6 +489,9 @@ impl Together {
             notices: Vec::new(),
             askers: Vec::new(),
             unseen: 0,
+            trickle: false,
+            no_rough: false,
+            to_go: IndexMap::new(),
         }
     }
 
@@ -1393,6 +1437,7 @@ impl Together {
 
     /// The owner lets `to` draw on a layer (or group), or hands it over.
     pub fn grant(&mut self, lid: &str, to: &str, handover: bool) {
+        self.send_rest_of(lid);
         self.edit(
             Edit::Grant {
                 lid: lid.into(),
@@ -2267,7 +2312,7 @@ impl Together {
             }
             let wire = wire_of(&diff);
             self.cache.get_mut(&k).unwrap().sent(&diff, &wire);
-            self.send_tiles(&lid, &did, &diff, &wire);
+            self.send_changes(&lid, &did, &diff, &wire);
         }
         // line layers: their strokes, and a layer turned into pixels
         for (&d, &id) in &look {
@@ -2391,7 +2436,7 @@ impl Together {
     /// compares its copy with this one at the same point in the session. Call it when
     /// things are quiet here (every few seconds): nothing of this app's still to go.
     pub fn check(&mut self, c: &mut dyn CanvasPort) {
-        if !self.synced || self.unseen > 0 || self.waiting() {
+        if !self.synced || self.unseen > 0 || self.waiting() || self.has_to_go() {
             return;
         }
         let looks: HashMap<u32, Option<Look>> =
@@ -2417,6 +2462,158 @@ impl Together {
                     .and_then(|id| looks.get(id).cloned().flatten())
             });
             self.edit(Edit::Check { lid, sum, look }.to_json());
+        }
+    }
+
+    /// Big changes (a pasted picture) go a few tiles at a time, when the app says there's
+    /// room ([`Together::trickle`]): on a slow connection the strokes drawn meanwhile would
+    /// otherwise wait behind them. Rough copies go first, so the others see it at once.
+    pub fn trickle_big(&mut self, on: bool) {
+        self.trickle = on;
+    }
+
+    /// Rough copies first (on unless told otherwise): for a slow connection. A quick one
+    /// has the whole of it as soon, for a third of the work.
+    pub fn rough_first(&mut self, on: bool) {
+        self.no_rough = !on;
+    }
+
+    /// Whether tiles of big changes are still to go.
+    pub fn has_to_go(&self) -> bool {
+        !self.to_go.is_empty()
+    }
+
+    /// The next tiles of big changes, about `room` bytes of them (at least one tile, if any
+    /// is left). Returns how many bytes went.
+    pub fn trickle(&mut self, room: usize) -> usize {
+        let mut sent = 0;
+        while sent < room
+            // (every tile roughly before any is sharper)
+            && let Some((step, k)) = (0..STEPS.len()).find_map(|i| {
+                let k = self.to_go.iter().find(|(_, v)| !v[i].is_empty())?.0;
+                Some((i, k.clone()))
+            })
+        {
+            sent += self.send_to_go(&k, step, room - sent);
+        }
+        sent
+    }
+
+    /// Tiles still to go of `k` at `step`, up to `room` bytes (at least one).
+    fn send_to_go(&mut self, k: &str, step: usize, room: usize) -> usize {
+        let (lid, did) = split_key(k);
+        // (the layer may have gone, or been handed on, meanwhile)
+        let mine = self.shared.can_draw(lid, &self.me)
+            || (!self.shared.layers.contains_key(lid) && made_by(lid, &self.me12()));
+        let Some(left) = self.to_go.get_mut(k) else {
+            return 0;
+        };
+        let mut set: Vec<TileSet> = Vec::new();
+        let mut n = 0;
+        if mine && let Some(t) = self.cache.get(k) {
+            while n < room
+                && set.len() < TILES_PER_EDIT
+                && let Some(xy) = left[step].shift_remove_index(0)
+            {
+                // (cleared since: that went already)
+                let Some((tile, z)) = t.0.get(&xy).and_then(|t| Some((t, t.deflated()?))) else {
+                    continue;
+                };
+                let text = match STEPS[step] {
+                    1 => wire_text(z),
+                    w => match tile.pixels().map(|px| deflate(&rough(&px, w))) {
+                        // (one that's as quick whole goes whole)
+                        Some(r) if r.len() * 2 < z.len() => wire_text(&r),
+                        _ => {
+                            for later in &mut left[step + 1..] {
+                                later.shift_remove(&xy);
+                            }
+                            wire_text(z)
+                        }
+                    },
+                };
+                n += text.len();
+                set.push((xy.0, xy.1, text));
+            }
+        } else {
+            left.iter_mut().for_each(IndexSet::clear);
+        }
+        if left.iter().all(IndexSet::is_empty) {
+            self.to_go.shift_remove(k);
+        }
+        if !set.is_empty() {
+            self.edit(
+                Edit::Tiles {
+                    lid: lid.into(),
+                    did: did.into(),
+                    set,
+                    clear: Vec::new(),
+                }
+                .to_json(),
+            );
+        }
+        n
+    }
+
+    /// Everything still to go of layer `lid`, now (someone else may draw on it next: a tile
+    /// that came later would undo their stroke).
+    fn send_rest_of(&mut self, lid: &str) {
+        let prefix = format!("{lid}|");
+        let keys: Vec<String> = self
+            .to_go
+            .keys()
+            .filter(|k| k.starts_with(&prefix))
+            .cloned()
+            .collect();
+        for k in keys {
+            while let Some(v) = self.to_go.get_mut(&k) {
+                v[0].clear();
+                v[1].clear();
+                self.send_to_go(&k, STEPS.len() - 1, usize::MAX);
+            }
+        }
+    }
+
+    /// Changed tiles of this app's go: at once, or (a lot of them, on a layer only this app
+    /// draws on) roughly then whole, a few at a time.
+    fn send_changes(&mut self, lid: &str, did: &str, d: &Changes, wire: &[Arc<[u8]>]) {
+        let k = key(lid, did);
+        // (what's still to go of these is out of date: it goes as it is now)
+        if let Some(left) = self.to_go.get_mut(&k) {
+            for xy in d
+                .set
+                .iter()
+                .map(|t| (t.0, t.1))
+                .chain(d.clear.iter().copied())
+            {
+                for v in left.iter_mut() {
+                    v.shift_remove(&xy);
+                }
+            }
+            if left.iter().all(IndexSet::is_empty) {
+                self.to_go.shift_remove(&k);
+            }
+        }
+        let size: usize = wire.iter().map(|z| z.len() * 4 / 3).sum();
+        let alone = self
+            .shared
+            .layers
+            .get(lid)
+            .is_none_or(|l| l.writers.len() == 1 && l.writers[0] == self.me);
+        if !self.trickle || size <= BIG_CHANGE || !alone {
+            self.send_tiles(lid, did, d, wire);
+            return;
+        }
+        let from = if self.no_rough { STEPS.len() - 1 } else { 0 };
+        for v in &mut self.to_go.entry(k).or_default()[from..] {
+            v.extend(d.set.iter().map(|t| (t.0, t.1)));
+        }
+        if !d.clear.is_empty() {
+            let gone = Changes {
+                set: Vec::new(),
+                clear: d.clear.clone(),
+            };
+            self.send_tiles(lid, did, &gone, &[]);
         }
     }
 

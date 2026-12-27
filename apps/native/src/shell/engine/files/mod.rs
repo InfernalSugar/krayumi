@@ -1245,6 +1245,11 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             if e.files.then == Some(Then::Restart) {
                 s.update.restarting = false;
             }
+            // (Live collaboration asked for from the start page: its window waits for the new
+            // canvas, and there isn't one)
+            if s.home.shown {
+                s.together.open = false;
+            }
             e.files.then = None;
         }
         crate::shell::header::START_PAGE => first(e, s, Then::StartPage),

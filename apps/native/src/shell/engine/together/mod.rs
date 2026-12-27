@@ -12,10 +12,12 @@
 //!
 //! **Solo projects never connect:** nothing here runs until Host or Join.
 
+mod flow;
 pub mod keep;
 pub mod live;
 pub mod net;
 pub mod port;
+pub mod refs;
 pub mod serve;
 #[cfg(test)]
 mod tests;
@@ -164,6 +166,8 @@ pub struct TogetherUi {
     pub info: Option<net::Info>,
     /// the project has arrived (joining)
     pub synced: bool,
+    /// how the others are reached now (none: no one's here, or not known yet)
+    pub way: Option<krayumi_share::Way>,
     /// the code was just copied
     pub copied: bool,
     /// the invite's QR code shows (to join from a phone or another screen's camera)
@@ -274,6 +278,8 @@ pub struct Stats {
 pub struct Together {
     /// the notes as last sent to the others (none: send them at the next tick)
     notes_sent: Option<String>,
+    /// reference pictures, everyone's
+    refs: refs::Sharing,
     net: Option<net::Net>,
     /// wakes the window when the session has something (set by the shell)
     pub waker: Option<krayumi_window::Waker>,
@@ -699,6 +705,7 @@ pub fn leave(e: &mut Engine, s: &mut State, why: Option<String>) {
     ui.info = None;
     ui.busy = false;
     ui.synced = false;
+    ui.way = None;
     ui.chat.clear();
     ui.unread = 0;
     ui.chat_open = false;
@@ -736,6 +743,11 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
             e.together.send(net::Cmd::Notes(v));
         }
         e.together.notes_sent = Some(text);
+    }
+    // the reference pictures, as the notes (once the project came: joining puts the ones
+    // here away with the project they're in)
+    if e.together.synced() && s.together.synced && !e.is_stroking() {
+        refs::tick(e, s);
     }
     // (the pen down: the canvas's answers take at most a millisecond of each tick)
     let until = Instant::now()
@@ -909,6 +921,9 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
     if !t.live_out.out.is_empty() || t.live_out.has_points() {
         at.push(t.live_sent_at.map_or(now, |x| x + LIVE_EVERY));
     }
+    if let Some(d) = t.live_out.shape_due_at() {
+        at.push(d);
+    }
     if let Some(p) = s.together.pointer
         && let Some((q, sent)) = t.cursor_sent
         && q != p
@@ -1039,6 +1054,30 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             Some((notes, gone)) => crate::shell::notes_ui::merge(s, notes, gone),
             None => false,
         },
+        In::Refs(from, v) => {
+            if !(e.together.synced() && s.together.synced) {
+                e.together.refs.keep_for_later(from, v);
+                return false;
+            }
+            refs::take(e, s, &from, &v)
+        }
+        In::Way(w) => {
+            if let Some(w) = w
+                && s.together.way.map(|x| x.relay) != Some(w.relay)
+            {
+                crate::applog::info(format!(
+                    "live collaboration: {} the others, {} ms there and back",
+                    if w.relay {
+                        "through a relay to"
+                    } else {
+                        "straight to"
+                    },
+                    w.rtt.as_millis()
+                ));
+            }
+            s.together.way = w;
+            true
+        }
         In::Chat { from, text } => {
             let name = s.together.member_name(&from);
             s.together.line(ChatLine {
@@ -1054,6 +1093,7 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
         In::Joined(m) => {
             // (the newcomer gets everyone's notes)
             e.together.notes_sent = None;
+            e.together.refs.again();
             if let Some(info) = &mut s.together.info
                 && !info.members.iter().any(|x| x.id == m.id)
             {
@@ -1089,6 +1129,7 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
                 text: format!("{name} left"),
             });
             e.together.cursors.remove(&id);
+            e.together.refs.left(&id);
             if let Some(l) = e.together.live_in.layers.get(&id).copied() {
                 e.frames.previews.remove(&l);
             }
@@ -1305,8 +1346,10 @@ fn props_sig(e: &Engine) -> u64 {
 /// What changed here goes to the session's thread: the timeline first (as the current app
 /// sends it), then the drawings strokes changed; the layers' settings.
 fn local_changes(e: &mut Engine, s: &mut State) {
-    // a stroke in progress: its changes go when it ends
-    if e.is_stroking() {
+    // a stroke in progress, or a shape or lines being dragged: the changes go when it ends
+    // (a dragged shape is painted whole with every move: the others would see each one
+    // drawn, one after another, long after)
+    if e.is_stroking() || super::tools::lines_tool::dragging(e) {
         return;
     }
     // (a GPU stroke that just ended: its last tiles in first. Read before they land, the

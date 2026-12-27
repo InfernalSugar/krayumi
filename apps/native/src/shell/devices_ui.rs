@@ -3,13 +3,14 @@
 //!
 //! - **Settings › Input devices**: the devices seen, and for the one picked what each of
 //!   its controls does. Add a control: press it on the device, then choose what it does
-//!   (any action Keyboard shortcuts has, listed under its row). Reset puts the usual layout back.
+//!   (any action Keyboard shortcuts has, from a drop-down with a search). Reset puts the usual layout back.
 //! - **The card**: what the device's buttons do, for a moment after it's used (Settings
 //!   can turn that off), or until shown again by its own button (Back on a controller).
 
 use std::time::{Duration, Instant};
 
 use krayumi_gpu::Quad;
+use krayumi_ui::a11y::Role;
 use krayumi_ui::text::Style;
 use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect, id};
@@ -34,6 +35,11 @@ pub struct Devices {
     pub waiting: bool,
     /// a control just added, its action being chosen (its index in the list)
     pub choosing: Option<usize>,
+    /// its drop-down: what's typed to find an action, the row the arrow keys are on, and the
+    /// control it was opened for (another's: it starts afresh)
+    pub find: String,
+    pub find_at: usize,
+    pub find_for: Option<usize>,
     /// the device used last, and until when its card shows (None: hidden)
     pub last: Option<(String, bool)>,
     pub card_until: Option<Instant>,
@@ -189,19 +195,261 @@ pub fn seen(s: &mut State, device: &str, gamepad: bool, control: &Control) -> bo
     true
 }
 
-/// Every action a control can be given: (id, its words), by Keyboard shortcuts' groups.
-pub fn actions() -> Vec<(&'static str, String)> {
+/// An action a control can be given.
+pub struct Choice {
+    pub id: &'static str,
+    pub label: String,
+    pub group: &'static str,
+}
+
+/// Every action a control can be given, by Keyboard shortcuts' groups (what only a device
+/// does first).
+pub fn actions() -> Vec<Choice> {
     use crate::shell::shortcuts::{ACTIONS, GROUPS};
-    let mut out = vec![
-        (SHOW_MAP, map::action_label(SHOW_MAP)),
-        (map::DIAL_MODE, map::action_label(map::DIAL_MODE)),
-    ];
+    let own = |id| Choice {
+        id,
+        label: map::action_label(id),
+        group: "This device",
+    };
+    let mut out = vec![own(SHOW_MAP), own(map::DIAL_MODE)];
     for g in GROUPS {
-        for a in ACTIONS.iter().filter(|a| a.group == g) {
-            out.push((a.id, a.label.to_string()));
-        }
+        out.extend(ACTIONS.iter().filter(|a| a.group == g).map(|a| Choice {
+            id: a.id,
+            label: a.label.to_string(),
+            group: a.group,
+        }));
     }
     out
+}
+
+/// The actions `q` finds: every word of it in the action's name, its group or its key.
+fn found(q: &str, keys: &crate::shell::shortcuts::Keymap) -> Vec<Choice> {
+    let q = q.to_lowercase();
+    let mut all = actions();
+    all.retain(|c| {
+        let key = crate::shell::shortcuts::key_of(keys, c.id);
+        let text = format!("{} {} {key}", c.label, c.group).to_lowercase();
+        q.split_whitespace().all(|w| text.contains(w))
+    });
+    all
+}
+
+const FIND: &str = "dialog/settings/device-find";
+const LIST: &str = "dialog/settings/device-actions";
+/// The drop-down's rows, its groups' heads, its search and its most height.
+const PICK_ROW: f32 = 36.0;
+const PICK_HEAD: f32 = 30.0;
+const PICK_FIND: f32 = 60.0;
+const PICK_MOST: f32 = 420.0;
+
+/// The button that shows what a control does and opens its drop-down.
+fn pick_button(f: &mut Frame, name: &str, r: Rect, text: &str, open: bool) -> bool {
+    let t = f.theme();
+    let res = f.interact(id(name), r);
+    f.describe(name, Role::Button, text);
+    let bg = if res.hovered || open {
+        crate::shell::header::mix(kit::well(), t.ink, 0.06)
+    } else {
+        kit::well()
+    };
+    let line = if open { t.coral } else { t.line };
+    f.put(
+        Quad::rect(r.x, r.y, r.w, r.h, bg)
+            .radius(12.0)
+            .border(1.0, line),
+    );
+    let y = r.y + (r.h - 18.0) / 2.0;
+    kit::put_line(f, text, r.x + 14.0, y, 13.0, t.ink, 600, Some(r.w - 48.0));
+    let l = f.lay_out(
+        if open { "▴" } else { "▾" },
+        &Style::body(13.0, kit::subtle()).weight(600),
+        None,
+    );
+    f.put_text(&l, r.right() - 14.0 - l.width, r.y + (r.h - l.height) / 2.0);
+    res.clicked
+}
+
+/// The drop-down under `button`: a search, then every action it finds, one a line under its
+/// group, with its key. What was picked; None in `Some` closes it with nothing picked.
+fn pick_action(
+    f: &mut Frame,
+    d: &mut Devices,
+    button: Rect,
+    now: &str,
+    keys: &crate::shell::shortcuts::Keymap,
+) -> Option<Option<&'static str>> {
+    let t = f.theme();
+    let fresh = d.find_for != d.choosing;
+    if fresh {
+        d.find_for = d.choosing;
+        d.find.clear();
+    }
+    let before = d.find.clone();
+    let list = found(&before, keys);
+    if fresh {
+        d.find_at = list.iter().position(|c| c.id == now).unwrap_or(0);
+    }
+    d.find_at = d.find_at.min(list.len().saturating_sub(1));
+    // each action's place in the list (its group's head over the first of each)
+    let mut tops = Vec::with_capacity(list.len());
+    let mut y = 0.0;
+    for (i, c) in list.iter().enumerate() {
+        if i == 0 || list[i - 1].group != c.group {
+            y += PICK_HEAD;
+        }
+        tops.push(y);
+        y += PICK_ROW;
+    }
+    let content = y.max(PICK_ROW + 12.0) + 8.0;
+    // under the button where it fits, else over it
+    let win = f.window();
+    let w = button.w.max(340.0);
+    let below = win.bottom() - 12.0 - button.bottom() - 6.0;
+    let above = button.y - 6.0 - win.y - 12.0;
+    // (as tall for any search, so it doesn't jump about as one's typed)
+    let up = below < 260.0 && above > below;
+    let h = PICK_MOST.min(if up { above } else { below }).max(200.0);
+    let r = Rect::new(
+        (button.right() - w).max(win.x + 12.0),
+        if up {
+            button.y - 6.0 - h
+        } else {
+            (button.bottom() + 6.0).min(win.bottom() - 12.0 - h)
+        },
+        w,
+        h,
+    );
+    // Escape, or a press anywhere else, closes it (its button does that itself)
+    let p = f.pointer();
+    if f.escaped() || (p.pressed && !r.contains(p.x, p.y) && !button.contains(p.x, p.y)) {
+        f.unfocus();
+        return Some(None);
+    }
+    let last = list.len().saturating_sub(1);
+    let mut moved = fresh;
+    if f.take_key("Down", false) {
+        d.find_at = (d.find_at + 1).min(last);
+        moved = true;
+    }
+    if f.take_key("Up", false) {
+        d.find_at = d.find_at.saturating_sub(1);
+        moved = true;
+    }
+    let mut picked = None;
+    if f.take_key("Return", false) || f.take_key("KP_Enter", false) {
+        picked = list.get(d.find_at).map(|c| c.id);
+    }
+    let view = h - PICK_FIND - 6.0;
+    if moved && let Some(&top) = tops.get(d.find_at) {
+        let key = format!("{LIST}/scroll");
+        let off = f.value(&key, 0.0);
+        let to = if fresh {
+            top - (view - PICK_ROW) / 2.0
+        } else {
+            off.min(top - PICK_HEAD).max(top + PICK_ROW + 8.0 - view)
+        };
+        let to = to.clamp(0.0, (content - view).max(0.0));
+        f.set_value(&key, to);
+        f.set_value(&format!("{key}/to"), to);
+    }
+    let (at, mut q) = (d.find_at, before.clone());
+    f.drop_down(r, |f| {
+        kit::glass(f, r, kit::POPOVER_RADIUS);
+        let fh = t.control_height;
+        let fr = Rect::new(r.x + 10.0, r.y + 10.0, r.w - 20.0, fh);
+        f.column_in(fr, 0.0, |f| {
+            f.text_field_led(FIND, &mut q, "Search actions", fr.w, 26.0);
+        });
+        if !f.has_focus(FIND) {
+            f.focus(FIND, q.len());
+        }
+        f.icon(
+            crate::shell::hub::icons::SEARCH,
+            fr.x + 13.0,
+            fr.y + (fh - 18.0) / 2.0,
+            18.0,
+            kit::subtle(),
+        );
+        let lr = Rect::new(r.x + 6.0, r.y + PICK_FIND, r.w - 10.0, view);
+        if list.is_empty() {
+            kit::put_line(
+                f,
+                "No action by that name.",
+                lr.x + 12.0,
+                lr.y + 10.0,
+                13.0,
+                kit::subtle(),
+                500,
+                Some(lr.w - 24.0),
+            );
+            return;
+        }
+        f.column_in(lr, 0.0, |f| {
+            f.scroll_area(LIST, view, content, |f| {
+                let a = f.remaining();
+                for (i, c) in list.iter().enumerate() {
+                    let row = Rect::new(a.x, a.y + tops[i], a.w, PICK_ROW);
+                    if i == 0 || list[i - 1].group != c.group {
+                        kit::put_line(
+                            f,
+                            c.group,
+                            row.x + 12.0,
+                            row.y - PICK_HEAD + 11.0,
+                            11.5,
+                            kit::subtle(),
+                            700,
+                            None,
+                        );
+                    }
+                    let name = format!("dialog/settings/device-action/{}", c.id);
+                    let res = f.interact(id(&name), row);
+                    f.describe(&name, Role::ListItem, &c.label);
+                    if res.clicked {
+                        picked = Some(c.id);
+                    }
+                    if i == at || res.hovered {
+                        f.put(
+                            Quad::rect(row.x, row.y, row.w, row.h, alpha(t.ink, 0.08)).radius(10.0),
+                        );
+                    }
+                    let on = c.id == now;
+                    let key = crate::shell::shortcuts::key_of(keys, c.id);
+                    let key = f.lay_out(key, &Style::body(12.0, kit::subtle()).weight(600), None);
+                    let ty = row.y + (row.h - 18.0) / 2.0;
+                    f.put_text(
+                        &key,
+                        row.right() - 12.0 - key.width,
+                        row.y + (row.h - key.height) / 2.0,
+                    );
+                    if on {
+                        kit::put_line(f, "✓", row.x + 12.0, ty, 13.0, t.coral, 700, None);
+                    }
+                    kit::put_line(
+                        f,
+                        &c.label,
+                        row.x + 34.0,
+                        ty,
+                        13.0,
+                        t.ink,
+                        if on { 700 } else { 500 },
+                        Some(row.w - 34.0 - 24.0 - key.width),
+                    );
+                }
+            });
+        });
+    });
+    if q != before {
+        // (what's found now: from its top)
+        d.find = q;
+        d.find_at = 0;
+        f.set_value(&format!("{LIST}/scroll"), 0.0);
+        f.set_value(&format!("{LIST}/scroll/to"), 0.0);
+        f.again_at(Instant::now());
+    }
+    picked.map(|a| {
+        f.unfocus();
+        Some(a)
+    })
 }
 
 /// Settings › Input devices.
@@ -459,26 +707,13 @@ pub fn section(f: &mut Frame, st: &mut Settings, d: &mut Devices) {
         );
     }
     let _ = f.alloc(0.0, 8.0);
-    // its controls: what each is, what it does, ✕; the one being changed has every action
-    // under it to pick from
+    // its controls: what each is, what it does, ✕; the one being changed has its
+    // drop-down open
     let mut remove: Option<usize> = None;
     let mut set: Option<(usize, &'static str)> = None;
-    let all = actions();
     for (i, m) in list.iter().enumerate() {
         let row = f.alloc(w, 40.0);
         let open = d.choosing == Some(i);
-        if open {
-            f.put(
-                Quad::rect(
-                    row.x - 6.0,
-                    row.y,
-                    row.w + 12.0,
-                    row.h,
-                    alpha(t.coral, 0.12),
-                )
-                .radius(10.0),
-            );
-        }
         kit::put_line(
             f,
             &label(&m.control, gamepad),
@@ -500,15 +735,12 @@ pub fn section(f: &mut Frame, st: &mut Settings, d: &mut Devices) {
             (w - 200.0 - 48.0).max(120.0),
             36.0,
         );
-        if kit::pill(
-            f,
-            &format!("dialog/settings/device-map/{i}"),
-            br,
-            &format!("{what} {}", if open { "▴" } else { "▾" }),
-            Kind::Secondary,
-            true,
-        ) {
+        let name = format!("dialog/settings/device-map/{i}");
+        let mut closed = false;
+        if pick_button(f, &name, br, &what, open) {
             d.choosing = if open { None } else { Some(i) };
+            d.find_for = None;
+            closed = open;
         }
         let xr = Rect::new(br.right() + 8.0, row.y + 2.0, 36.0, 36.0);
         if kit::pill(
@@ -521,38 +753,21 @@ pub fn section(f: &mut Frame, st: &mut Settings, d: &mut Devices) {
         ) {
             remove = Some(i);
         }
-        if !open {
-            continue;
-        }
-        // every action, as small pills flowing across
-        let (gap, ph) = (6.0, 36.0);
-        let mut x = row.x + 12.0;
-        let mut y = row.bottom() + 6.0;
-        let right = row.x + w;
-        let mut place: Vec<(Rect, &'static str, String)> = Vec::new();
-        for (aid, words) in &all {
-            let pw = kit::pill_width(f, words);
-            if x + pw > right {
-                x = row.x + 12.0;
-                y += ph + gap;
-            }
-            place.push((Rect::new(x, y, pw, ph), aid, words.clone()));
-            x += pw + gap;
-        }
-        let _ = f.alloc(w, y + ph + 10.0 - row.bottom());
-        for (r, aid, words) in place {
-            let on = m.action == aid;
-            if kit::pill(
-                f,
-                &format!("dialog/settings/device-action/{aid}"),
-                r,
-                &words,
-                if on { Kind::Primary } else { Kind::Ghost },
-                true,
-            ) {
-                set = Some((i, aid));
+        if open
+            && !closed
+            && let Some(p) = pick_action(f, d, br, &m.action, &st.keys)
+        {
+            match p {
+                Some(aid) => set = Some((i, aid)),
+                None => {
+                    d.choosing = None;
+                    d.find_for = None;
+                }
             }
         }
+    }
+    if d.choosing.is_none() && d.find_for.take().is_some() {
+        f.unfocus();
     }
     if let Some((i, aid)) = set {
         let l = st
@@ -701,6 +916,19 @@ mod tests {
         assert!(!st.device_card);
     }
 
+    /// The drop-down's search: by name, group or key, in any order.
+    #[test]
+    fn actions_are_found_by_name_group_or_key() {
+        let keys = crate::shell::shortcuts::defaults();
+        let ids = |q: &str| found(q, &keys).iter().map(|c| c.id).collect::<Vec<_>>();
+        assert_eq!(ids("").len(), actions().len());
+        assert_eq!(ids("  UNDO "), ["undo"]);
+        assert!(ids("select lasso").contains(&"select-lasso"));
+        assert!(ids("ctrl+z").contains(&"undo"));
+        assert!(ids("animation frame").contains(&"next-frame"));
+        assert!(ids("no such thing").is_empty());
+    }
+
     #[test]
     fn a_control_pressed_while_waiting_is_added_and_its_action_chosen() {
         let mut s = State::demo();
@@ -732,6 +960,6 @@ mod tests {
         // another device's control isn't taken
         s.devices.waiting = true;
         assert!(!seen(&mut s, "Other", true, &"button:0".to_string()));
-        assert!(actions().iter().any(|(a, _)| *a == "undo"));
+        assert!(actions().iter().any(|a| a.id == "undo"));
     }
 }

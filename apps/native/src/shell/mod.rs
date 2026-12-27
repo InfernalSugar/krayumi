@@ -601,7 +601,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     }
     // (a colour for something else: over the card it's for)
     corner_cards::pick_window(f, win, s);
-    refs::float_window(f, win, s);
+    refs::float_window(f, win, r.panel.w > 0.0, s);
     // the break reminder (S15-T18), in the canvas's corner: over the corner cards and the
     // rail (it's taller than the rail's foot since the redesign)
     break_ui::build(f, r.canvas, s);

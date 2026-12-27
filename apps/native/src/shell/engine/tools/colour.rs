@@ -520,86 +520,6 @@ pub fn carry_tick(e: &mut Engine, s: &mut State) -> bool {
     true
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::shell::engine::frames::sheet::Cel;
-
-    fn t(cels: &[(u32, u32)]) -> Track {
-        let mut t = Track::new(1, 'C');
-        t.cels = cels
-            .iter()
-            .map(|&(d, h)| Cel::new(d, h, Mark::None))
-            .collect();
-        t
-    }
-
-    #[test]
-    fn colour_drawings_are_timed_as_the_lines() {
-        // (colour.test.ts) none yet: a new one over the line drawing's span
-        let line = t(&[(1, 2), (2, 3)]);
-        let mut col = t(&[]);
-        let mut n = 100;
-        let mut make = |from: u32| {
-            n += 1;
-            assert_eq!(from, 0);
-            n
-        };
-        assert_eq!(colour_for(&mut col, &line, 3, &mut make), 101);
-        assert_eq!(
-            col.spell(5).iter().map(|x| x.0).collect::<Vec<_>>(),
-            [0, 0, 101, 101, 101]
-        );
-        // one held over two spans: copied for this one
-        let mut col = t(&[(7, 5)]);
-        let mut make = |from: u32| {
-            assert_eq!(from, 7);
-            8
-        };
-        assert_eq!(colour_for(&mut col, &line, 0, &mut make), 8);
-        assert_eq!(
-            col.spell(5).iter().map(|x| x.0).collect::<Vec<_>>(),
-            [8, 8, 7, 7, 7]
-        );
-        // its own already: kept, stretched
-        let mut col = t(&[(0, 2), (9, 1)]);
-        let mut make = |_| panic!("not made");
-        assert_eq!(colour_for(&mut col, &line, 4, &mut make), 9);
-        assert_eq!(
-            col.spell(5).iter().map(|x| x.0).collect::<Vec<_>>(),
-            [0, 0, 9, 9, 9]
-        );
-        // no line drawing there
-        let mut make = |_| panic!("not made");
-        assert_eq!(colour_for(&mut t(&[]), &t(&[(0, 3)]), 1, &mut make), 0);
-        assert_eq!(
-            line_starts_after(&t(&[(1, 2), (0, 1), (2, 2), (3, 2)]), 0, 4),
-            [3]
-        );
-    }
-
-    #[test]
-    fn shapes_and_matches() {
-        // a 6×3 picture split by a wall down column 2
-        let w = 6;
-        let mut wall = vec![0u8; 18];
-        for y in 0..3 {
-            wall[y * w + 2] = 1;
-        }
-        let (labels, sizes) = regions(&wall, w);
-        assert_eq!(sizes, [0, 6, 9]);
-        let right = pixels_of(&labels, labels[5]);
-        let (m, score) = best_match(&labels, &sizes, &right);
-        assert_eq!((m, score), (labels[5], 1.0));
-        assert_eq!(seed_in(&labels, m, &right, w), Some((4, 1)));
-        // walls grow by a pixel
-        let mut rgba = vec![0u8; 18 * 4];
-        rgba[(w + 2) * 4 + 3] = 255;
-        let g = walls(&rgba, w, 3, 96, 1);
-        assert_eq!(g.iter().filter(|&&v| v == 1).count(), 9);
-    }
-}
-
 /// The layer with painter id `id` made the active one (the interface's too).
 pub fn activate(e: &mut Engine, s: &mut State, id: u32) {
     super::super::frames::sync(e, s);
@@ -1053,4 +973,84 @@ pub fn drop_continue(e: &mut Engine, s: &mut State, at: (f32, f32)) -> bool {
     drop_at(e, s, c, at);
     s.tooling.dropped = None;
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shell::engine::frames::sheet::Cel;
+
+    fn t(cels: &[(u32, u32)]) -> Track {
+        let mut t = Track::new(1, 'C');
+        t.cels = cels
+            .iter()
+            .map(|&(d, h)| Cel::new(d, h, Mark::None))
+            .collect();
+        t
+    }
+
+    #[test]
+    fn colour_drawings_are_timed_as_the_lines() {
+        // (colour.test.ts) none yet: a new one over the line drawing's span
+        let line = t(&[(1, 2), (2, 3)]);
+        let mut col = t(&[]);
+        let mut n = 100;
+        let mut make = |from: u32| {
+            n += 1;
+            assert_eq!(from, 0);
+            n
+        };
+        assert_eq!(colour_for(&mut col, &line, 3, &mut make), 101);
+        assert_eq!(
+            col.spell(5).iter().map(|x| x.0).collect::<Vec<_>>(),
+            [0, 0, 101, 101, 101]
+        );
+        // one held over two spans: copied for this one
+        let mut col = t(&[(7, 5)]);
+        let mut make = |from: u32| {
+            assert_eq!(from, 7);
+            8
+        };
+        assert_eq!(colour_for(&mut col, &line, 0, &mut make), 8);
+        assert_eq!(
+            col.spell(5).iter().map(|x| x.0).collect::<Vec<_>>(),
+            [8, 8, 7, 7, 7]
+        );
+        // its own already: kept, stretched
+        let mut col = t(&[(0, 2), (9, 1)]);
+        let mut make = |_| panic!("not made");
+        assert_eq!(colour_for(&mut col, &line, 4, &mut make), 9);
+        assert_eq!(
+            col.spell(5).iter().map(|x| x.0).collect::<Vec<_>>(),
+            [0, 0, 9, 9, 9]
+        );
+        // no line drawing there
+        let mut make = |_| panic!("not made");
+        assert_eq!(colour_for(&mut t(&[]), &t(&[(0, 3)]), 1, &mut make), 0);
+        assert_eq!(
+            line_starts_after(&t(&[(1, 2), (0, 1), (2, 2), (3, 2)]), 0, 4),
+            [3]
+        );
+    }
+
+    #[test]
+    fn shapes_and_matches() {
+        // a 6×3 picture split by a wall down column 2
+        let w = 6;
+        let mut wall = vec![0u8; 18];
+        for y in 0..3 {
+            wall[y * w + 2] = 1;
+        }
+        let (labels, sizes) = regions(&wall, w);
+        assert_eq!(sizes, [0, 6, 9]);
+        let right = pixels_of(&labels, labels[5]);
+        let (m, score) = best_match(&labels, &sizes, &right);
+        assert_eq!((m, score), (labels[5], 1.0));
+        assert_eq!(seed_in(&labels, m, &right, w), Some((4, 1)));
+        // walls grow by a pixel
+        let mut rgba = vec![0u8; 18 * 4];
+        rgba[(w + 2) * 4 + 3] = 255;
+        let g = walls(&rgba, w, 3, 96, 1);
+        assert_eq!(g.iter().filter(|&&v| v == 1).count(), 9);
+    }
 }

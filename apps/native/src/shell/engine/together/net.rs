@@ -10,15 +10,17 @@
 //! - **Waking:** each message wakes the window ([`krayumi_window::Waker`]), so it
 //!   neither polls nor sleeps past it.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use krayumi_share::{EndpointAddr, Event, Identity, Invite, Member, Relays, Session};
+use krayumi_share::{EndpointAddr, Event, Identity, Invite, Member, Relays, Session, Way};
 use krayumi_together::{Notice, Out as TogetherOut, SavedMember, SavedShare, Together};
 use serde_json::{Value, json};
 
+use super::flow::Flow;
 use super::port::{self, RemotePort, Stamp};
 
 /// How to start.
@@ -94,6 +96,10 @@ pub enum In {
     },
     /// another member's notes (`notes_ui::from_wire`)
     Notes(Value),
+    /// about reference pictures ([`super::refs`]): who from, and what
+    Refs(String, Value),
+    /// how the others are reached now
+    Way(Option<Way>),
     Joined(Member),
     Left(String),
     HostChanged {
@@ -116,6 +122,10 @@ pub enum Cmd {
     Chat(String),
     /// the notes, to each other member (`notes_ui::wire`)
     Notes(Value),
+    /// something about reference pictures ([`super::refs`]), to one member or (None) each
+    Refs(Option<String>, Value),
+    /// a reference picture someone asked for: (to, its file's name, its bytes)
+    RefPicture(String, String, Arc<Vec<u8>>),
     /// the canvas changed here: the timeline (first), drawings that may have changed (an
     /// undo elsewhere), when the stroke ended (checks)
     Changed {
@@ -581,6 +591,65 @@ fn saved_of(t: &Together, s: &Session, everyone: &[Member]) -> Box<Saved> {
     })
 }
 
+/// Whether how the others are reached differs enough to say so.
+fn changed_way(was: Option<Way>, now: Option<Way>) -> bool {
+    match (was, now) {
+        (Some(a), Some(b)) => {
+            a.relay != b.relay || a.rtt.abs_diff(b.rtt) > Duration::from_millis(40)
+        }
+        (a, b) => a.is_some() != b.is_some(),
+    }
+}
+
+/// The next pieces of what's big, as far as there's room on the connection: the drawing's
+/// tiles first, then reference pictures.
+fn send_big(
+    t: &mut Together,
+    pump: &mut Pump,
+    s: &Session,
+    port: &RemotePort,
+    flow: &mut Flow,
+    parts: &mut VecDeque<(String, Value)>,
+) {
+    if !t.has_to_go() && parts.is_empty() {
+        return;
+    }
+    let me = &s.me().id;
+    let others: Vec<String> = s
+        .members()
+        .into_iter()
+        .map(|m| m.id)
+        .filter(|id| id != me)
+        .collect();
+    while flow.room() > 0 {
+        let (n, to) = if t.has_to_go() {
+            // (no one here: it only goes in the session's record, all at once)
+            let room = if others.is_empty() {
+                usize::MAX
+            } else {
+                flow.piece()
+            };
+            let n = t.trickle(room);
+            tokio::task::block_in_place(|| pump.flush(t, s, port));
+            (n, others.clone())
+        } else if let Some((to, body)) = parts.pop_front() {
+            let n = body.to_string().len();
+            pump.bytes.sent.fetch_add(n as u64, Ordering::Relaxed);
+            let _ = s.direct(&to, body);
+            (n, vec![to])
+        } else {
+            break;
+        };
+        if n == 0 {
+            continue;
+        }
+        let (n, ask) = flow.sent(n, &to, Instant::now());
+        for m in ask {
+            let _ = s.direct(&m, json!({"k": "flow", "n": n}));
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run(
     start: Start,
@@ -675,9 +744,36 @@ async fn run(
     // what couldn't go into a busy canvas is tried again (a stroke ended, …)
     let mut again = tokio::time::interval(Duration::from_millis(30));
     again.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    // what's big goes a piece at a time ([`super::flow`]): a picture's tiles, and the
+    // pieces of reference pictures (who to, the piece), some still being made smaller
+    t.trickle_big(true);
+    // (roughly first only by relay)
+    t.rough_first(false);
+    let mut flow = Flow::default();
+    for m in s.members().iter().filter(|m| m.id != s.me().id) {
+        let _ = s.direct(&m.id, json!({"k": "flowed", "n": super::flow::HELLO}));
+    }
+    let mut parts: VecDeque<(String, Value)> = VecDeque::new();
+    let mut readying = tokio::task::JoinSet::new();
+    let mut way: Option<Way> = None;
+    let mut way_at = Instant::now();
     loop {
         tokio::select! {
             _ = again.tick() => {
+                flow.tick(Instant::now());
+                send_big(&mut t, &mut pump, &s, &port, &mut flow, &mut parts);
+                if way_at.elapsed() >= Duration::from_secs(1) {
+                    way_at = Instant::now();
+                    let now = s.way();
+                    if changed_way(way, now) {
+                        way = now;
+                        if let Some(w) = now {
+                            t.rough_first(w.relay);
+                            flow.quick(!w.relay);
+                        }
+                        out.send(In::Way(now));
+                    }
+                }
                 // (a big picture's tiles came, decoded on threads of their own and freed on
                 // the window's: what they used goes back to the system once they've stopped)
                 if port.untrimmed > 16 << 20
@@ -722,6 +818,23 @@ async fn run(
                             }
                         }
                     }
+                    Cmd::Refs(to, body) => {
+                        for m in s.members() {
+                            if m.id != s.me().id && to.as_ref().is_none_or(|t| *t == m.id) {
+                                bytes.sent.fetch_add(size(&body), Ordering::Relaxed);
+                                let _ = s.direct(&m.id, body.clone());
+                            }
+                        }
+                    }
+                    Cmd::RefPicture(to, file, px) => {
+                        // (made smaller on a thread of its own: a big one takes a while)
+                        readying.spawn_blocking(move || {
+                            super::refs::parts(&file, px)
+                                .into_iter()
+                                .map(|p| (to.clone(), p))
+                                .collect::<Vec<_>>()
+                        });
+                    }
                     Cmd::Chat(text) => {
                         for m in s.members() {
                             if m.id != s.me().id {
@@ -741,7 +854,15 @@ async fn run(
                                     t.timeline_changed(&mut port);
                                 }
                                 t.touch(&touched);
+                                let known = t.ids.len();
                                 t.local_changed(&mut port);
+                                // (a layer made here meanwhile, by a paste or an import:
+                                // the timeline above went without it, and where its drawing
+                                // shows would otherwise come a round trip later, behind all
+                                // its pixels)
+                                if timeline && t.ids.len() > known {
+                                    t.timeline_changed(&mut port);
+                                }
                             }
                             Cmd::AddOwnLayer(n) => t.add_own_layer(&n, false),
                             Cmd::DeleteLayer(id) => {
@@ -766,6 +887,11 @@ async fn run(
                 if why.is_some() {
                     break;
                 }
+                send_big(&mut t, &mut pump, &s, &port, &mut flow, &mut parts);
+            }
+            Some(r) = readying.join_next() => {
+                parts.extend(r.into_iter().flatten());
+                send_big(&mut t, &mut pump, &s, &port, &mut flow, &mut parts);
             }
             ev = s.next_event() => {
                 let Some(e) = ev else { break };
@@ -791,6 +917,19 @@ async fn run(
                             out.send(In::Chat { from, text });
                         } else if body.get("k").and_then(Value::as_str) == Some("notes") {
                             out.send(In::Notes(body));
+                        } else if body.get("k").and_then(Value::as_str) == Some("flow") {
+                            // (a piece of something big came: say so, at once past what's
+                            // queued to go, and in the queue should that be lost)
+                            let n = body.get("n");
+                            s.presence(json!({"flowed": n, "to": from}));
+                            let _ = s.direct(&from, json!({"k": "flowed", "n": n}));
+                        } else if body.get("k").and_then(Value::as_str) == Some("flowed") {
+                            if let Some(n) = body.get("n").and_then(Value::as_u64) {
+                                flow.came(&from, n, Instant::now());
+                            }
+                            send_big(&mut t, &mut pump, &s, &port, &mut flow, &mut parts);
+                        } else if super::refs::is_one(&body) {
+                            out.send(In::Refs(from, body));
                         } else {
                             let k = body.get("k").and_then(Value::as_str).unwrap_or("");
                             if k == "snap.begin" && !t.synced() {
@@ -815,6 +954,14 @@ async fn run(
                             port.stamp = None;
                         }
                     }
+                    Event::Presence { from, body } if body.get("flowed").is_some() => {
+                        if body.get("to").and_then(Value::as_str) == Some(s.me().id.as_str())
+                            && let Some(n) = body.get("flowed").and_then(Value::as_u64)
+                        {
+                            flow.came(&from, n, Instant::now());
+                            send_big(&mut t, &mut pump, &s, &port, &mut flow, &mut parts);
+                        }
+                    }
                     Event::Presence { from, body } => {
                         out.send(In::Presence { from, body, at_ns });
                     }
@@ -822,9 +969,12 @@ async fn run(
                         if !everyone.iter().any(|x| x.id == m.id) {
                             everyone.push(m.clone());
                         }
+                        let _ = s.direct(&m.id, json!({"k": "flowed", "n": super::flow::HELLO}));
                         out.send(In::Joined(m));
                     }
                     Event::Left { id } => {
+                        flow.left(&id);
+                        parts.retain(|(to, _)| *to != id);
                         out.send(In::Left(id));
                     }
                     Event::HostChanged { host, members } => {

@@ -99,7 +99,7 @@ fn lines_h(f: &mut Frame, text: &str, w: f32) -> f32 {
 }
 
 const START_NOTE: &str = "Solo projects never connect to anything. Live collaboration starts only when you host or join.";
-const LIVE_NOTE: &str = "The code is like a house key: anyone who has it can join. Drawings travel straight between your computers, encrypted. Everyone keeps a full copy: save it any time.";
+const LIVE_NOTE: &str = "The code is like a house key: anyone who has it can join. Drawings travel straight between your computers where they can, always encrypted. Everyone keeps a full copy: save it any time.";
 
 /// The dialog's height for what it shows.
 fn height(f: &mut Frame, s: &State) -> f32 {
@@ -114,6 +114,9 @@ fn height(f: &mut Frame, s: &State) -> f32 {
         }
         rows.push(18.0); // here now
         rows.push(members_h(people(s, info).len()));
+        if let Some(w) = &x.way {
+            rows.push(lines_h(f, &way_note(w), inner));
+        }
         if !x.synced {
             rows.push(16.0);
         } else if !x.rows.is_empty() {
@@ -166,6 +169,18 @@ fn can_keep(s: &State) -> bool {
         && s.together.rooms.on
         && s.together.info.as_ref().is_some_and(|i| i.host)
         && crate::subscription::current().is_some()
+}
+
+/// How the others are reached, in words.
+fn way_note(w: &krayumi_share::Way) -> String {
+    let ms = w.rtt.as_millis().max(1);
+    if w.relay {
+        format!(
+            "Connected through a relay ({ms} ms): no direct way between you was found. Strokes go first; big pictures show roughly, then sharpen."
+        )
+    } else {
+        format!("Connected directly ({ms} ms).")
+    }
 }
 
 fn live_note(s: &State) -> &'static str {
@@ -412,6 +427,9 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             None,
         );
         f.put_text(&l, r.x + 20.0, y + (22.0 - l.height) / 2.0);
+    }
+    if let Some(w) = s.together.way {
+        small(f, &way_note(&w), subtle(), 0.0);
     }
     if !s.together.synced {
         small(f, "Getting the drawing from the others…", t.ink, 16.0);

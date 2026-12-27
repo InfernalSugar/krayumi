@@ -819,6 +819,130 @@ pub fn bounds(dabs: &[Dab], w: u32, h: u32) -> Option<(i32, i32, u32, u32)> {
     (x1 > x0 && y1 > y0).then(|| (x0, y0, (x1 - x0) as u32, (y1 - y0) as u32))
 }
 
+// ---- in the app: strokes and actions ----
+
+use super::{Engine, Phase, Sample};
+use crate::state::{State, Tool};
+
+/// `Hose: <name>` picks a hose (the Brush paints with it); `Hose: off` goes back to the
+/// brush.
+pub const PICK: &str = "Hose: ";
+pub const OFF: &str = "Hose: off";
+
+/// A hose stroke in progress: its points, how many of its steps are painted, how many
+/// painter steps it took (joined into one when the pen lifts), the hose.
+#[derive(Debug, Clone)]
+pub struct Stroke {
+    pts: Vec<Pt>,
+    painted: usize,
+    steps: usize,
+    hose: Hose,
+    /// an animated brush's: the layer and the drawing painted on, and its pixels before
+    /// the stroke (the frames after are laid from them)
+    before: Option<(u32, u32, Vec<u8>)>,
+}
+
+/// Whether the press goes to the image hose (one picked, the Brush in hand).
+pub fn takes(s: &State) -> bool {
+    s.hose.is_some() && s.tool == Tool::Brush
+}
+
+/// The pen with an image hose: the whole stroke's steps drawn again each move (the last
+/// showing taken back), so it's one step and always the same for the same stroke.
+pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
+    let pt = Pt {
+        x: p.x,
+        y: p.y,
+        pressure: p.pressure,
+        ms: p.ms,
+    };
+    if phase == Phase::Down {
+        let Some(h) = s.hose.as_deref().and_then(find) else {
+            s.hose = None;
+            return;
+        };
+        let before = h.set.animated.then(|| {
+            let layer = e.painter.active_layer();
+            // (the drawing on the frame on show, as the timeline has it)
+            let d = s
+                .sheet
+                .tracks
+                .iter()
+                .find(|t| t.layer == layer)
+                .map_or(0, |t| t.drawing_at(s.frame));
+            let px = if d == 0 {
+                vec![0u8; (e.painter.width() * e.painter.height() * 4) as usize]
+            } else {
+                e.drawing_rgba(d)
+            };
+            (layer, d, px)
+        });
+        e.hose_stroke = Some(Stroke {
+            pts: vec![pt],
+            painted: 0,
+            steps: 0,
+            hose: h,
+            before,
+        });
+    } else if let Some(st) = e.hose_stroke.as_mut() {
+        let last = st.pts.last().copied();
+        if last.is_none_or(|l| (l.x, l.y) != (pt.x, pt.y)) {
+            st.pts.push(pt);
+        }
+    }
+    let Some(mut st) = e.hose_stroke.take() else {
+        return;
+    };
+    // (a stroke's steps never change as it goes on: only the new ones are painted, so a
+    // long stroke costs no more a move than a short one)
+    let size = s.brush_px().max(2.0);
+    let d = dabs(&st.hose.set, st.hose.tips.len(), size, &st.pts);
+    let new = &d[st.painted.min(d.len())..];
+    let (w, h) = (e.painter.width(), e.painter.height());
+    if let Some(b) = bounds(new, w, h) {
+        let c = s.colour;
+        let px = render(&st.hose, new, [c[0], c[1], c[2]], b);
+        if e.painter
+            .paint_image(b.0, b.1, b.2, b.3, &px, super::tools::stroke_opacity(s))
+        {
+            st.steps += 1;
+        }
+    }
+    st.painted = d.len();
+    if phase == Phase::Up {
+        for _ in 1..st.steps {
+            e.painter.join_last_edits();
+        }
+        if st.steps > 0 {
+            // an animated brush: the frames after it too (the same step)
+            if let Some(before) = st.before.take() {
+                let all = dabs(&st.hose.set, st.hose.tips.len(), size, &st.pts);
+                super::anim_brush::lay(e, s, &st.hose, &all, before);
+            }
+            s.tooling.history_done += 1;
+            s.project.unsaved = true;
+        }
+    } else {
+        e.hose_stroke = Some(st);
+    }
+}
+
+/// The hose actions. Returns whether `a` was one.
+pub fn apply(s: &mut State, a: &str) -> bool {
+    if a == OFF {
+        s.hose = None;
+        return true;
+    }
+    let Some(name) = a.strip_prefix(PICK) else {
+        return false;
+    };
+    if find(name).is_some() {
+        s.hose = Some(name.to_string());
+        s.tool = Tool::Brush;
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -953,128 +1077,4 @@ mod tests {
         assert_eq!(&tips[1].rgba[4..8], &[0, 255, 0, 255]);
         assert!(tips_from_gih(b"nope").is_err());
     }
-}
-
-// ---- in the app: strokes and actions ----
-
-use super::{Engine, Phase, Sample};
-use crate::state::{State, Tool};
-
-/// `Hose: <name>` picks a hose (the Brush paints with it); `Hose: off` goes back to the
-/// brush.
-pub const PICK: &str = "Hose: ";
-pub const OFF: &str = "Hose: off";
-
-/// A hose stroke in progress: its points, how many of its steps are painted, how many
-/// painter steps it took (joined into one when the pen lifts), the hose.
-#[derive(Debug, Clone)]
-pub struct Stroke {
-    pts: Vec<Pt>,
-    painted: usize,
-    steps: usize,
-    hose: Hose,
-    /// an animated brush's: the layer and the drawing painted on, and its pixels before
-    /// the stroke (the frames after are laid from them)
-    before: Option<(u32, u32, Vec<u8>)>,
-}
-
-/// Whether the press goes to the image hose (one picked, the Brush in hand).
-pub fn takes(s: &State) -> bool {
-    s.hose.is_some() && s.tool == Tool::Brush
-}
-
-/// The pen with an image hose: the whole stroke's steps drawn again each move (the last
-/// showing taken back), so it's one step and always the same for the same stroke.
-pub fn pointer(e: &mut Engine, s: &mut State, phase: Phase, p: Sample) {
-    let pt = Pt {
-        x: p.x,
-        y: p.y,
-        pressure: p.pressure,
-        ms: p.ms,
-    };
-    if phase == Phase::Down {
-        let Some(h) = s.hose.as_deref().and_then(find) else {
-            s.hose = None;
-            return;
-        };
-        let before = h.set.animated.then(|| {
-            let layer = e.painter.active_layer();
-            // (the drawing on the frame on show, as the timeline has it)
-            let d = s
-                .sheet
-                .tracks
-                .iter()
-                .find(|t| t.layer == layer)
-                .map_or(0, |t| t.drawing_at(s.frame));
-            let px = if d == 0 {
-                vec![0u8; (e.painter.width() * e.painter.height() * 4) as usize]
-            } else {
-                e.drawing_rgba(d)
-            };
-            (layer, d, px)
-        });
-        e.hose_stroke = Some(Stroke {
-            pts: vec![pt],
-            painted: 0,
-            steps: 0,
-            hose: h,
-            before,
-        });
-    } else if let Some(st) = e.hose_stroke.as_mut() {
-        let last = st.pts.last().copied();
-        if last.is_none_or(|l| (l.x, l.y) != (pt.x, pt.y)) {
-            st.pts.push(pt);
-        }
-    }
-    let Some(mut st) = e.hose_stroke.take() else {
-        return;
-    };
-    // (a stroke's steps never change as it goes on: only the new ones are painted, so a
-    // long stroke costs no more a move than a short one)
-    let size = s.brush_px().max(2.0);
-    let d = dabs(&st.hose.set, st.hose.tips.len(), size, &st.pts);
-    let new = &d[st.painted.min(d.len())..];
-    let (w, h) = (e.painter.width(), e.painter.height());
-    if let Some(b) = bounds(new, w, h) {
-        let c = s.colour;
-        let px = render(&st.hose, new, [c[0], c[1], c[2]], b);
-        if e.painter
-            .paint_image(b.0, b.1, b.2, b.3, &px, super::tools::stroke_opacity(s))
-        {
-            st.steps += 1;
-        }
-    }
-    st.painted = d.len();
-    if phase == Phase::Up {
-        for _ in 1..st.steps {
-            e.painter.join_last_edits();
-        }
-        if st.steps > 0 {
-            // an animated brush: the frames after it too (the same step)
-            if let Some(before) = st.before.take() {
-                let all = dabs(&st.hose.set, st.hose.tips.len(), size, &st.pts);
-                super::anim_brush::lay(e, s, &st.hose, &all, before);
-            }
-            s.tooling.history_done += 1;
-            s.project.unsaved = true;
-        }
-    } else {
-        e.hose_stroke = Some(st);
-    }
-}
-
-/// The hose actions. Returns whether `a` was one.
-pub fn apply(s: &mut State, a: &str) -> bool {
-    if a == OFF {
-        s.hose = None;
-        return true;
-    }
-    let Some(name) = a.strip_prefix(PICK) else {
-        return false;
-    };
-    if find(name).is_some() {
-        s.hose = Some(name.to_string());
-        s.tool = Tool::Brush;
-    }
-    true
 }

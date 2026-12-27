@@ -2215,3 +2215,161 @@ fn nested_groups_are_shared_nested() {
         land_a
     );
 }
+
+/// A tile as a photo's: no two pixels alike, so it stays big on the wire.
+fn photo_tile(seed: u32) -> Vec<u8> {
+    let mut v = seed.wrapping_mul(2_654_435_761) | 1;
+    (0..TILE_BYTES)
+        .map(|i| {
+            v ^= v << 13;
+            v ^= v >> 17;
+            v ^= v << 5;
+            if i % 4 == 3 { 255 } else { (v >> 24) as u8 }
+        })
+        .collect()
+}
+
+/// Bo, with a layer of his own in Ana's session, sending big changes a few tiles at a time;
+/// a picture of `n` × `n` tiles put on it. (the session, Bo's layer, its drawing)
+fn a_big_picture(n: i32) -> (FakeSession, u32, u32) {
+    let mut s = hosted(&["Sky"], |_| {});
+    join(&mut s, B, "Bo", FakeCanvas::new(&["Old"]));
+    s.t(B).trickle_big(true);
+    let bo = s.c(B).by_name("Bo’s layer").id;
+    let d = s.c(B).drawing_of(bo);
+    for y in 0..n {
+        for x in 0..n {
+            let px = photo_tile((y * n + x) as u32 + 1);
+            s.c(B).drawings.get_mut(&d).unwrap().insert((x, y), px);
+        }
+    }
+    s.with(B, |t, c| t.timeline_changed(c));
+    s.log.clear();
+    s.with(B, |t, c| t.local_changed(c));
+    (s, bo, d)
+}
+
+fn bytes_of(log: &[(String, Value)]) -> usize {
+    log.iter().map(|(_, b)| b.to_string().len()).sum()
+}
+
+fn tiles_on(s: &mut FakeSession, who: &str) -> TileMap {
+    let l = s.c(who).by_name("Bo’s layer").clone();
+    s.c(who)
+        .drawings
+        .get(&l.drawing)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// A big picture shows at once (roughly, in a fraction of its bytes), then comes whole; a
+/// stroke drawn meanwhile goes ahead of the rest of it and is never undone by it.
+#[test]
+fn a_big_picture_goes_roughly_first_and_never_holds_up_a_stroke() {
+    let (mut s, bo, d) = a_big_picture(8);
+    let whole: usize = (0..64).map(|i| encode_tile(&photo_tile(i + 1)).len()).sum();
+    // (every tile, roughly, before any is sharper)
+    while s.c(A).drawings.is_empty() || tiles_on(&mut s, A).len() < 64 {
+        s.with(B, |t, _| assert!(t.trickle(1000) > 0));
+        s.settle();
+    }
+    let first = bytes_of(&s.log);
+    assert!(
+        first * 12 < whole,
+        "the first look is quick: {first} of {whole}"
+    );
+    s.settle();
+    let there = tiles_on(&mut s, A);
+    assert_eq!(there.len(), 64, "all of the picture shows");
+    assert_ne!(there[&(7, 7)], photo_tile(64), "roughly");
+    // a part of it, then a stroke on a tile still to come and one far from it
+    assert!(s.t(B).has_to_go());
+    let mut sharp = 0;
+    while sharp == 0 {
+        s.with(B, |t, _| t.trickle(20_000));
+        s.settle();
+        sharp = usize::from(tiles_on(&mut s, A)[&(0, 0)] == photo_tile(1));
+    }
+    assert_ne!(tiles_on(&mut s, A)[&(7, 7)], photo_tile(64));
+    s.c(B).paint(bo, 7, 7, 9);
+    s.c(B).paint(bo, 20, 20, 5);
+    s.log.clear();
+    s.with(B, |t, c| t.local_changed(c));
+    assert!(bytes_of(&s.log) < 4000, "the stroke goes on its own");
+    s.settle();
+    let there = tiles_on(&mut s, A);
+    assert_eq!(there[&(7, 7)], tile(9), "the stroke is there first");
+    assert_eq!(there[&(20, 20)], tile(5));
+    // no check while the others have rough tiles (they would ask for it all again)
+    s.log.clear();
+    s.with(B, |t, c| t.check(c));
+    assert!(s.log.is_empty());
+    // the rest
+    while s.t(B).has_to_go() {
+        s.with(B, |t, _| t.trickle(20_000));
+        s.settle();
+    }
+    let here = s.c(B).drawings[&d].clone();
+    assert_eq!(tiles_on(&mut s, A), here, "whole, the stroke on it");
+    s.directs.clear();
+    s.with(B, |t, c| t.check(c));
+    s.settle();
+    assert!(s.directs.is_empty(), "nothing differs");
+}
+
+/// Someone let on the layer while a picture on it is still going: it's all there before
+/// they can draw, so what's sent later never undoes their stroke.
+#[test]
+fn a_big_picture_is_whole_before_anyone_else_draws_on_it() {
+    let (mut s, _, d) = a_big_picture(6);
+    s.settle();
+    let lid = lid_owned_by_b(&mut s);
+    s.with(B, |t, _| t.grant(&lid, A, false));
+    assert!(!s.t(B).has_to_go());
+    s.settle();
+    let here = s.c(B).drawings[&d].clone();
+    assert_eq!(tiles_on(&mut s, A), here);
+    // on a quick connection: whole at once, no rough copies
+    let (mut s, bo, d) = a_big_picture(6);
+    while s.t(B).has_to_go() {
+        s.with(B, |t, _| t.trickle(usize::MAX));
+    }
+    s.settle();
+    s.t(B).rough_first(false);
+    s.c(B)
+        .drawings
+        .get_mut(&d)
+        .unwrap()
+        .extend((0..12).map(|x| ((x, 9), photo_tile(900 + x as u32))));
+    assert!(!s.c(B).layer_list.iter().any(|l| l.id == bo && l.locked));
+    s.log.clear();
+    s.with(B, |t, c| t.local_changed(c));
+    while s.t(B).has_to_go() {
+        s.with(B, |t, _| t.trickle(20_000));
+    }
+    let sent: usize = s
+        .log
+        .iter()
+        .filter_map(|(_, b)| b["set"].as_array().map(Vec::len))
+        .sum();
+    assert_eq!(sent, 12, "each tile once");
+    s.settle();
+    let here = s.c(B).drawings[&d].clone();
+    assert_eq!(tiles_on(&mut s, A), here);
+    // the layer gone meanwhile: nothing left to send
+    let (mut s, ..) = a_big_picture(6);
+    s.settle();
+    let lid = lid_owned_by_b(&mut s);
+    s.with(B, |t, _| t.remove_own(&lid));
+    s.settle();
+    s.log.clear();
+    while s.t(B).has_to_go() {
+        s.with(B, |t, _| t.trickle(1000));
+    }
+    assert!(s.log.is_empty());
+}
+
+fn lid_owned_by_b(s: &mut FakeSession) -> String {
+    let l = s.t(B).shared.layers.values().find(|l| l.owner == B);
+    l.unwrap().lid.clone()
+}

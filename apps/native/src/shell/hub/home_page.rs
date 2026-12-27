@@ -104,6 +104,27 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
     ) {
         s.dialogs.new_project.show(&s.settings);
     }
+    // drawing with friends, a click from here (a narrow window has it by its row, below)
+    let together = together_on(s);
+    let tw = kit::pill_width(f, TOGETHER);
+    if together
+        && !narrow
+        && kit::pill(
+            f,
+            "hub/home/together-new",
+            Rect::new(
+                right - nw - 10.0 - tw,
+                head.y + (head.h - 44.0) / 2.0,
+                tw,
+                44.0,
+            ),
+            TOGETHER,
+            Kind::Secondary,
+            true,
+        )
+    {
+        crate::shell::home::draw_together(s);
+    }
     let gap = if narrow { 20.0 } else { 36.0 };
     let view = Rect::new(
         m.x,
@@ -501,6 +522,13 @@ fn report_line(f: &mut Frame, r: Rect, s: &mut State) {
 
 // ── Drawn with friends, In the cloud ──
 
+/// The buttons that start or join a session.
+const TOGETHER: &str = "Live collaboration";
+
+fn together_on(s: &State) -> bool {
+    crate::shell::features::on(&s.settings, crate::shell::features::TOGETHER)
+}
+
 /// A row's heading's height, and a tile's.
 const SECTION_HEAD: f32 = 44.0;
 const TILE_H: f32 = 196.0;
@@ -650,8 +678,8 @@ fn empty_tile(f: &mut Frame, name: &str, tr: Rect, title: &str, text: &str, butt
 const FRIENDS_ICON: &str = "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M2 21c0-4 3-6 7-6s7 2 7 6 M17 11a3 3 0 1 0 0-6 M19 15c2 .6 3 2.4 3 6";
 const CLOUD_ICON: &str = "M7 18a5 5 0 0 1-.5-10A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z";
 
-/// "Drawn with friends": the projects worked on in Live collaboration, who with; else a way to
-/// start drawing together.
+/// "Drawn with friends": the projects worked on in Live collaboration, who with, and a way to
+/// start or join another session; with none yet, a card that says what it's for.
 fn friends_row(
     f: &mut Frame,
     r: Rect,
@@ -674,11 +702,24 @@ fn friends_row(
             tr,
             "Draw with friends",
             "Start a session and send its invite: you draw on one canvas at once, each on your own layers. The projects you draw together show here.",
-            "Live collaboration",
+            TOGETHER,
         ) {
-            s.together.open = true;
+            crate::shell::home::draw_together(s);
         }
         return;
+    }
+    let bw = kit::pill_width(f, TOGETHER);
+    if together_on(s)
+        && kit::pill(
+            f,
+            "hub/home/together-again",
+            Rect::new(r.right() - bw, r.y - 2.0, bw, 36.0),
+            TOGETHER,
+            Kind::Secondary,
+            true,
+        )
+    {
+        crate::shell::home::draw_together(s);
     }
     let recent = s.home.data.clone().unwrap_or_default().recent;
     let now = std::time::SystemTime::now();
@@ -835,5 +876,114 @@ fn cloud_row(
                 None => crate::shell::cloud_ui::open_window(s),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shell::engine::Engine;
+    use crate::shell::features;
+    use krayumi_gpu::NoAtlas;
+    use krayumi_ui::ui::Ui;
+
+    /// `draw` built, then the button called `label` clicked: whether there was one.
+    fn click(s: &mut State, label: &str, mut draw: impl FnMut(&mut Frame, &mut State)) -> bool {
+        krayumi_ui::ui::keep_names(true);
+        let mut ui = Ui::new(1.0);
+        ui.a11y_wanted = true;
+        ui.text.wait_for_fonts();
+        let mut pass = |ui: &mut Ui, s: &mut State| {
+            ui.pass(&mut NoAtlas, 1440.0, 900.0, |f| {
+                draw(f, s);
+            });
+        };
+        pass(&mut ui, s);
+        let Some(r) = ui
+            .nodes()
+            .iter()
+            .find(|n| n.name == label && n.rect.w > 0.0)
+            .map(|n| n.rect)
+        else {
+            return false;
+        };
+        ui.pointer_moved(r.x + r.w / 2.0, r.y + r.h / 2.0);
+        ui.pointer_button(true);
+        pass(&mut ui, s);
+        ui.pointer_button(false);
+        pass(&mut ui, s);
+        true
+    }
+
+    fn home() -> State {
+        let mut s = State::blank(crate::settings::Settings::default());
+        s.home.show();
+        s
+    }
+
+    fn row(list: Vec<crate::drawn_together::Entry>) -> impl FnMut(&mut Frame, &mut State) {
+        move |f, s| {
+            let r = Rect::new(40.0, 40.0, 1200.0, SECTION_HEAD + TILE_H);
+            friends_row(f, r, s, &list, false);
+        }
+    }
+
+    /// Each way in from Home (the top, beside the projects drawn with friends, and the card
+    /// when there are none) ends with a canvas and the session's window over it. The card used
+    /// to open a window the start page never draws, and went once you'd drawn with someone.
+    #[test]
+    fn home_always_has_a_way_to_draw_together_that_opens_its_window() {
+        let drawn = vec![crate::drawn_together::Entry {
+            path: "/p/a.krayumi".into(),
+            name: "A".into(),
+            with: vec!["Ana".into()],
+            at: 1,
+        }];
+        let top = |f: &mut Frame, s: &mut State| {
+            build(f, Rect::new(0.0, 0.0, 1440.0, 900.0), s);
+        };
+        for (what, n) in [("the top", 0), ("the row", 1), ("the empty card", 2)] {
+            let mut s = home();
+            let there = match n {
+                0 => click(&mut s, TOGETHER, top),
+                1 => click(&mut s, TOGETHER, row(drawn.clone())),
+                _ => click(&mut s, TOGETHER, row(Vec::new())),
+            };
+            assert!(there, "{what}: a button");
+            let mut e = Engine::new(64, 64);
+            for a in std::mem::take(&mut s.actions) {
+                e.apply(&mut s, &a);
+            }
+            assert!(!s.home.shown, "{what}: a canvas to draw on");
+            assert!(s.together.open, "{what}: the session's window");
+        }
+    }
+
+    /// Asked from Home with unsaved work open behind it: "Save first?" cancelled stays on
+    /// Home, and the session's window doesn't turn up later by itself.
+    #[test]
+    fn save_first_cancelled_forgets_the_session_window() {
+        let mut s = home();
+        let mut e = Engine::new(64, 64);
+        s.project.unsaved = true;
+        crate::shell::home::draw_together(&mut s);
+        for a in std::mem::take(&mut s.actions) {
+            e.apply(&mut s, &a);
+        }
+        assert!(s.home.shown && s.project.asking.is_some(), "it asks first");
+        e.apply(&mut s, &Action::File(files::CONFIRM_CANCEL.into()));
+        assert!(s.home.shown && !s.together.open);
+    }
+
+    /// Someone who turned the extra off isn't shown its buttons; the card is still a way in,
+    /// and turns it on (its window hangs from the header's button).
+    #[test]
+    fn turned_off_its_buttons_go_and_the_card_turns_it_on() {
+        let mut s = home();
+        features::set(&mut s.settings, features::TOGETHER, false);
+        let entry = crate::drawn_together::Entry::default();
+        assert!(!click(&mut s, TOGETHER, row(vec![entry])));
+        assert!(click(&mut s, TOGETHER, row(Vec::new())));
+        assert!(together_on(&s));
     }
 }

@@ -984,6 +984,18 @@ fn video_folded(s: &State) -> bool {
 /// The start page's value keeping Animation and video open for someone only here to draw.
 const VIDEO_OPEN: &str = "home/new/video-open";
 
+/// Live collaboration from the start page: a new HD canvas, then the session's window over it
+/// (Host, or Join with a code). The window is the studio's, so there has to be a canvas; its
+/// button in the header is what it hangs from, so the extra is turned on if it was off.
+pub fn draw_together(s: &mut State) {
+    use crate::shell::{engine::together::ops, features};
+    features::set(&mut s.settings, features::TOGETHER, true);
+    // (the action opens it, or closes one already open)
+    s.together.open = false;
+    s.actions.push(TEMPLATES[0].action());
+    s.actions.push(Action::Other(ops::OPEN.into()));
+}
+
 fn section(f: &mut Frame, x: f32, y: f32, text: &str) {
     let l = f.lay_out(text, &Style::body(15.0, subtle()).weight(700), None);
     f.put_text(&l, x, y + (SECTION_H - l.height) / 2.0);
@@ -1005,11 +1017,7 @@ fn new_card(f: &mut Frame, r: Rect, s: &mut State) {
             Kind::Ghost,
             true,
         ) {
-            // (a new HD canvas, then the session's dialog: Host, or Join with a code)
-            s.actions.push(TEMPLATES[0].action());
-            s.actions.push(Action::Other(
-                crate::shell::engine::together::ops::OPEN.into(),
-            ));
+            draw_together(s);
         }
     }
     let (per_row, tw) = new_grid(r.w);

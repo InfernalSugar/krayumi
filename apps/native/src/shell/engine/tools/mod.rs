@@ -1832,6 +1832,7 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 if paste_floating(e, s) {
                     s.tool = Tool::Transform;
                     s.tooling.memo.transform_asked = true;
+                    put_down_for_others(e, s);
                 }
             }
         }
@@ -1844,6 +1845,7 @@ fn apply_named(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                 if paste_floating(e, s) {
                     s.tool = Tool::Transform;
                     s.tooling.memo.transform_asked = true;
+                    put_down_for_others(e, s);
                 }
             }
         }
@@ -2921,6 +2923,16 @@ pub fn import_picture(e: &mut Engine, s: &mut State, name: &str, w: u32, h: u32,
     });
     s.tool = Tool::Transform;
     s.tooling.memo.transform_asked = true;
+    put_down_for_others(e, s);
+}
+
+/// Drawing together, a paste is on its layer at once (then moved as anything on a layer
+/// is): floating, only this person would see it until they press Enter.
+fn put_down_for_others(e: &mut Engine, s: &mut State) {
+    if e.together.live() && e.together.synced() && e.tools.pasting {
+        xf_commit(e, s);
+        xf_show(e, s);
+    }
 }
 
 /// A new layer above the active one, named `name`, made the active one.
