@@ -50,6 +50,55 @@ keywords = [
 ]
 
 [[feature]]
+id = "together.frames"
+title = "Animating together"
+area = "together"
+summary = "While drawing together, everyone can be on their own frame. The timeline shows who is where, and you can go to someone's frame or follow them."
+show = "region/strip"
+way = [
+  "Live collaboration",
+  "Host or join",
+  "The Together row, under the timeline's frame numbers",
+]
+demo = "frames-together"
+about = [
+  "It's one animation, and each person looks at the frame they like. Go to the next frame and only you go; what you draw there goes on that frame for everyone.",
+  "The Together row under the frame numbers has each person's name, in their colour, at the frame they're on. Someone in another cut is at the right edge, with the cut's name. In the Draw workspace, a dot on a drawing says who's on it.",
+  "You see someone's pen and their strokes as they draw only when their drawing shows on your frame: on the same frame, or on another one the same drawing is held over.",
+]
+how = [
+  "Click a name in the Together row to go to that person's frame.",
+  "Right-click a name (or press Follow in the Live collaboration window) to follow them: you go along as they move. Press Stop, or move to another frame yourself, to stop.",
+  "To see everyone's drawings in the onion skin, right by yours, open the onion skin's settings and turn on Everyone's drawings.",
+]
+uses = [
+  "One person draws the keys while another fills in between them.",
+  "Showing someone your animation frame by frame: they follow you.",
+]
+notes = [
+  "Someone with an older Krayumi has no name in the row: their version doesn't say where they are.",
+  "You're not moved in the middle of a stroke.",
+]
+tips = [
+  "Follow someone while they explain, then move to any frame to go on with your own.",
+]
+practice = "Open Live collaboration, where Go and Follow are beside each person once someone joins."
+related = [
+  "together",
+  "anim.onion",
+  "anim.timeline",
+]
+keywords = [
+  "follow",
+  "same frame",
+  "other frame",
+  "where is everyone",
+  "names on the timeline",
+  "jump to",
+  "everyone's drawings",
+]
+
+[[feature]]
 id = "together.rooms"
 title = "Rooms that stay online"
 area = "together"

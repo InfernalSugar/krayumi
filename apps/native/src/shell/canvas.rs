@@ -848,6 +848,8 @@ fn corner(s: &State) -> String {
             let mut t = format!("Onion skin: {} before · {} after", o.before, o.after);
             if o.all_layers() {
                 t.push_str(" · every layer");
+            } else if s.together.everyones && s.together.live() {
+                t.push_str(" · everyone’s");
             }
             if o.keys_only {
                 t.push_str(" · keys");

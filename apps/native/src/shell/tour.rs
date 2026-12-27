@@ -2977,6 +2977,13 @@ fn practice_review() -> Vec<Step> {
             "The Live collaboration button is at the top right of the window.",
         ),
         task(
+            "Animating together",
+            "Open Live collaboration: once someone's there, Go and Follow are beside their name.",
+            Wait::Together,
+            "together.frames",
+            "Their names are on the timeline too, at the frame each is on.",
+        ),
+        task(
             "A room that stays online",
             "Open Live collaboration, where a session you host can be kept online.",
             Wait::Together,

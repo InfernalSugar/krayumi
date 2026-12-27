@@ -12,7 +12,7 @@ use krayumi_ui::text::Style;
 use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::together::{Row, member_colour, ops};
-use crate::shell::kit::POPOVER_RADIUS;
+use crate::shell::kit::{POPOVER_RADIUS, pill};
 use crate::state::{Action, State};
 
 // (the theme's colours: light or dark, as Settings says)
@@ -237,8 +237,11 @@ pub(crate) fn qr_cells(text: &str, r: Rect) -> Vec<Rect> {
         .collect()
 }
 
+/// A person's row in the dialog: their name, where they are, going there and following.
+const MEMBER_ROW: f32 = 34.0;
+
 fn members_h(n: usize) -> f32 {
-    (n.min(8) as f32) * 22.0
+    (n.min(8) as f32) * MEMBER_ROW
 }
 
 /// One layer row's height: its line, and a line per ask and for who else draws.
@@ -411,8 +414,9 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
     small(f, &format!("Here now ({})", here.len()), t.ink, 18.0);
     let r = f.alloc(0.0, members_h(here.len()));
     for (i, m) in here.iter().take(8).enumerate() {
-        let y = r.y + i as f32 * 22.0;
-        f.put(Quad::rect(r.x, y + 5.0, 12.0, 12.0, member_colour(&m.id)).radius(6.0));
+        let row = Rect::new(r.x, r.y + i as f32 * MEMBER_ROW, r.w, MEMBER_ROW);
+        let cy = row.y + row.h / 2.0;
+        f.put(Quad::rect(row.x, cy - 6.0, 12.0, 12.0, member_colour(&m.id)).radius(6.0));
         let name = if m.name.trim().is_empty() {
             "Someone"
         } else {
@@ -421,12 +425,59 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         let you = if m.id == info.me.id { " (you)" } else { "" };
         // (a subscriber: the supporter badge, S17-T12)
         let badge = if m.badge { "  ♥ Supporter" } else { "" };
+        // where they are, and to there; along with them as they move
+        let there = s.together.people.iter().find(|p| p.id == m.id);
+        let mut right = row.right();
+        if let Some(p) = there.filter(|p| p.at.is_some()) {
+            let followed = s.together.follow.as_ref() == Some(&p.id);
+            let (label, op) = if followed {
+                ("Stop", ops::UNFOLLOW.to_string())
+            } else {
+                ("Follow", format!("{}{}", ops::FOLLOW, p.id))
+            };
+            let w = 68.0;
+            let b = Rect::new(right - w, cy - 14.0, w, 28.0);
+            let kind = if followed {
+                Kind::Primary
+            } else {
+                Kind::Secondary
+            };
+            if pill(
+                f,
+                &format!("together/follow/{}", p.id),
+                b,
+                label,
+                kind,
+                true,
+            ) {
+                actions.push(Action::Other(op));
+            }
+            let w = 52.0;
+            let b = Rect::new(b.x - 6.0 - w, b.y, w, 28.0);
+            if pill(
+                f,
+                &format!("together/go/{}", p.id),
+                b,
+                "Go",
+                Kind::Secondary,
+                true,
+            ) {
+                actions.push(Action::Other(format!("{}{}", ops::GO_TO, p.id)));
+            }
+            right = b.x - 8.0;
+        }
+        let start = f.here();
         let l = f.lay_out(
             &format!("{name}{you}{badge}"),
             &Style::body(13.0, t.ink).weight(600),
             None,
         );
-        f.put_text(&l, r.x + 20.0, y + (22.0 - l.height) / 2.0);
+        f.put_text(&l, row.x + 20.0, cy - l.height / 2.0);
+        if let Some(p) = there {
+            let w = f.lay_out(&p.place(s), &Style::body(12.0, subtle()), None);
+            f.put_text(&w, row.x + 20.0 + l.width + 8.0, cy - w.height / 2.0);
+        }
+        f.clip_from(start, Rect::new(row.x, row.y, right - row.x, row.h));
     }
     if let Some(w) = s.together.way {
         small(f, &way_note(&w), subtle(), 0.0);
@@ -612,6 +663,14 @@ pub fn canvas(f: &mut Frame, outer: Rect, s: &mut State) {
     let card = outer.inset(12.0);
     let t = f.theme();
     for c in s.together.cursors.clone() {
+        // (only on the same frame, or while they draw on what's shown here)
+        if s.together
+            .people
+            .iter()
+            .any(|p| p.id == c.id && !p.with_you)
+        {
+            continue;
+        }
         let (x, y) = s.view.to_screen(card, c.x, c.y);
         if !card.contains(x, y) {
             continue;
@@ -623,11 +682,41 @@ pub fn canvas(f: &mut Frame, outer: Rect, s: &mut State) {
         f.put(Quad::rect(x + 8.0, y + 6.0, w, h, c.colour).radius(h / 2.0));
         f.put_text(&l, x + 15.0, y + 9.0);
     }
-    chat(f, card, s);
+    let above = chat(f, card, s);
+    following(f, above, s);
 }
 
-/// The chat: a small card in the canvas's corner; its button shows unread messages.
-fn chat(f: &mut Frame, card: Rect, s: &mut State) {
+/// Whom this person follows, just above the chat, and stopping it.
+fn following(f: &mut Frame, chat: Rect, s: &mut State) {
+    let Some(p) = s
+        .together
+        .follow
+        .as_ref()
+        .and_then(|id| s.together.people.iter().find(|p| p.id == *id))
+        .cloned()
+    else {
+        return;
+    };
+    let text = format!("Following {} · {}", p.name, p.place(s));
+    let l = f.lay_out(&text, &Style::body(13.0, [1.0; 4]).weight(700), Some(360.0));
+    let (w, h) = (l.width + 16.0 + 12.0 + 64.0 + 6.0, 40.0);
+    let r = Rect::new(chat.right() - w, chat.y - 8.0 - h, w, h);
+    let mut stop = false;
+    f.overlay(|f| {
+        f.block(r);
+        f.put(Quad::rect(r.x, r.y, r.w, r.h, p.colour).radius(h / 2.0));
+        f.put_text(&l, r.x + 16.0, r.y + (h - l.height) / 2.0);
+        let b = Rect::new(r.right() - 6.0 - 64.0, r.y + 6.0, 64.0, 28.0);
+        stop = pill(f, "together/unfollow", b, "Stop", Kind::Secondary, true);
+    });
+    if stop {
+        s.actions.push(Action::Other(ops::UNFOLLOW.into()));
+    }
+}
+
+/// The chat: a small card in the canvas's corner; its button shows unread messages. Where
+/// it is.
+fn chat(f: &mut Frame, card: Rect, s: &mut State) -> Rect {
     let t = f.theme();
     let open = s.together.chat_open;
     let n = s.together.chat.len().min(CHAT_LINES);
@@ -703,6 +792,7 @@ fn chat(f: &mut Frame, card: Rect, s: &mut State) {
         }
     });
     s.actions.extend(actions);
+    r
 }
 
 #[cfg(test)]

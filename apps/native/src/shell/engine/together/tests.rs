@@ -2079,3 +2079,246 @@ fn a_room_keeps_the_project_between_sessions() {
     super::leave(&mut ben.e, &mut ben.s, None);
     room.close().unwrap();
 }
+
+/// Presses the pen and draws part of a stroke, without lifting it.
+fn half_a_stroke(a: &mut App, y: f32) {
+    a.s.tool = Tool::Brush;
+    let at = |x: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    a.e.pointer(&mut a.s, Phase::Down, at(300.0, 0));
+    for i in 1..40 {
+        a.e.pointer(&mut a.s, Phase::Move, at(300.0 + i as f32 * 8.0, i * 4));
+    }
+}
+
+fn lift(a: &mut App, y: f32) {
+    a.e.pointer(
+        &mut a.s,
+        Phase::Up,
+        Sample {
+            x: 620.0,
+            y,
+            pressure: 0.8,
+            tilt: (0.0, 0.0),
+            ms: 170,
+        },
+    );
+}
+
+/// Two blank frames of the layer this app draws on, well apart: a stroke on one starts a
+/// drawing of its own there.
+fn frame_apart(a: &App) -> (u32, u32) {
+    let t = &a.s.sheet.tracks[a.s.active_layer];
+    let free: Vec<u32> = (0..a.s.frames).filter(|f| t.drawing_at(*f) == 0).collect();
+    let far = *free.last().expect("a blank frame on their own layer");
+    let near = *free.first().unwrap();
+    assert!(far > near + 4, "two blank frames well apart: {free:?}");
+    (near, far)
+}
+
+/// Someone on another frame: their stroke isn't seen here as they draw it, nor their
+/// cursor; both are on their frame, and the finished drawing is there for everyone.
+#[test]
+fn strokes_and_cursors_show_only_on_their_own_frame() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    let (here, there) = frame_apart(&guest);
+    host.s.actions.push(Action::GoToFrame(here));
+    guest.s.actions.push(Action::GoToFrame(there));
+    until(
+        &mut [&mut host, &mut guest],
+        20,
+        "each knows where the other is",
+        |a| {
+            a[0].s.together.people.first().and_then(|p| p.at) == Some((0, 0, there))
+                && a[1].s.together.people.first().and_then(|p| p.at) == Some((0, 0, here))
+        },
+    );
+    assert!(!host.s.together.people[0].with_you, "not on this frame");
+    let before = host.picture();
+    let w = host.e.painter.width() as usize;
+
+    half_a_stroke(&mut guest, 700.0);
+    until(&mut [&mut host, &mut guest], 20, "the live stroke", |a| {
+        a[0].e.together.stats.edits.iter().any(|x| x.kind == "live")
+    });
+    settle(&mut [&mut host, &mut guest], 150);
+    assert_eq!(
+        differ(&before, &host.picture(), w).0,
+        0,
+        "their stroke isn't on this frame"
+    );
+    assert!(!host.s.together.people[0].with_you);
+
+    // over to their frame while they draw: there it is, and their cursor with it
+    host.s.actions.push(Action::GoToFrame(there));
+    settle(&mut [&mut host, &mut guest], 150);
+    let with = host.picture();
+    assert!(host.s.together.people[0].with_you);
+    host.s.actions.push(Action::GoToFrame(here));
+    settle(&mut [&mut host, &mut guest], 150);
+    assert_eq!(differ(&before, &host.picture(), w).0, 0, "and gone again");
+
+    // finished: on their frame, for both
+    lift(&mut guest, 700.0);
+    settle(&mut [&mut host, &mut guest], 300);
+    assert_eq!(differ(&before, &host.picture(), w).0, 0);
+    host.s.actions.push(Action::GoToFrame(there));
+    settle(&mut [&mut host, &mut guest], 100);
+    same(&mut host, &mut guest, "the drawing is on their frame");
+    assert!(
+        differ(&before, &with, w).0 > 0,
+        "it was seen there as it was drawn"
+    );
+}
+
+/// A drawing held over several frames shows on all of them, so a stroke on it does too.
+#[test]
+fn a_stroke_on_a_held_drawing_shows_on_every_frame_its_held() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    let (at, _) = frame_apart(&guest);
+    guest.s.actions.push(Action::GoToFrame(at));
+    settle(&mut [&mut host, &mut guest], 50);
+    guest.stroke(700.0);
+    settle(&mut [&mut host, &mut guest], 100);
+    for _ in 0..2 {
+        guest.s.actions.push(Action::Other(
+            crate::shell::engine::frames::ops::HOLD_LONGER.into(),
+        ));
+        settle(&mut [&mut host, &mut guest], 100);
+    }
+    let own = guest.s.sheet.tracks[guest.s.active_layer].layer;
+    let lid = guest.e.together.lid_of(own).unwrap().clone();
+    until(&mut [&mut host, &mut guest], 20, "held there too", |a| {
+        let l = a[0]
+            .e
+            .together
+            .view
+            .ids
+            .iter()
+            .find(|(k, _)| *k == lid)
+            .map(|x| x.1);
+        a[0].s.sheet.tracks.iter().any(|t| {
+            Some(t.layer) == l && t.drawing_at(at) != 0 && t.drawing_at(at) == t.drawing_at(at + 1)
+        })
+    });
+    host.s.actions.push(Action::GoToFrame(at + 1));
+    settle(&mut [&mut host, &mut guest], 150);
+    let w = host.e.painter.width() as usize;
+    let before = host.picture();
+    half_a_stroke(&mut guest, 400.0);
+    let t = Instant::now();
+    while differ(&before, &host.picture(), w).0 == 0 {
+        assert!(
+            t.elapsed() < Duration::from_secs(SAME_WITHIN),
+            "their stroke on the drawing held here shows as it's drawn"
+        );
+        host.tick();
+        guest.tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    host.tick();
+    assert!(
+        host.s.together.people[0].with_you,
+        "and their cursor, while they draw it"
+    );
+    lift(&mut guest, 400.0);
+    settle(&mut [&mut host, &mut guest], 200);
+}
+
+/// Going to someone's frame, following them, and going one's own way again.
+#[test]
+fn going_to_someone_and_following_them() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    let (ana, ben) = (host.e.together.me.clone(), guest.e.together.me.clone());
+    let act = |a: &mut App, op: &str, who: &str| {
+        a.s.actions.push(Action::Other(format!("{op}{who}")));
+    };
+    let knows = |a: &App, f: u32| a.s.together.people.first().and_then(|p| p.at) == Some((0, 0, f));
+    guest.s.actions.push(Action::GoToFrame(5));
+    until(&mut [&mut host, &mut guest], 20, "Ben's place", |a| {
+        knows(a[0], 5)
+    });
+    act(&mut host, ops::GO_TO, &ben);
+    settle(&mut [&mut host, &mut guest], 50);
+    assert_eq!(host.s.frame, 5, "there");
+    assert_eq!(host.s.together.follow, None, "only once");
+
+    act(&mut host, ops::FOLLOW, &ben);
+    for f in [2, 8] {
+        guest.s.actions.push(Action::GoToFrame(f));
+        until(&mut [&mut host, &mut guest], 20, "along with Ben", |a| {
+            a[0].s.frame == f
+        });
+    }
+    // Ben following Ana back would have them chase each other: he's told
+    settle(&mut [&mut host, &mut guest], 200);
+    act(&mut guest, ops::FOLLOW, &ana);
+    settle(&mut [&mut host, &mut guest], 50);
+    assert_eq!(guest.s.together.follow, None);
+    assert!(guest.s.together.note.is_some(), "and told why");
+
+    // not in the middle of a stroke
+    let own = host
+        .s
+        .together
+        .access
+        .iter()
+        .position(|x| x.as_ref().is_some_and(|x| x.mine))
+        .unwrap();
+    host.s.active_layer = own;
+    settle(&mut [&mut host, &mut guest], 50);
+    half_a_stroke(&mut host, 300.0);
+    guest.s.actions.push(Action::GoToFrame(3));
+    settle(&mut [&mut host, &mut guest], 250);
+    assert_eq!(host.s.frame, 8, "the stroke ends where it began");
+    lift(&mut host, 300.0);
+    until(&mut [&mut host, &mut guest], 20, "then on", |a| {
+        a[0].s.frame == 3
+    });
+
+    // moving by hand: on her own again
+    host.s.actions.push(Action::GoToFrame(0));
+    settle(&mut [&mut host, &mut guest], 100);
+    assert_eq!(host.s.together.follow, None);
+    guest.s.actions.push(Action::GoToFrame(6));
+    until(&mut [&mut host, &mut guest], 20, "Ben's place", |a| {
+        knows(a[0], 6)
+    });
+    assert_eq!(host.s.frame, 0, "she stays");
+
+    // he leaves: no one to follow, no name left
+    act(&mut host, ops::FOLLOW, &ben);
+    settle(&mut [&mut host, &mut guest], 50);
+    guest.s.actions.push(Action::Other(ops::LEAVE.into()));
+    until(&mut [&mut host, &mut guest], 20, "Ben gone", |a| {
+        a[0].s.together.people.is_empty()
+    });
+    assert_eq!(host.s.together.follow, None);
+}
+
+/// The onion skin with everyone's drawings: the others' layers too, not one's own others.
+#[test]
+fn the_onion_skin_shows_everyones_drawings() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = host_and_guest();
+    let entries = |a: &App| crate::shell::engine::frames::onion_entries(&a.s).len() / 3;
+    let (near, _) = frame_apart(&guest);
+    guest.s.actions.push(Action::GoToFrame(near));
+    guest.s.onion = true;
+    settle(&mut [&mut host, &mut guest], 100);
+    assert_eq!(entries(&guest), 0, "nothing of his own yet");
+    guest.s.together.everyones = true;
+    assert!(entries(&guest) > 0, "Ana's drawings before and after");
+    // (left the session: only his own again)
+    guest.s.actions.push(Action::Other(ops::LEAVE.into()));
+    guest.tick();
+    assert_eq!(entries(&guest), 0);
+}
