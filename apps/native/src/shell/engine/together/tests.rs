@@ -284,7 +284,39 @@ fn settle(apps: &mut [&mut App], ms: u64) {
 }
 
 fn host_and_guest() -> (App, App) {
+    share(App::new("Ana"))
+}
+
+/// As [`host_and_guest`], with a short animation to share: one of Ana's layers has a drawing
+/// held for a dozen frames, then another.
+fn animating_together() -> (App, App) {
+    use crate::shell::engine::frames::ops as fops;
     let mut host = App::new("Ana");
+    let li = host.s.active_layer;
+    host.stroke(500.0);
+    host.tick();
+    for _ in 0..11 {
+        host.s.actions.push(Action::Other(fops::HOLD_LONGER.into()));
+        host.tick();
+    }
+    host.s.actions.push(Action::NewDrawing);
+    host.tick();
+    host.stroke(300.0);
+    host.tick();
+    host.s.actions.push(Action::GoToFrame(0));
+    host.tick();
+    let t = &host.s.sheet.tracks[li];
+    assert!(
+        host.s.frames >= 12 && t.drawings().len() == 2,
+        "a cut to share: {} frames, {:?}",
+        host.s.frames,
+        t.cels
+    );
+    share(host)
+}
+
+/// `host` hosts, and Ben joins.
+fn share(mut host: App) -> (App, App) {
     host.e.together.auto = Some(Start::Host);
     until(&mut [&mut host], 20, "hosting", |a| {
         a[0].s.together.info.is_some() && a[0].e.together.synced()
@@ -2126,7 +2158,7 @@ fn frame_apart(a: &App) -> (u32, u32) {
 #[test]
 fn strokes_and_cursors_show_only_on_their_own_frame() {
     let _one = one_at_a_time();
-    let (mut host, mut guest) = host_and_guest();
+    let (mut host, mut guest) = animating_together();
     let (here, there) = frame_apart(&guest);
     host.s.actions.push(Action::GoToFrame(here));
     guest.s.actions.push(Action::GoToFrame(there));
@@ -2181,7 +2213,7 @@ fn strokes_and_cursors_show_only_on_their_own_frame() {
 #[test]
 fn a_stroke_on_a_held_drawing_shows_on_every_frame_its_held() {
     let _one = one_at_a_time();
-    let (mut host, mut guest) = host_and_guest();
+    let (mut host, mut guest) = animating_together();
     let (at, _) = frame_apart(&guest);
     guest.s.actions.push(Action::GoToFrame(at));
     settle(&mut [&mut host, &mut guest], 50);
@@ -2236,7 +2268,7 @@ fn a_stroke_on_a_held_drawing_shows_on_every_frame_its_held() {
 #[test]
 fn going_to_someone_and_following_them() {
     let _one = one_at_a_time();
-    let (mut host, mut guest) = host_and_guest();
+    let (mut host, mut guest) = animating_together();
     let (ana, ben) = (host.e.together.me.clone(), guest.e.together.me.clone());
     let act = |a: &mut App, op: &str, who: &str| {
         a.s.actions.push(Action::Other(format!("{op}{who}")));
@@ -2308,7 +2340,7 @@ fn going_to_someone_and_following_them() {
 #[test]
 fn the_onion_skin_shows_everyones_drawings() {
     let _one = one_at_a_time();
-    let (mut host, mut guest) = host_and_guest();
+    let (mut host, mut guest) = animating_together();
     let entries = |a: &App| crate::shell::engine::frames::onion_entries(&a.s).len() / 3;
     let (near, _) = frame_apart(&guest);
     guest.s.actions.push(Action::GoToFrame(near));
