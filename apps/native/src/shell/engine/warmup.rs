@@ -1,7 +1,7 @@
 //! The warm-up (M6-T07, #627): a short scored routine before you draw. A few timed rounds
 //! picked from the warm-up drills (lines, curves, circles, ellipses, squares from every
 //! angle, line weight, hatching, scribbled values, a gesture), played one after another in a drill tab of their own: each round is scored
-//! when its time is up, and the next one comes by itself. At the end, a one-line summary
+//! when you press Done (or its time is up, with Timed rounds on), and Next brings the next. At the end, a one-line summary
 //! against last week, the weekly trend and the days in a row; the tab is thrown away
 //! unless you keep it.
 //!
@@ -35,8 +35,6 @@ pub const ID: &str = "warm-up";
 pub const PREFIX: &str = "warm-up:";
 /// A round's time when its drill has none of its own.
 pub const ROUND_SECS: u32 = 40;
-/// How long a scored round shows before the next one comes.
-pub const SHOW_MS: u128 = 4000;
 /// The most drills one warm-up uses.
 const MOST_DRILLS: usize = 6;
 

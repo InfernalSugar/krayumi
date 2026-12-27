@@ -2590,7 +2590,7 @@ wait 300
 say Ellipses next, loose and confident
 stroke 1200 260,60 320,90 270,130 200,100 230,60 262,60
 wait 300
-say Then angles: the next round comes by itself
+say Then angles: press Next when you've read your score
 line 500 60,190 150,140
 line 500 200,190 320,150
 wait 700

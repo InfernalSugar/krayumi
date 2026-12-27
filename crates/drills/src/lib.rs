@@ -8,6 +8,7 @@
 // (the website's targets use 6.283 and 6.28 where τ would do: kept, so the targets match)
 #![allow(clippy::approx_constant)]
 
+pub mod edges;
 pub mod js;
 pub mod lessons;
 #[cfg(feature = "render")]

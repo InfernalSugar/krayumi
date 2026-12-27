@@ -7,9 +7,12 @@
 //!   mean distance), over the dots' distance;
 //! - **angle error:** degrees between the stroke's least-squares direction and the target's;
 //! - **taper:** how the stroke's pressure drops from the thick end to the thin one.
+//!
+//! Squares, boxes, circles and flowing curves are scored on their lines ([`crate::edges`]).
 
 use grader::{GradeOptions, Gray, ScoreCurve, Stroke, StrokePoint, Weights};
 
+use crate::edges::{self, EdgeMetrics};
 use crate::svg::Pt;
 use crate::{Drill, Target};
 
@@ -265,6 +268,8 @@ pub struct RoundResult {
     /// 0–1, from the strokes (None: no strokes)
     pub line_confidence: Option<f64>,
     pub line: Option<LineMetrics>,
+    /// a drawing of several lines: how they came out
+    pub edges: Option<EdgeMetrics>,
     /// the grade, for the tips (None: a blank drawing)
     pub grade: Option<grader::Grade>,
 }
@@ -306,6 +311,39 @@ fn downscale(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<u8> 
     out
 }
 
+/// How near the drawing's lights and darks are to the answer's, 0–1: both seen a little out
+/// of focus (hatching and scribbles read as the grey they make), over the shapes the answer
+/// has and whatever was drawn. The grader compares patterns: four cells of one flat black
+/// pass there for four steps of grey.
+pub fn tone_match(drawing: &[u8], answer: &[u8], w: usize, h: usize) -> f64 {
+    const CELL: usize = 20;
+    let (mut sum, mut n) = (0.0, 0.0);
+    for y0 in (0..h).step_by(CELL) {
+        for x0 in (0..w).step_by(CELL) {
+            let (mut d, mut a, mut k) = (0u64, 0u64, 0u64);
+            for y in y0..(y0 + CELL).min(h) {
+                for x in x0..(x0 + CELL).min(w) {
+                    d += drawing[y * w + x] as u64;
+                    a += answer[y * w + x] as u64;
+                    k += 1;
+                }
+            }
+            let (d, a) = (d as f64 / k as f64, a as f64 / k as f64);
+            if d < 248.0 || a < 248.0 {
+                sum += (d - a).abs() / 255.0;
+                n += 1.0;
+            }
+        }
+    }
+    if n == 0.0 {
+        return 0.0;
+    }
+    from_tolerance(sum / n, 0.05, 0.36)
+}
+
+/// Share of a light-and-dark round from [`tone_match`] (the rest is the grader).
+pub const TONE_SHARE: f64 = 0.6;
+
 /// Scores one round: blind drills on line confidence alone; line drills the grader blended
 /// with the line maths; the rest the grader's fundamentals score with the drill's weights.
 /// `drawing` and `answer` are grey pictures `w` × `h` (the answer as `to_gray` reads its
@@ -324,9 +362,13 @@ pub fn grade_round(
         grader_score: 1.0,
         line_confidence: None,
         line: None,
+        edges: None,
         grade: None,
     };
-    if !strokes.iter().any(|s| !s.eraser) || drawing.len() != w * h || answer.len() != w * h {
+    // (ink on the paper is a drawing, whatever made it: Fill, a shape or a selection leave
+    // no strokes)
+    let inked = drawing.iter().filter(|v| **v < 240).count() >= 12;
+    if !inked || drawing.len() != w * h || answer.len() != w * h {
         return blank;
     }
     let weights = drill.weights.map(|v| Weights {
@@ -411,19 +453,46 @@ pub fn grade_round(
             grader_score,
             line_confidence,
             line: None,
+            edges: None,
             grade: Some(g),
         };
     }
-    let line = if drill.kind == "lines" {
+    // one line with a target of its own; or several, each followed on the paper
+    let single = drill.kind == "lines"
+        && (target.segment.is_some() || target.angle.is_some() || target.taper.is_some());
+    let line = if single {
         line_metrics(strokes, target)
     } else {
         None
     };
+    let edges = (!single && ["lines", "boxes", "ellipses"].contains(&drill.kind.as_str()))
+        .then(|| {
+            let marked = target.guide.is_some();
+            edges::measure(drawing, w, h, &edges::lines_of(&target.answer), marked)
+        })
+        .flatten();
+    let score = match &edges {
+        Some(m) => {
+            // (drawn by eye, with nothing on the canvas to aim for: how much it looks like the
+            // target counts too)
+            let share = if target.guide.is_some() { 1.0 } else { 0.5 };
+            let s = share * (1.0 + 9.0 * m.score) + (1.0 - share) * grader_score;
+            crate::js::round(s.clamp(1.0, 10.0) * 10.0) / 10.0
+        }
+        // (light and dark: the greys themselves as well as their pattern)
+        None if drill.kind == "values" => {
+            let t = 1.0 + 9.0 * tone_match(drawing, answer, w, h);
+            let s = TONE_SHARE * t + (1.0 - TONE_SHARE) * grader_score;
+            crate::js::round(s.clamp(1.0, 10.0) * 10.0) / 10.0
+        }
+        None => round_score(grader_score, line.as_ref()),
+    };
     RoundResult {
-        score: round_score(grader_score, line.as_ref()),
+        score,
         grader_score,
         line_confidence,
         line,
+        edges,
         grade: Some(g),
     }
 }

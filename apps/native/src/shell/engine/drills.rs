@@ -42,6 +42,8 @@ pub const LESSONS_BACK: &str = "Drills: lessons";
 pub const WARM: &str = "Drills: warm up";
 pub const WARM_LENGTH: &str = "Drills: warm length ";
 pub const WARM_WEAK: &str = "Drills: warm weak";
+/// Rounds with a time limit, or none (drills and warm-ups).
+pub const TIMER: &str = "Drills: timer";
 pub const WARM_TOGGLE: &str = "Drills: warm drill ";
 pub const KEEP_IT: &str = "Drills: keep";
 pub const DISCARD: &str = "Drills: discard";
@@ -129,8 +131,8 @@ pub struct Session {
     pub praise: Option<String>,
     /// the canvas to be fitted beside the card (a new round)
     pub fit: bool,
-    /// when the last round was scored (a warm-up moves on by itself)
-    pub scored_at: Option<Instant>,
+    /// its rounds have a time limit (Settings; a picture session's own time always counts)
+    pub timer: bool,
     /// a warm-up: its rounds' drills, and its summary once done
     pub warmup: Option<WarmRun>,
     /// played on real pictures: a picture plan, or a drill meant for one
@@ -202,6 +204,9 @@ impl Session {
     pub fn limit(&self) -> Option<u32> {
         if let Some(p) = self.plan() {
             return p.limit();
+        }
+        if !self.timer {
+            return None;
         }
         let d = drills::drill(&self.id)?;
         match self.warmup {
@@ -425,23 +430,7 @@ pub fn tick(e: &mut Engine, s: &mut State) {
     if timed == Some(true) {
         done(e, s);
     }
-    // a warm-up's (or a gesture session's) scored round shows for a moment, then the next
-    // comes
-    let move_on = s.drills.session.as_ref().is_some_and(|ss| {
-        let show = if ss.warmup.is_some() {
-            Some(warmup::SHOW_MS)
-        } else if ss.plan().is_some_and(pictures::Plan::sketch) {
-            Some(pictures::GESTURE_SHOW_MS)
-        } else {
-            None
-        };
-        show.is_some_and(|ms| {
-            ss.phase == Phase::Scored && ss.scored_at.is_some_and(|t| t.elapsed().as_millis() >= ms)
-        })
-    });
-    if move_on {
-        next(e, s);
-    }
+    // (a scored round stays until Next is pressed: there's time to read it)
     // waiting for a picture: this round's is in, or there won't be one
     let waiting = s.drills.session.as_ref().and_then(|ss| {
         let run = ss.pics.as_ref().filter(|_| ss.phase == Phase::Loading)?;
@@ -539,7 +528,7 @@ pub fn begin(e: &mut Engine, s: &mut State, id: &str, seed: u32) {
         tips: Vec::new(),
         praise: None,
         fit: true,
-        scored_at: None,
+        timer: s.settings.drill_timer,
         warmup: plan.map(|plan| WarmRun {
             plan,
             summary: None,
@@ -666,7 +655,9 @@ fn setup_round(e: &mut Engine, s: &mut State) {
     s.tooling.shape_alts.clear();
     s.tooling.shape_moving = false;
     e.painter.flush();
-    put(e, gl, &guide);
+    // (the guide too on a layer of its own each round: its last marks' pixels, replaced on the
+    // same layer, could stay on the screen, dots of another drill among this one's)
+    fresh_guide_layer(e, s, gl, &guide);
     // (each round on a drawing of its own: a fresh layer, the last one dropped, so no
     // stroke of an earlier round or drill comes back, kept editable or on the GPU)
     let dl = fresh_draw_layer(e, s, dl, n);
@@ -678,9 +669,35 @@ fn setup_round(e: &mut Engine, s: &mut State) {
     s.tool = Tool::Brush;
 }
 
+/// A new guide layer with `rgba` in place of `old`, on top, locked and see-through as it was
+/// (the session told so); `old` drawn over instead if there's no room for one more layer.
+fn fresh_guide_layer(e: &mut Engine, s: &mut State, old: u32, rgba: &[u8]) {
+    let props = e
+        .painter
+        .layers()
+        .iter()
+        .find(|l| l.id == old)
+        .map(|l| l.props.clone());
+    e.painter.set_active_layer(old);
+    let id = e.painter.add_layer(GUIDE_NAME);
+    let (Some(props), true) = (props, id != 0) else {
+        put(e, old, rgba);
+        return;
+    };
+    e.painter.replace_layer_rgba(id, rgba, false);
+    e.painter.set_layer_props(id, props, false);
+    e.painter.delete_layer(old);
+    super::frames::sync(e, s);
+    if let Some(ss) = s.drills.session.as_mut() {
+        ss.guide_layer = id;
+    }
+}
+
 /// A new, empty drawing layer in place of `old` (the session told so); `old` cleared
 /// instead if there's no room for one more layer.
 fn fresh_draw_layer(e: &mut Engine, s: &mut State, old: u32, n: usize) -> u32 {
+    // (right over the old one: under the guide)
+    e.painter.set_active_layer(old);
     let id = e.painter.add_layer(DRAW_NAME);
     if id == 0 {
         put(e, old, &vec![0; n]);
@@ -747,7 +764,6 @@ pub fn done(e: &mut Engine, s: &mut State) {
         ss.tips = tips;
         ss.praise = praise;
         ss.phase = Phase::Scored;
-        ss.scored_at = Some(Instant::now());
         s.drills.rounds_done += 1;
         s.drills.picture_rounds += 1;
         crate::xp::note(crate::challenges::Event::Picture);
@@ -775,6 +791,7 @@ pub fn done(e: &mut Engine, s: &mut State) {
         .as_ref()
         .filter(|_| r.grade.is_some())
         .map(|l| line_feedback(l, ss.target.taper.is_some()));
+    let line_tips = line_tips.or_else(|| r.edges.as_ref().map(edge_feedback));
     let (tips, praise) = match (&r.grade, line_tips) {
         (_, Some(t)) => t,
         (Some(g), None) => {
@@ -803,7 +820,6 @@ pub fn done(e: &mut Engine, s: &mut State) {
     ss.tips = tips;
     ss.praise = praise;
     ss.phase = Phase::Scored;
-    ss.scored_at = Some(Instant::now());
     s.drills.rounds_done += 1;
     if on_picture {
         s.drills.picture_rounds += 1;
@@ -957,6 +973,93 @@ pub(crate) fn line_feedback(
         })
     } else if wobble == 0.0 {
         Some("Lovely straight line.".to_string())
+    } else {
+        None
+    };
+    (tips.into_iter().take(2).map(|t| t.1).collect(), praise)
+}
+
+/// The tips for a drawing of several lines (squares, boxes, circles, curves): what cost it
+/// the most, the two worst; praise when they're clean.
+pub(crate) fn edge_feedback(m: &drills::edges::EdgeMetrics) -> (Vec<Tip>, Option<String>) {
+    let tip = |title: &str, text: String, lesson: &str| Tip {
+        title: title.into(),
+        text,
+        lesson: Some(lesson.into()),
+    };
+    let mut tips: Vec<(f64, Tip)> = Vec::new();
+    let missing = 1.0 - m.coverage;
+    if missing > 0.12 {
+        tips.push((
+            missing * 1.5,
+            tip(
+                "Some of it isn't there",
+                format!(
+                    "About {}% of the lines are missing, or too far off to tell. Check your \
+                     drawing against the target line by line before you press Done.",
+                    (missing * 100.0).round()
+                ),
+                "measuring-with-units",
+            ),
+        ));
+    }
+    if m.extra > 0.12 {
+        tips.push((
+            m.extra,
+            tip(
+                "Lines that don't belong",
+                "Some of what you drew is nowhere near the target. Ghost each line first, \
+                 then draw it once, instead of searching for it on the paper."
+                    .into(),
+                "one-confident-stroke",
+            ),
+        ));
+    }
+    if m.steadiness < 0.75 {
+        tips.push((
+            1.0 - m.steadiness,
+            tip(
+                "Shaky lines",
+                "The lines wobble along the way. Ghost each one a few times over the paper, \
+                 then draw it in one quick stroke from the shoulder: slow lines shake."
+                    .into(),
+                "one-confident-stroke",
+            ),
+        ));
+    }
+    if m.accuracy < 0.75 {
+        tips.push((
+            1.0 - m.accuracy,
+            tip(
+                "Off the mark",
+                format!(
+                    "Your lines are about {} px from where they should be, on average. Aim \
+                     for the next corner with your eyes, not at the tip of the pen.",
+                    m.off_px.round().max(1.0)
+                ),
+                "measuring-with-units",
+            ),
+        ));
+    }
+    if m.ends < 0.75 {
+        tips.push((
+            (1.0 - m.ends) * 0.8,
+            tip(
+                "Open corners",
+                "Some lines stop short of their corners, or miss them. Start right on one dot \
+                 and don't lift until you're on the next."
+                    .into(),
+                "one-confident-stroke",
+            ),
+        ));
+    }
+    tips.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let praise = if tips.is_empty() {
+        Some("Clean, steady lines, right where they should be.".to_string())
+    } else if m.steadiness >= 0.85 {
+        Some("Steady, confident lines.".to_string())
+    } else if m.accuracy >= 0.85 {
+        Some("Everything's in the right place.".to_string())
     } else {
         None
     };
@@ -1123,6 +1226,7 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
         }
         WARM => warm_up(s),
         WARM_WEAK => s.settings.warmup_weak = !s.settings.warmup_weak,
+        TIMER => s.settings.drill_timer = !s.settings.drill_timer,
         n if n.starts_with(WARM_LENGTH) => {
             if let Ok(m) = n[WARM_LENGTH.len()..].trim().parse::<u32>()
                 && warmup::LENGTHS.contains(&m)
@@ -1433,6 +1537,7 @@ mod tests {
         let id = warmup::encode(&["ghosted-lines".into(), "ellipse-pages".into()]);
         let (mut e, mut s) = drill(&id, 5);
         let first = s.drills.session.as_ref().unwrap().draw_layer;
+        let guide = s.drills.session.as_ref().unwrap().guide_layer;
         let layers = e.painter.layers().len();
         // (the drawing layer of the round under way)
         let ink = |e: &Engine, s: &State| {
@@ -1467,6 +1572,12 @@ mod tests {
             "the pen draws on the new one"
         );
         assert_eq!(ink(&e, &s), 0, "the new round starts clear");
+        // the guide's own layer is new too, still over the drawing, locked
+        let gl = s.drills.session.as_ref().unwrap().guide_layer;
+        assert_ne!(gl, guide, "a fresh guide");
+        let at = |id: u32| e.painter.layers().iter().position(|l| l.id == id).unwrap();
+        assert!(at(gl) > at(now), "over the drawing");
+        assert!(e.painter.layers()[at(gl)].props.locked);
         assert!(
             e.painter.layers().iter().all(|l| e
                 .painter
@@ -1482,6 +1593,109 @@ mod tests {
             e.painter.layers().iter().all(|l| l.id != first),
             "nor its layer"
         );
+    }
+
+    /// What the screen shows (the GPU's picture) is the round's own: none of the last drill's
+    /// dots or lines, round after round, with strokes the GPU paints between.
+    #[test]
+    fn nothing_of_the_last_drill_stays_on_screen() {
+        let Ok(gpu) = krayumi_gpu::Gpu::new() else {
+            return;
+        };
+        let gpu = std::rc::Rc::new(gpu);
+        let plan: Vec<String> = [
+            "warm-squares-angles",
+            "two-point-boxes",
+            "line-weight-pressure",
+            "warm-circles",
+            "angle-matching",
+            "warm-flow-curves",
+            "line-weight-pressure",
+        ]
+        .map(String::from)
+        .to_vec();
+        let (mut e, mut s) = drill(&warmup::encode(&plan), 77);
+        let comp = krayumi_gpu::Compositor::new(&gpu, W, H, brush::srgb_table(), 256 << 20)
+            .expect("a compositor");
+        let link = super::super::GpuLink {
+            gpu: gpu.clone(),
+            comp: std::rc::Rc::new(std::cell::RefCell::new(Some(comp))),
+        };
+        e.gpu_link = Some(link.clone());
+        let show = |e: &mut Engine, s: &mut State| {
+            e.tick(s, Instant::now());
+            e.pen_flush();
+            let mut c = link.comp.borrow_mut();
+            let _ = e.picture_gpu(s, &link.gpu, c.as_mut().unwrap());
+            let _ = c.as_mut().unwrap().composite_pending(&link.gpu);
+        };
+        for (i, id) in plan.iter().enumerate() {
+            for _ in 0..3 {
+                show(&mut e, &mut s);
+            }
+            // (the layers as the painter has them, against what's on the screen)
+            let gp = {
+                let mut c = link.comp.borrow_mut();
+                c.as_mut().unwrap().read_back(&link.gpu).expect("read back")
+            };
+            e.gpu_late_now();
+            e.painter.flush();
+            let cp = e.painter.rgba().to_vec();
+            let off = gp
+                .chunks(4)
+                .zip(cp.chunks(4))
+                .filter(|(a, b)| (0..3).any(|k| a[k].abs_diff(b[k]) > 6))
+                .count();
+            assert_eq!(off, 0, "round {i} ({id}): {off} pixels aren't this round's");
+            for y in [150.0, 300.0, 450.0] {
+                let pts = line((120.0, y), (680.0, y + 60.0));
+                for (k, &(x, y)) in pts.iter().enumerate() {
+                    let at = super::super::Sample {
+                        x,
+                        y,
+                        pressure: 0.7,
+                        tilt: (0.0, 0.0),
+                        ms: k as u32 * 8,
+                    };
+                    let ph = match k {
+                        0 => super::super::Phase::Down,
+                        k if k + 1 == pts.len() => super::super::Phase::Up,
+                        _ => super::super::Phase::Move,
+                    };
+                    e.pointer(&mut s, ph, at);
+                    if k % 5 == 0 {
+                        show(&mut e, &mut s);
+                    }
+                }
+                show(&mut e, &mut s);
+            }
+            // (every other round, the next comes with the pen still down, drawing on)
+            let pen = |e: &mut Engine, s: &mut State, ph, x: f32, ms| {
+                let at = super::super::Sample {
+                    x,
+                    y: 520.0,
+                    pressure: 0.7,
+                    tilt: (0.0, 0.0),
+                    ms,
+                };
+                e.pointer(s, ph, at);
+            };
+            use super::super::Phase as Pen;
+            if i % 2 == 0 {
+                pen(&mut e, &mut s, Pen::Down, 200.0, 0);
+                pen(&mut e, &mut s, Pen::Move, 300.0, 8);
+                show(&mut e, &mut s);
+            }
+            done(&mut e, &mut s);
+            show(&mut e, &mut s);
+            if i % 2 == 0 {
+                pen(&mut e, &mut s, Pen::Move, 420.0, 16);
+            }
+            next(&mut e, &mut s);
+            if i % 2 == 0 {
+                pen(&mut e, &mut s, Pen::Up, 430.0, 24);
+            }
+        }
     }
 
     /// Opening or making another document ends the drill: its card doesn't follow.
@@ -1612,29 +1826,19 @@ mod tests {
         let ss = s.drills.session.as_ref().unwrap();
         assert_eq!(ss.id, "ghosted-lines");
         assert_eq!(ss.total(), 4);
-        assert_eq!(
-            ss.limit(),
-            Some(warmup::ROUND_SECS),
-            "warm-up rounds are timed"
-        );
+        assert_eq!(ss.limit(), None, "no hurry unless asked for");
         for (i, id) in plan.iter().enumerate() {
             assert_eq!(&s.drills.session.as_ref().unwrap().id, id, "round {i}");
             draw(&mut e, &mut s, &line((200.0, 300.0), (600.0, 300.0)));
-            // the time runs out: scored by itself
-            s.drills.session.as_mut().unwrap().started =
-                Instant::now() - std::time::Duration::from_secs(60);
+            // however long it takes, it waits for Done, and its score for Next
+            let long = std::time::Duration::from_secs(600);
+            s.drills.session.as_mut().unwrap().started = Instant::now() - long;
+            tick(&mut e, &mut s);
+            assert_eq!(s.drills.session.as_ref().unwrap().phase, Phase::Drawing);
+            done(&mut e, &mut s);
             tick(&mut e, &mut s);
             assert_eq!(s.drills.session.as_ref().unwrap().phase, Phase::Scored);
-            // a moment later, the next round (or the end) comes by itself
-            tick(&mut e, &mut s);
-            assert_eq!(
-                s.drills.session.as_ref().unwrap().phase,
-                Phase::Scored,
-                "not at once"
-            );
-            s.drills.session.as_mut().unwrap().scored_at =
-                Some(Instant::now() - std::time::Duration::from_secs(5));
-            tick(&mut e, &mut s);
+            next(&mut e, &mut s);
         }
         let ss = s.drills.session.as_ref().unwrap();
         assert_eq!(ss.phase, Phase::Done);
@@ -1672,6 +1876,37 @@ mod tests {
             ("ghosted-lines", 0, Phase::Drawing)
         );
         assert!(ss.warmup.as_ref().unwrap().summary.is_none());
+    }
+
+    /// With Timed rounds on, a round is scored when its time is up; its score still waits.
+    #[test]
+    fn timed_rounds_are_a_choice() {
+        let mut s0 = State::demo();
+        assert!(!s0.settings.drill_timer, "off unless turned on");
+        act(&mut Engine::new(8, 8), &mut s0, TIMER);
+        assert!(s0.settings.drill_timer);
+        let (mut e, mut s) = drill("silhouette-fill", 4);
+        s.drills.session.as_mut().unwrap().timer = true;
+        assert_eq!(s.drills.session.as_ref().unwrap().limit(), Some(90));
+        s.drills.session.as_mut().unwrap().started =
+            Instant::now() - std::time::Duration::from_secs(91);
+        tick(&mut e, &mut s);
+        for _ in 0..3 {
+            tick(&mut e, &mut s);
+            assert_eq!(s.drills.session.as_ref().unwrap().phase, Phase::Scored);
+        }
+    }
+
+    /// The Fill tool's cells count, though it leaves no strokes.
+    #[test]
+    fn a_filled_drawing_is_scored() {
+        let (mut e, mut s) = drill("warm-scribble-values", 5);
+        let ss = s.drills.session.clone().unwrap();
+        let right = drills::render::rasterize(&ss.target.answer, W, H).unwrap();
+        put(&mut e, ss.draw_layer, &right);
+        done(&mut e, &mut s);
+        let got = s.drills.session.as_ref().unwrap().scores[0];
+        assert!(got > 9.0, "the greys asked for: {got}");
     }
 
     #[test]

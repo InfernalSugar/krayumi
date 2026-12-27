@@ -283,40 +283,34 @@ fn settle(apps: &mut [&mut App], ms: u64) {
     }
 }
 
-fn host_and_guest() -> (App, App) {
-    share(App::new("Ana"))
-}
-
-/// As [`host_and_guest`], with a short animation to share: one of Ana's layers has a drawing
-/// held for a dozen frames, then another.
+/// As [`host_and_guest`], with an animation in the cut they're in: one of Ana's layers has a
+/// drawing held for a dozen frames, then another.
 fn animating_together() -> (App, App) {
     use crate::shell::engine::frames::ops as fops;
-    let mut host = App::new("Ana");
-    let li = host.s.active_layer;
+    let (mut host, mut guest) = host_and_guest();
     host.stroke(500.0);
-    host.tick();
+    settle(&mut [&mut host, &mut guest], 50);
     for _ in 0..11 {
         host.s.actions.push(Action::Other(fops::HOLD_LONGER.into()));
         host.tick();
     }
+    let end = host.s.frames - 1;
+    host.s.actions.push(Action::GoToFrame(end));
     host.s.actions.push(Action::NewDrawing);
-    host.tick();
+    settle(&mut [&mut host, &mut guest], 50);
     host.stroke(300.0);
-    host.tick();
     host.s.actions.push(Action::GoToFrame(0));
-    host.tick();
-    let t = &host.s.sheet.tracks[li];
-    assert!(
-        host.s.frames >= 12 && t.drawings().len() == 2,
-        "a cut to share: {} frames, {:?}",
-        host.s.frames,
-        t.cels
-    );
-    share(host)
+    until(&mut [&mut host, &mut guest], 20, "the cut in both", |a| {
+        a[0].s.frames >= 12
+            && a[1].s.frames == a[0].s.frames
+            && a[1].s.sheet.tracks.iter().any(|t| t.drawings().len() == 2)
+    });
+    same(&mut host, &mut guest, "the animation in both");
+    (host, guest)
 }
 
-/// `host` hosts, and Ben joins.
-fn share(mut host: App) -> (App, App) {
+fn host_and_guest() -> (App, App) {
+    let mut host = App::new("Ana");
     host.e.together.auto = Some(Start::Host);
     until(&mut [&mut host], 20, "hosting", |a| {
         a[0].s.together.info.is_some() && a[0].e.together.synced()
@@ -2160,6 +2154,7 @@ fn strokes_and_cursors_show_only_on_their_own_frame() {
     let _one = one_at_a_time();
     let (mut host, mut guest) = animating_together();
     let (here, there) = frame_apart(&guest);
+    let (sc, cut) = (host.s.cuts.scene, host.s.cuts.cut);
     host.s.actions.push(Action::GoToFrame(here));
     guest.s.actions.push(Action::GoToFrame(there));
     until(
@@ -2167,8 +2162,8 @@ fn strokes_and_cursors_show_only_on_their_own_frame() {
         20,
         "each knows where the other is",
         |a| {
-            a[0].s.together.people.first().and_then(|p| p.at) == Some((0, 0, there))
-                && a[1].s.together.people.first().and_then(|p| p.at) == Some((0, 0, here))
+            a[0].s.together.people.first().and_then(|p| p.at) == Some((sc, cut, there))
+                && a[1].s.together.people.first().and_then(|p| p.at) == Some((sc, cut, here))
         },
     );
     assert!(!host.s.together.people[0].with_you, "not on this frame");
@@ -2273,7 +2268,9 @@ fn going_to_someone_and_following_them() {
     let act = |a: &mut App, op: &str, who: &str| {
         a.s.actions.push(Action::Other(format!("{op}{who}")));
     };
-    let knows = |a: &App, f: u32| a.s.together.people.first().and_then(|p| p.at) == Some((0, 0, f));
+    let (sc, cut) = (host.s.cuts.scene, host.s.cuts.cut);
+    let knows =
+        |a: &App, f: u32| a.s.together.people.first().and_then(|p| p.at) == Some((sc, cut, f));
     guest.s.actions.push(Action::GoToFrame(5));
     until(&mut [&mut host, &mut guest], 20, "Ben's place", |a| {
         knows(a[0], 5)

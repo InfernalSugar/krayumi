@@ -6290,6 +6290,7 @@ mod tests {
         };
         let grid = h.at("strips/grid");
         let ruler = h.at("strips/ruler");
+        let (sc, cut) = (h.s.cuts.scene, h.s.cuts.cut);
         let person = |id: &str, name: &str, at| together::people::Person {
             id: id.into(),
             name: name.into(),
@@ -6298,8 +6299,8 @@ mod tests {
             with_you: false,
         };
         h.s.together.people = vec![
-            person("sam", "Sam", Some((0, 0, 6))),
-            person("rin", "Rin", Some((0, 0, 6))),
+            person("sam", "Sam", Some((sc, cut, 6))),
+            person("rin", "Rin", Some((sc, cut, 6))),
             person("old", "Olly", None),
         ];
         h.pass();
@@ -6328,7 +6329,7 @@ mod tests {
         assert!(h.take().contains(&want));
         // off to a side, or more of them than fit: still inside the row
         h.s.together.people = (0..60)
-            .map(|k| person(&format!("p{k}"), "Someone", Some((0, 0, 0))))
+            .map(|k| person(&format!("p{k}"), "Someone", Some((sc, cut, 0))))
             .collect();
         h.pass();
         for k in 0..60 {
@@ -6342,7 +6343,7 @@ mod tests {
         h.s.together.people.clear();
         h.s.together
             .people
-            .push(person("far", "Far", Some((0, 0, 9_000))));
+            .push(person("far", "Far", Some((sc, cut, 9_000))));
         h.pass();
         let far = h.at("strips/person/far");
         assert!(far.right() <= ruler.right() + 0.5, "{far:?}");

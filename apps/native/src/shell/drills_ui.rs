@@ -238,6 +238,7 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
         s.settings.warmup_minutes,
         s.settings.warmup_weak,
         s.settings.warmup_drills.clone(),
+        s.settings.drill_timer,
     );
     f.overlay(|f| {
         let t = f.theme();
@@ -682,11 +683,11 @@ fn warm_block(
     x: f32,
     y0: f32,
     rw: f32,
-    warm: &(u32, bool, Vec<String>),
+    warm: &(u32, bool, Vec<String>, bool),
     acts: &mut Vec<Action>,
 ) -> f32 {
     let t = f.theme();
-    let (minutes, weak, chosen) = warm;
+    let (minutes, weak, chosen, timer) = warm;
     let mut y = y0;
     y += para(f, x, y, rw, "Warm-up", 16.0, t.ink, 800) + 4.0;
     y += para(
@@ -694,7 +695,7 @@ fn warm_block(
         x,
         y,
         rw,
-        "A few timed rounds from the warm-up drills, one after another: each is scored when its time is up and the next comes by itself. In a tab of its own, thrown away unless you keep it.",
+        "A few rounds from the warm-up drills, one after another. Take your time: press Done to score a round, and Next when you've read it. In a tab of its own, thrown away unless you keep it.",
         12.0,
         kit::subtle(),
         500,
@@ -746,6 +747,32 @@ fn warm_block(
         "drills/warm/weak",
         krayumi_ui::a11y::Role::Button,
         "Favour the drills with your lowest recent scores",
+    );
+    bx += 8.0 + ww + 6.0;
+    let tl = if *timer {
+        "✓ Timed rounds"
+    } else {
+        "Timed rounds"
+    };
+    let tw = kit::pill_width(f, tl);
+    if bx + tw > x + rw {
+        bx = x;
+        y += 38.0;
+    }
+    if kit::pill(
+        f,
+        "drills/warm/timer",
+        Rect::new(bx, y, tw, 32.0),
+        tl,
+        if *timer { Kind::Secondary } else { Kind::Ghost },
+        true,
+    ) {
+        acts.push(Action::Other(dr::TIMER.into()));
+    }
+    f.describe(
+        "drills/warm/timer",
+        krayumi_ui::a11y::Role::Button,
+        "A time limit for each round of drills and warm-ups",
     );
     y += 40.0;
     // the drills in it
@@ -1071,12 +1098,7 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
                     y += para(f, x, y, iw, &format!("✓ {p}"), 13.0, t.ink, 600) + 8.0;
                 }
                 let last = ss.scores.len() as u32 >= total;
-                let auto = ss.warmup.is_some() || plan.as_ref().is_some_and(pictures::Plan::sketch);
-                let label = match (last, auto) {
-                    (true, _) => "See the result",
-                    (false, true) => "Next round now",
-                    (false, false) => "Next round",
-                };
+                let label = if last { "See the result" } else { "Next round" };
                 if kit::pill(
                     f,
                     "drill/next",

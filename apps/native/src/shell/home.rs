@@ -747,6 +747,28 @@ pub(crate) fn warm_card(f: &mut Frame, r: Rect, s: &mut State) {
         krayumi_ui::a11y::Role::Button,
         "Favour the drills with your lowest recent scores",
     );
+    let timer = s.settings.drill_timer;
+    let tl = if timer {
+        "✓ Timed rounds"
+    } else {
+        "Timed rounds"
+    };
+    let tw = kit::pill_width(f, tl);
+    if kit::pill(
+        f,
+        "home/warm/timer",
+        Rect::new(x + 12.0 + ww + 8.0, y, tw, 40.0),
+        tl,
+        if timer { Kind::Secondary } else { Kind::Ghost },
+        true,
+    ) {
+        acts.push(Action::Other(dr::TIMER.into()));
+    }
+    f.describe(
+        "home/warm/timer",
+        krayumi_ui::a11y::Role::Button,
+        "A time limit for each round of drills and warm-ups",
+    );
     y += 40.0 + 16.0;
     // which drills it takes turns with
     let chips = warm_chips(f, s, r.w);

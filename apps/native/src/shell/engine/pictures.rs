@@ -50,8 +50,6 @@ pub const TIME_LIMITS: [u32; 6] = [0, 30, 60, 120, 300, 600];
 /// Gesture sessions: how many pictures, how long each.
 pub const GESTURE_COUNTS: [u32; 3] = [5, 10, 20];
 pub const GESTURE_TIMES: [u32; 3] = [30, 60, 120];
-/// How long a gesture round's score shows before the next picture.
-pub const GESTURE_SHOW_MS: u128 = 2500;
 
 /// What's played.
 #[derive(Debug, Clone, PartialEq, Eq)]

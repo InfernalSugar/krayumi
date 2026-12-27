@@ -905,6 +905,42 @@ mod tests {
             }];
             s
         };
+        // where everyone is: in the window, on the timeline, one followed
+        let with_people = |open: bool| {
+            let mut s = live(open);
+            s.workspace = Workspace::Animate;
+            let (sc, cut) = (s.cuts.scene, s.cuts.cut);
+            let person = |m: &krayumi_share::Member, name: &str, at| {
+                crate::shell::engine::together::people::Person {
+                    id: m.id.clone(),
+                    name: name.into(),
+                    colour: member_colour(&m.id),
+                    at: Some(at),
+                    with_you: true,
+                }
+            };
+            s.together.people = vec![
+                person(&sam, "Sam", (sc, cut, 14)),
+                person(&rin, "Rin", (0, 0, 3)),
+            ];
+            s
+        };
+        shots.push(("people-window", with_people(true)));
+        let mut s = with_people(false);
+        s.together.follow = Some(sam.id.clone());
+        shots.push(("people-timeline", s));
+        use crate::shell::together_start::{self, Step};
+        for (name, step) in [
+            ("start-choose", Step::Choose),
+            ("start-host", Step::Host),
+            ("start-join", Step::Join),
+        ] {
+            let mut s = State::start(crate::settings::Settings::default());
+            together_start::show(&mut s);
+            s.together.start.step = step;
+            s.together.name = "Mina".into();
+            shots.push((name, s));
+        }
         shots.push(("live", live(true)));
         let mut s = live(false);
         s.together.chat_open = true;
