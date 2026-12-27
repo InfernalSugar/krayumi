@@ -32,6 +32,11 @@ pub const CLOSE: &str = "Shots: close";
 pub const STATUS: &str = "Shots: status ";
 pub const DUE: &str = "Shots: due ";
 pub const CSV: &str = "Shots: csv ";
+/// Review's buttons, on the open cut: approved (its status goes to Done), the approval taken
+/// back, and changes asked for (a note to write; an approval is taken back first).
+pub const APPROVE: &str = "Shots: approve";
+pub const REOPEN: &str = "Shots: reopen";
+pub const ASK: &str = "Shots: ask for changes";
 
 /// The statuses (`ppstudio::SHOT_STATUSES`) as the board names them.
 pub const LABELS: [&str; 6] = ["Storyboard", "Rough", "Clean-up", "Colour", "Comp", "Done"];
@@ -209,6 +214,44 @@ pub fn report(shots: &[Shot], now: i64, today: chrono::NaiveDate) -> (usize, usi
         })
         .count();
     (done, late, soon)
+}
+
+/// Whether the open cut is approved (its status is Done).
+pub fn approved(s: &State) -> bool {
+    status_index(s.cuts.open_cut().status.as_deref()) == 5
+}
+
+/// Where the open cut's review stands: approved (by whom and when, as its log has it), the
+/// notes still open, or neither yet.
+pub fn verdict(s: &State) -> String {
+    let c = s.cuts.open_cut();
+    if approved(s) {
+        // (the project came with it done: no one to name)
+        let Some(l) = c.shot_log.last().filter(|l| l.status == "done") else {
+            return "approved".into();
+        };
+        return if l.who.is_empty() {
+            format!("approved {}", when(l.at))
+        } else {
+            format!("approved by {}, {}", l.who, when(l.at))
+        };
+    }
+    match s.notes.iter().filter(|n| !n.resolved).count() {
+        0 => "not approved yet".into(),
+        1 => "1 open note".into(),
+        n => format!("{n} open notes"),
+    }
+}
+
+/// The status a cut goes back to when its approval is taken back: the one it had before
+/// (none logged: comp, the step before Done).
+fn before_done(c: &cuts::CutData) -> &str {
+    c.shot_log
+        .iter()
+        .rev()
+        .map(|l| l.status.as_str())
+        .find(|t| *t != "done")
+        .unwrap_or("comp")
 }
 
 /// Now, in seconds since 1970 (this computer's clock).
@@ -454,6 +497,23 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
     }
     if name == CLOSE {
         s.shots.close();
+        return true;
+    }
+    if matches!(name, APPROVE | REOPEN | ASK) {
+        let to = match name {
+            APPROVE => Some("done".to_string()),
+            _ if approved(s) => Some(before_done(s.cuts.open_cut()).to_string()),
+            _ => None,
+        };
+        if let Some(to) = to {
+            let (si, ci) = (s.cuts.scene, s.cuts.cut);
+            apply(e, s, &format!("{STATUS}{si} {ci} {to}"));
+        }
+        if name == ASK {
+            // (what to change is a note: the next click on the drawing says where)
+            s.panel.commenting = true;
+            s.panel.comment_at = None;
+        }
         return true;
     }
     let Some(rest) = name.strip_prefix(PREFIX) else {
@@ -810,6 +870,47 @@ mod tests {
         let g = &got.scenes[0].cuts[0];
         assert_eq!(g.due, "2026-12-20");
         assert_eq!(g.shot_log, tl.scenes[0].cuts[0].shot_log);
+    }
+
+    #[test]
+    fn reviews_buttons_approve_the_open_cut_take_it_back_and_ask_for_changes() {
+        let mut e = Engine::new(64, 36);
+        let mut s = thirty();
+        s.notes.clear();
+        s.cuts.cut = 2;
+        s.together.name = "Mira".into();
+        assert_eq!(verdict(&s), "not approved yet");
+        apply(&mut e, &mut s, &format!("{STATUS}0 2 colour"));
+        // approved: Done on the board, with who said so, and only this cut
+        assert!(apply(&mut e, &mut s, APPROVE));
+        assert!(approved(&s));
+        assert!(
+            verdict(&s).starts_with("approved by Mira, 20"),
+            "{}",
+            verdict(&s)
+        );
+        assert_eq!(progress(&shots(&s)).0, 1);
+        // taken back: the step it was at
+        assert!(apply(&mut e, &mut s, REOPEN));
+        assert_eq!(s.cuts.open_cut().status.as_deref(), Some("colour"));
+        assert!(!s.panel.commenting);
+        // nothing to take back: no edit
+        let rev = s.cuts.rev;
+        apply(&mut e, &mut s, REOPEN);
+        assert_eq!(s.cuts.rev, rev);
+        // changes asked for on an approved cut: open again, and a note to place
+        apply(&mut e, &mut s, APPROVE);
+        assert!(apply(&mut e, &mut s, ASK));
+        assert!(!approved(&s) && s.panel.commenting);
+        let n = crate::shell::notes_ui::new_note(&s, "Hold it longer", 3, None, false);
+        crate::shell::notes_ui::add(&mut s, n);
+        assert_eq!(verdict(&s), "1 open note");
+        // a cut that came in done, with no log: comp when taken back
+        s.cuts.edit()[0].cuts[4].status = Some("done".into());
+        s.cuts.cut = 4;
+        assert_eq!(verdict(&s), "approved");
+        apply(&mut e, &mut s, REOPEN);
+        assert_eq!(s.cuts.open_cut().status.as_deref(), Some("comp"));
     }
 
     #[test]

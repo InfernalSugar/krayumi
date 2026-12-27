@@ -5412,3 +5412,23 @@ wait 1000
 say The best are featured on krayumi.com
 wait 900
 end
+
+demo review-approve
+act Cut op: rename 0 0 Wake up
+act Cut op: new-cut 0 0
+act Cut op: rename 0 1 Stretch
+act Cut op: new-cut 0 1
+act Cut op: rename 0 2 Window
+say Watched the cut and it's right? Approve cut marks it Done
+act Shot board…
+shots
+wait 1400
+act Shots: approve
+shots
+wait 1500
+say Something to fix? Ask for changes opens it again, for your note
+act Shots: reopen
+shots
+wait 1500
+act Shots: close
+end
