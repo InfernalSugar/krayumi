@@ -727,6 +727,7 @@ pub fn screen_state(name: &str) -> Option<State> {
                 s.together.synced = true;
                 s.together.info = Some(engine::together::net::Info {
                     invite: "pp1-x".into(),
+                    code: krayumi_share::Code::Long,
                     me: me.clone(),
                     members: vec![room, me, rin],
                     host: false,

@@ -98,6 +98,9 @@ pub enum Frame {
         seq: u64,
         seen: HashMap<String, u64>,
         missed: Vec<Ordered>,
+        /// the session's short code works (left out by apps from before there were any)
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        short: bool,
     },
     /// a member that isn't the host → joiner: ask the host instead
     Redirect {

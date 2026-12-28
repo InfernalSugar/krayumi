@@ -9,6 +9,7 @@
 //!   credits are tied to it.
 //! - [`Invite`]: the code a member shares: the project, the host's address and the
 //!   project's secret, which proves a joiner was invited.
+//! - [`clean_short`]: the short code people send each other, which leads to the invite.
 //! - [`Session`]: the live connection. One member's app is the **host**: everyone connects
 //!   to it, it numbers every edit and passes it on, so all apps apply edits in the same
 //!   order. Cursors (presence) go as datagrams: unreliable, newest wins, never stored.
@@ -16,15 +17,17 @@
 //! The session carries edits as JSON values; what they mean (strokes, tile changes,
 //! timeline edits) is up to the app.
 
+mod doorbell;
 mod identity;
 mod invite;
 mod session;
 mod wire;
 
+pub use doorbell::clean_short;
 pub use identity::Identity;
 pub use invite::Invite;
 pub use iroh::{EndpointAddr, SecretKey};
-pub use session::{Event, Member, Presencer, Relays, Session, Way};
+pub use session::{Code, Event, Member, Presencer, Relays, Session, Way};
 pub use wire::Signed;
 
 /// The protocol's name in the connection handshake. Apps with another version don't connect.
