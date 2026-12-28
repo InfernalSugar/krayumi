@@ -139,6 +139,48 @@ fn screens() -> Vec<(String, State)> {
         ("game: spy-over", |s| {
             crate::shell::games_ui::pretend(s, "spy-over")
         }),
+        ("game: teams-guess", |s| {
+            crate::shell::games_ui::pretend(s, "teams-guess")
+        }),
+        ("game: teams-over", |s| {
+            crate::shell::games_ui::pretend(s, "teams-over")
+        }),
+        ("game: battle-blind", |s| {
+            crate::shell::games_ui::pretend(s, "battle-blind")
+        }),
+        ("game: copycat-draw", |s| {
+            crate::shell::games_ui::pretend(s, "copycat-draw")
+        }),
+        ("game: copycat-shown", |s| {
+            crate::shell::games_ui::pretend(s, "copycat-shown")
+        }),
+        ("game: mashup-draw", |s| {
+            crate::shell::games_ui::pretend(s, "mashup-draw")
+        }),
+        ("game: mashup-reveal", |s| {
+            crate::shell::games_ui::pretend(s, "mashup-reveal")
+        }),
+        ("game: mashup-over", |s| {
+            crate::shell::games_ui::pretend(s, "mashup-over")
+        }),
+        ("game: flipbook-draw", |s| {
+            crate::shell::games_ui::pretend(s, "flipbook-draw")
+        }),
+        ("game: flipbook-reveal", |s| {
+            crate::shell::games_ui::pretend(s, "flipbook-reveal")
+        }),
+        ("game: flipbook-over", |s| {
+            crate::shell::games_ui::pretend(s, "flipbook-over")
+        }),
+        ("game: guide-say", |s| {
+            crate::shell::games_ui::pretend(s, "guide-say")
+        }),
+        ("game: guide-shown", |s| {
+            crate::shell::games_ui::pretend(s, "guide-shown")
+        }),
+        ("game: finish-vote", |s| {
+            crate::shell::games_ui::pretend(s, "finish-vote")
+        }),
         ("about", |s| s.dialogs.about.open = true),
         (
             "project settings",

@@ -670,6 +670,7 @@ pub fn canvas(f: &mut Frame, outer: Rect, s: &mut State) {
             .people
             .iter()
             .any(|p| p.id == c.id && !p.with_you)
+            || super::engine::games::unseen(s, &c.id)
         {
             continue;
         }

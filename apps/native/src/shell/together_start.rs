@@ -111,7 +111,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         Step::Choose => (600.0, 444.0),
         Step::Host => (720.0, 520.0),
         Step::Join => (520.0, 340.0),
-        Step::Game => (560.0, 420.0),
+        Step::Game => (680.0, 500.0),
     };
     kit::modal(
         f,
@@ -217,7 +217,7 @@ fn choose(f: &mut Frame, s: &mut State) {
         "together/start/game",
         Rect::new(r.x, r.bottom() + 16.0, r.w, 108.0),
         "Play a game",
-        "Sketch It, Battle, Telephone, Spy or Memory. Pick one once your friends are in.",
+        "Ten drawing games, from Sketch It to Flipbook. Pick one once your friends are in.",
     ) {
         to = Some(Step::Game);
     }
@@ -367,8 +367,12 @@ fn host(f: &mut Frame, s: &mut State) {
 fn game(f: &mut Frame, s: &mut State) {
     use crate::shell::engine::games::{CANVAS, rules::Kind};
     let t = f.theme();
-    for k in Kind::ALL {
-        let r = f.alloc(0.0, 40.0);
+    // (two by two)
+    let all = f.alloc(0.0, Kind::ALL.len().div_ceil(2) as f32 * 58.0);
+    let w = (all.w - 20.0) / 2.0;
+    for (i, k) in Kind::ALL.into_iter().enumerate() {
+        let x = all.x + (i % 2) as f32 * (w + 20.0);
+        let r = Rect::new(x, all.y + (i / 2) as f32 * 58.0, w, 58.0);
         kit::put_line(f, k.name(), r.x, r.y, 15.0, t.ink, 700, None);
         kit::put_line(
             f,

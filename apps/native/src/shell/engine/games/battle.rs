@@ -1,10 +1,13 @@
 //! Battle: everyone draws the same prompt at once, out of the others' sight, then votes for
 //! the best one. The most votes get the most points ([`super::rules::place_points`]), fewer
-//! votes fewer, and none none.
+//! votes fewer, and none none. With silly rules on, each round has one ([`super::twist`]).
+//!
+//! Finish It is played the same, from a squiggle ([`super::finish`]) instead of a prompt.
 
 use std::time::{Duration, Instant};
 
-use super::rules::{Entry, Game, HAND, Phase, place_points};
+use super::rules::{Entry, Game, HAND, Kind, Phase, place_points};
+use super::twist::Twist;
 
 pub const VOTE: Duration = Duration::from_secs(45);
 pub const RESULTS: Duration = Duration::from_secs(10);
@@ -19,6 +22,34 @@ pub fn prompts() -> Vec<&'static str> {
 
 impl Game {
     pub(super) fn battle_round(&mut self, now: Instant) {
+        if self.view.kind == Kind::Finish {
+            self.view.seed = self.random(u32::MAX as usize) as u32;
+        } else {
+            self.battle_prompt();
+        }
+        self.view.twist = if self.view.kind == Kind::Battle && self.view.extra {
+            // (never the same one twice running)
+            let others: Vec<Twist> = Twist::ALL
+                .into_iter()
+                .filter(|t| *t != self.view.twist)
+                .collect();
+            others[self.random(others.len())]
+        } else {
+            Twist::None
+        };
+        for p in &mut self.view.players {
+            (p.gain, p.votes, p.place, p.done, p.sits) = (0, 0, None, false, false);
+        }
+        self.view.entries.clear();
+        self.authors.clear();
+        self.ballots.clear();
+        self.view.turn += 1;
+        self.view.page += 1;
+        self.view.phase = Phase::Drawing;
+        self.ends = now + Duration::from_secs(self.view.secs as u64);
+    }
+
+    fn battle_prompt(&mut self) {
         let all = prompts();
         let mut left: Vec<&str> = all
             .iter()
@@ -31,16 +62,6 @@ impl Game {
         let i = self.random(left.len());
         self.view.word = left[i].to_string();
         self.view.used.push(left[i].to_string());
-        for p in &mut self.view.players {
-            (p.gain, p.votes, p.place, p.done, p.sits) = (0, 0, None, false, false);
-        }
-        self.view.entries.clear();
-        self.authors.clear();
-        self.ballots.clear();
-        self.view.turn += 1;
-        self.view.page += 1;
-        self.view.phase = Phase::Drawing;
-        self.ends = now + Duration::from_secs(self.view.secs as u64);
     }
 
     /// The pens down: each app sends its drawing.
@@ -120,7 +141,7 @@ impl Game {
 
 #[cfg(test)]
 mod tests {
-    use super::super::rules::{Kind, tests::playing};
+    use super::super::rules::tests::playing;
     use super::*;
 
     fn at_the_vote(n: usize) -> (Game, Instant) {
@@ -199,5 +220,52 @@ mod tests {
         assert!(g.tick(now + HAND + VOTE), "nobody votes");
         assert_eq!(g.view.phase, Phase::Shown);
         assert!(g.view.players.iter().all(|p| p.score == 0));
+    }
+
+    #[test]
+    fn a_silly_rule_a_round_when_asked_for() {
+        let (g, _) = playing(Kind::Battle, 3);
+        assert_eq!(g.view.twist, Twist::None, "off unless it's turned on");
+        let mut now = Instant::now();
+        let mut g = Game::new(Kind::Battle, 5);
+        for i in ["0", "1", "2"] {
+            g.join(i, i);
+        }
+        assert!(g.set("extra", 1) && g.set("rounds", 3));
+        g.start(now);
+        let mut last = Twist::None;
+        for _ in 0..4 {
+            assert!(g.view.twist != last && g.view.twist != Twist::None);
+            last = g.view.twist;
+            for _ in 0..3 {
+                now += Duration::from_secs(400);
+                g.tick(now);
+            }
+            assert_eq!(g.view.phase, Phase::Drawing);
+        }
+        // another game picked: it's off again
+        g.view.phase = Phase::Lobby;
+        g.set("kind", 0);
+        assert!(!g.view.extra);
+    }
+
+    #[test]
+    fn finish_it_deals_a_squiggle_and_is_voted_on() {
+        let (mut g, now) = playing(Kind::Finish, 3);
+        let seed = g.view.seed;
+        assert!(g.view.word.is_empty() && g.view.phase == Phase::Drawing);
+        for i in ["0", "1", "2"] {
+            assert!(g.done(i, now));
+        }
+        for i in ["0", "1", "2"] {
+            assert!(g.got(i, now));
+        }
+        for i in ["0", "1"] {
+            assert!(vote(&mut g, i, "2", now));
+        }
+        assert!(vote(&mut g, "2", "0", now));
+        assert_eq!(g.view.players[2].score, 500);
+        assert!(g.tick(now + RESULTS));
+        assert!(g.view.phase == Phase::Drawing && g.view.seed != seed);
     }
 }

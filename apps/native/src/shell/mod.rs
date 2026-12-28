@@ -618,7 +618,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     film_ui::build(f, win, s);
     together_start::away(f, s);
     together_ui::build(f, s);
-    games_ui::build(f, win, room, s);
+    games_ui::build(f, win, room, canvas, s);
     tabs_ui::confirm(f, win, s);
     dialogs::build(f, win, s);
     // (the pen's calibration over everything: its targets where the pen handler looks)

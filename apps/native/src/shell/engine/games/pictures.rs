@@ -50,6 +50,23 @@ pub fn read(png: Vec<u8>) -> Option<Pic> {
     })
 }
 
+/// A drawing as the frame before shows on the next one's page: its ink alone, in colour (it
+/// shows faintly, and isn't mistaken for what's being drawn).
+pub fn ghost(p: &Pic) -> Pic {
+    let mut px = p.rgba.to_vec();
+    for c in px.as_chunks_mut::<4>().0 {
+        let light = (c[0] as u32 * 3 + c[1] as u32 * 6 + c[2] as u32) / 10;
+        // (thin lines are pale once they're this small: darker than they came. The paper, even
+        // one that isn't quite white, stays clear)
+        let dark = 240u32.saturating_sub(light) * 2;
+        *c = [0xe4, 0x57, 0x2e, dark.min(255) as u8];
+    }
+    Pic {
+        rgba: Arc::new(px),
+        ..p.clone()
+    }
+}
+
 /// Its own size and pixels.
 pub fn whole(png: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     let img = open(png)?;

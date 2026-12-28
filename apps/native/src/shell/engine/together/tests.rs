@@ -2847,3 +2847,364 @@ fn memory_is_played() {
         assert!(v.player(&ids[2]).unwrap().out);
     }
 }
+
+// ---- the games after them (`games::{copycat, chain, finish, teams, twist}`) ----
+
+/// A line drawn as a hand would, a point every few px.
+fn draw_line(a: &mut App, l: &[drills::svg::Pt]) {
+    a.s.tool = Tool::Brush;
+    let mut fine = Vec::new();
+    for w in l.windows(2) {
+        let (dx, dy) = (w[1].x - w[0].x, w[1].y - w[0].y);
+        let k = (dx.hypot(dy) / 4.0).ceil().max(1.0) as usize;
+        for i in 0..k {
+            let t = i as f64 / k as f64;
+            fine.push(drills::svg::pt(w[0].x + dx * t, w[0].y + dy * t));
+        }
+    }
+    fine.extend(l.last().copied());
+    let at = |i: usize| Sample {
+        x: fine[i].x as f32,
+        y: fine[i].y as f32,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms: i as u32 * 8,
+    };
+    a.e.pointer(&mut a.s, Phase::Down, at(0));
+    for i in 1..fine.len() {
+        a.e.pointer(&mut a.s, Phase::Move, at(i));
+    }
+    a.e.pointer(&mut a.s, Phase::Up, at(fine.len() - 1));
+}
+
+fn view(a: &App) -> &games::rules::View {
+    a.s.games.view.as_ref().unwrap()
+}
+
+/// Copycat: the picture's there for everyone, and the closest copy gets the most.
+#[test]
+fn copycat_is_played() {
+    let _one = one_at_a_time();
+    let mut apps = game_of(&["Ana", "Ben"], 5);
+    let v = view(&apps[0]).clone();
+    assert_eq!(
+        (v.level, v.seed),
+        (view(&apps[1]).level, view(&apps[1]).seed)
+    );
+    let (w, h) = (apps[0].e.painter.width(), apps[0].e.painter.height());
+    let lines = games::memory::picture(v.level, v.seed, w as f64, h as f64);
+    for l in &lines {
+        draw_line(&mut apps[0], l);
+    }
+    apps[1].stroke(700.0);
+    for a in &mut apps {
+        does(a, games::ops::DONE.into());
+    }
+    all_until(&mut apps, "the scores, and both drawings", |a| {
+        a.iter()
+            .all(|x| turn(x).0 == Turn::Shown && x.s.games.pics.len() == 2)
+    });
+    for a in &apps {
+        let (ana, ben) = (points(a, "Ana"), points(a, "Ben"));
+        assert!(ana > 85 && ben < ana / 2, "{ana} {ben}");
+    }
+}
+
+/// Blind Guide: only the guide's app has the picture, and can't draw; what gives it away
+/// isn't passed on.
+#[test]
+fn blind_guide_is_played() {
+    let _one = one_at_a_time();
+    let mut apps = game_of(&["Ana", "Ben", "Cat"], 8);
+    let seed = apps[0].s.games.you.seed.expect("the guide's picture");
+    for a in &apps[1..] {
+        assert!(a.s.games.you.seed.is_none() && view(a).seed == 0);
+    }
+    let before = apps[0].picture();
+    apps[0].stroke(300.0);
+    assert_eq!(apps[0].picture(), before, "the guide doesn't draw");
+    let level = view(&apps[0]).level;
+    let name = games::memory::names(level, seed).remove(0);
+    guess(&mut apps[0], &format!("it's a {name}"));
+    let long = "a wide shape at the bottom, and a much smaller one that sits on the top of it";
+    guess_after(&mut apps, long);
+    all_until(&mut apps, "what the guide said", |a| {
+        a.iter()
+            .all(|x| x.s.games.lines.iter().any(|l| l.text == long))
+    });
+    for a in &apps[1..] {
+        assert!(!a.s.games.lines.iter().any(|l| l.text.contains(&name)));
+    }
+    let (w, h) = (apps[0].e.painter.width(), apps[0].e.painter.height());
+    for l in games::memory::picture(level, seed, w as f64, h as f64) {
+        draw_line(&mut apps[1], &l);
+    }
+    apps[2].stroke(700.0);
+    for a in &mut apps[1..] {
+        does(a, games::ops::DONE.into());
+    }
+    all_until(&mut apps, "the scores", |a| {
+        a.iter()
+            .all(|x| turn(x).0 == Turn::Shown && x.s.games.pics.len() == 2)
+    });
+    for a in &apps {
+        let [g, b, c] = ["Ana", "Ben", "Cat"].map(|n| points(a, n));
+        assert!(b > 85 && c < b, "{b} {c}");
+        assert!(g.abs_diff((b + c) / 2) <= 1, "the average: {g}");
+        assert_eq!(view(a).seed, seed, "it shows now");
+    }
+}
+
+/// The guide's next words, once the last ones are taken in.
+fn guess_after(apps: &mut [App], text: &str) {
+    all_until(apps, "told that it gives it away", |a| {
+        let l = &a[0].s.games.lines;
+        l.iter()
+            .any(|l| l.what == Said::Note && l.text.starts_with("That gives"))
+    });
+    guess(&mut apps[0], text);
+}
+
+/// Mashup: the pages go round, each with only the edge of the part above, and at the end
+/// everyone has every part.
+#[test]
+fn mashup_is_played() {
+    let _one = one_at_a_time();
+    let mut apps = game_of(&["Ana", "Ben"], 6);
+    let blank = apps[0].picture();
+    let h = apps[0].e.painter.height() as usize;
+    let edge = (h as f32 * games::chain::EDGE).round() as usize;
+    for part in 0..3u32 {
+        all_until(&mut apps, "the next part", |a| {
+            a.iter().all(|x| turn(x) == (Turn::Drawing, part + 1))
+        });
+        settle(&mut apps.iter_mut().collect::<Vec<_>>(), 200);
+        for a in &mut apps {
+            // (the last one's low line comes out near the top; its other one doesn't show)
+            assert_eq!(
+                drawn_at(a, &blank, edge - 40) > 0,
+                part > 0,
+                "the edge, {part}"
+            );
+            assert_eq!(drawn_at(a, &blank, 400), 0, "and nothing else");
+            a.stroke(400.0);
+            a.stroke(h as f32 - 40.0);
+            does(a, games::ops::DONE.into());
+        }
+    }
+    all_until(&mut apps, "the creatures", |a| {
+        a.iter()
+            .all(|x| turn(x).0 == Turn::Reveal && x.s.games.pics.len() == 6)
+    });
+    let v = view(&apps[1]);
+    assert_eq!(v.sheets().len(), 2);
+    for sheet in v.sheets() {
+        let by: Vec<&String> = v.sheet(sheet).iter().map(|p| &p.by).collect();
+        assert!(by[0] != by[1] && by[1] != by[2]);
+        for p in v.sheet(sheet) {
+            let k = games::page_key(v, p.sheet, p.part);
+            assert_eq!(apps[0].s.games.pics[&k], apps[1].s.games.pics[&k]);
+        }
+    }
+}
+
+/// Flipbook: the frame before shows faintly, on the page but not in the drawing; a new host
+/// carries on.
+#[test]
+fn flipbook_is_played_and_outlives_its_host() {
+    let _one = one_at_a_time();
+    let mut apps = game_of(&["Ana", "Ben", "Cat"], 7);
+    let blank = apps[1].picture();
+    assert!(apps.iter().all(|a| a.s.games.ghost.is_none()));
+    for a in &mut apps {
+        a.stroke(200.0);
+        does(a, games::ops::DONE.into());
+    }
+    all_until(&mut apps, "the second frame", |a| {
+        a.iter()
+            .all(|x| turn(x) == (Turn::Drawing, 2) && x.s.games.ghost.is_some())
+    });
+    for a in &mut apps {
+        assert_eq!(a.picture(), blank, "the page itself is blank");
+    }
+    let (_, g) = apps[1].s.games.ghost.clone().unwrap();
+    let most = g.rgba.chunks(4).map(|c| c[3]).max().unwrap();
+    assert!(most > 60 && g.rgba[3] == 0, "{most} {}", g.rgba[3]);
+    does(&mut apps[0], games::ops::LEAVE.into());
+    apps[0].tick();
+    let _gone = apps.remove(0);
+    all_until(&mut apps, "the same frame, from a new host", |a| {
+        a.iter().all(|x| {
+            let v = view(x);
+            v.phase == Turn::Drawing && v.step == 1 && v.turn > 2
+        }) && a.iter().filter(|x| x.e.games.game.is_some()).count() == 1
+    });
+    assert_eq!(view(&apps[0]).pages.len(), 3, "the first frames are kept");
+    settle(&mut apps.iter_mut().collect::<Vec<_>>(), 200);
+    for a in &mut apps {
+        a.stroke(300.0);
+        does(a, games::ops::DONE.into());
+    }
+    all_until(&mut apps, "the third", |a| {
+        a.iter()
+            .all(|x| view(x).phase == Turn::Drawing && view(x).step == 2)
+    });
+}
+
+/// Finish It: the same squiggle on every page, and in what's voted on.
+#[test]
+fn finish_it_is_played() {
+    let _one = one_at_a_time();
+    let mut apps = game_of(&["Ana", "Ben"], 9);
+    let (a, b) = (apps[0].picture(), apps[1].picture());
+    assert!(a.chunks(4).filter(|p| p[0] < 100).count() > 1000, "there");
+    assert_eq!(a, b, "the same one");
+    apps[0].stroke(700.0);
+    assert_ne!(apps[0].picture(), a, "it's drawn on");
+    for a in &mut apps {
+        does(a, games::ops::DONE.into());
+    }
+    all_until(&mut apps, "the vote", |a| {
+        a.iter()
+            .all(|x| turn(x).0 == Turn::Voting && x.s.games.pics.len() == 2)
+    });
+    let dark = |p: &games::pictures::Pic| p.rgba.chunks(4).filter(|p| p[0] < 100).count();
+    assert!(apps[1].s.games.pics.values().all(|p| dark(p) > 300));
+}
+
+/// Sketch It in two teams: each sees its own drawer's page only, and hears its own guesses.
+#[test]
+fn two_teams_race_for_the_same_word() {
+    let _one = one_at_a_time();
+    let mut apps = sketching(&["Ana", "Ben", "Cat", "Dan"]);
+    does(&mut apps[0], format!("{}extra 1", games::ops::SET));
+    does(&mut apps[0], games::ops::START.into());
+    all_until(&mut apps, "both drawers told", |a| {
+        a.iter().all(|x| turn(x) == (Turn::Drawing, 1))
+            && a.iter().filter(|x| x.s.games.you.word.is_some()).count() == 2
+    });
+    settle(&mut apps.iter_mut().collect::<Vec<_>>(), 300);
+    let blank = apps[0].picture();
+    let v = view(&apps[0]).clone();
+    let at = |apps: &[App], id: &str| apps.iter().position(|a| id_of(a) == id).unwrap();
+    let drawers = [at(&apps, &v.drawer), at(&apps, &v.drawer2)];
+    let word = apps[drawers[0]].s.games.you.word.clone().unwrap();
+    assert_eq!(apps[drawers[1]].s.games.you.word.as_ref(), Some(&word));
+    let team: Vec<usize> = (0..4)
+        .map(|i| v.player(&id_of(&apps[i])).unwrap().team as usize)
+        .collect();
+    let y = [200usize, 600];
+    for t in 0..2 {
+        apps[drawers[t]].stroke(y[t] as f32);
+    }
+    let guesser = |t: usize| {
+        (0..4)
+            .find(|i| team[*i] == t && !drawers.contains(i))
+            .unwrap()
+    };
+    let t0 = Instant::now();
+    while (0..2).any(|t| drawn_at(&mut apps[guesser(t)], &blank, y[t]) == 0) {
+        assert!(t0.elapsed() < Duration::from_secs(20 * SLOW), "their own");
+        for a in apps.iter_mut() {
+            a.tick();
+        }
+    }
+    settle(&mut apps.iter_mut().collect::<Vec<_>>(), 800);
+    for (i, a) in apps.iter_mut().enumerate() {
+        assert!(drawn_at(a, &blank, y[team[i]]) > 0, "{i}: their team's");
+        assert_eq!(drawn_at(a, &blank, y[1 - team[i]]), 0, "{i}: not theirs");
+    }
+    guess(&mut apps[guesser(0)], "zzz");
+    all_until(&mut apps, "the team hears it", |a| {
+        let heard = |x: &App| x.s.games.lines.iter().any(|l| l.text == "zzz");
+        (0..4).filter(|i| team[*i] == 0).all(|i| heard(&a[i]))
+    });
+    settle(&mut apps.iter_mut().collect::<Vec<_>>(), 300);
+    for (i, a) in apps.iter().enumerate() {
+        let heard = a.s.games.lines.iter().any(|l| l.text == "zzz");
+        assert_eq!(heard, team[i] == 0, "{i}");
+    }
+    guess(&mut apps[guesser(1)], &word);
+    all_until(&mut apps, "the turn's end", |a| {
+        a.iter().all(|x| turn(x).0 == Turn::Shown)
+    });
+    for a in &apps {
+        for p in &view(a).players {
+            assert_eq!(p.score > 0, p.team == 1);
+        }
+    }
+    // the game over, everything's in sight again
+    does(&mut apps[0], games::ops::LEAVE.into());
+    all_until(&mut apps[..1], "away", |a| a[0].s.games.view.is_none());
+    let layers = apps[0].e.painter.layers();
+    assert!(layers.iter().all(|l| l.props.visible));
+}
+
+/// A silly rule put in place by hand (which one comes is by lot), on a clean page.
+fn rule(a: &mut App, t: games::twist::Twist) {
+    a.e.games.game.as_mut().unwrap().view.twist = t;
+    a.s.games.view.as_mut().unwrap().twist = t;
+    a.s.games.stroke = false;
+    a.s.tool = Tool::Brush;
+    a.tick();
+    let l = a.e.painter.active_layer();
+    let none = vec![0u8; (a.e.painter.width() * a.e.painter.height() * 4) as usize];
+    a.e.painter.replace_layer_rgba(l, &none, false);
+    a.e.painter.clear_history();
+}
+
+/// Battle's silly rules, each doing what it says.
+#[test]
+fn silly_rules_are_kept() {
+    use games::twist::{GIANT, Twist};
+    let _one = one_at_a_time();
+    let mut apps = game_of(&["Ana", "Ben"], 1);
+    let a = &mut apps[0];
+    let blank = a.picture();
+    let size = a.s.brush_scale;
+
+    rule(a, Twist::OneLine);
+    a.stroke(200.0);
+    a.stroke(400.0);
+    assert!(drawn_at(a, &blank, 200) > 0, "one");
+    assert_eq!(drawn_at(a, &blank, 400), 0, "and no more");
+
+    rule(a, Twist::NoUndo);
+    a.stroke(200.0);
+    let drawn = a.picture();
+    a.s.actions.push(Action::Undo);
+    a.tick();
+    a.s.tool = Tool::Eraser;
+    assert!(!games::may_draw(&a.s));
+    assert_eq!(a.picture(), drawn, "it stays");
+
+    rule(a, Twist::Giant);
+    assert!((a.s.brush_px() - GIANT).abs() < 2.0);
+    a.s.brush_scale = size;
+    a.tick();
+    assert!(
+        (a.s.brush_px() - GIANT).abs() < 2.0,
+        "it can't be made small"
+    );
+
+    rule(a, Twist::Circles);
+    assert!((a.s.brush_scale - size).abs() < 1e-3, "the size is back");
+    a.stroke(200.0);
+    assert_eq!(drawn_at(a, &blank, 200), 0, "not with the brush");
+    a.s.tool = Tool::Shape;
+    a.s.tooling.shape_kind = crate::shell::engine::tools::ShapeKind::Rectangle;
+    assert!(!games::may_draw(&a.s));
+    a.s.tooling.shape_kind = crate::shell::engine::tools::ShapeKind::Ellipse;
+    assert!(games::may_draw(&a.s));
+
+    rule(a, Twist::Mirror);
+    let w = a.e.painter.width();
+    let line = |x0: f64, x1: f64| [drills::svg::pt(x0, 500.0), drills::svg::pt(x1, 500.0)];
+    draw_line(a, &line(100.0, 250.0));
+    let p = a.picture();
+    let dark = |x: u32| {
+        let i = ((500 * w + x) * 4) as usize;
+        p[i].abs_diff(blank[i]) > 30
+    };
+    assert!(dark(w - 175) && !dark(175), "on the other side");
+}
