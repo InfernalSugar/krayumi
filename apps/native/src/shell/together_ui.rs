@@ -683,7 +683,7 @@ pub fn canvas(f: &mut Frame, outer: Rect, s: &mut State) {
         f.put_text(&l, x + 15.0, y + 9.0);
     }
     // (a game has its guesses instead)
-    if s.sketch_it.view.is_some() {
+    if s.games.view.is_some() {
         return;
     }
     let above = chat(f, card, s);

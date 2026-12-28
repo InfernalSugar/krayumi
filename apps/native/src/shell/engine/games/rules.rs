@@ -1,6 +1,9 @@
-//! Sketch It's rules, on their own: who draws, the word, guesses and points. The host's app
-//! runs them ([`super`]); nothing here knows of the canvas or the network.
+//! The games' rules, on their own: whose turn it is, the word, the time, votes and points.
+//! The host's app runs them ([`super`]); nothing here knows of the canvas or the network.
+//! What all four share is here, with Sketch It's; the others' are in [`super::battle`],
+//! [`super::telephone`] and [`super::spy`].
 //!
+//! **Sketch It:**
 //! - One **round** is everyone drawing once, in the order they came.
 //! - Whoever draws **picks** one of a few words first ([`CHOICES`]; with one, it's dealt).
 //! - **Hints:** letters of the word show as the time runs out ([`hint_times`]).
@@ -10,17 +13,88 @@
 
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// How long the word shows after a turn.
 pub const SHOW: Duration = Duration::from_secs(6);
-/// What the host picks from.
-pub const ROUNDS: [u32; 4] = [1, 2, 3, 5];
-pub const SECONDS: [u32; 4] = [60, 80, 100, 120];
+/// How long the apps have to send their drawings once the time's up.
+pub const HAND: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    #[default]
+    Sketch,
+    Battle,
+    Telephone,
+    Spy,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 4] = [Kind::Sketch, Kind::Battle, Kind::Telephone, Kind::Spy];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Sketch => "Sketch It",
+            Kind::Battle => "Battle",
+            Kind::Telephone => "Telephone",
+            Kind::Spy => "Spy",
+        }
+    }
+
+    pub fn about(self) -> &'static str {
+        match self {
+            Kind::Sketch => "One draws a word, the others race to guess it.",
+            Kind::Battle => "Everyone draws the same prompt. Vote for the best.",
+            Kind::Telephone => "Draw, pass it on, and see what became of the word.",
+            Kind::Spy => "One stroke each. One of you doesn't know the word.",
+        }
+    }
+
+    /// The fewest who can play it.
+    pub fn fewest(self) -> usize {
+        if self == Kind::Spy { 3 } else { 2 }
+    }
+
+    /// How many rounds the host picks from (in Spy: strokes each; Telephone: just the one).
+    pub fn rounds(self) -> &'static [u32] {
+        match self {
+            Kind::Sketch | Kind::Battle => &[1, 2, 3, 5],
+            Kind::Telephone => &[1],
+            Kind::Spy => &[1, 2, 3],
+        }
+    }
+
+    /// Seconds to draw: what the host picks from.
+    pub fn seconds(self) -> &'static [u32] {
+        match self {
+            Kind::Sketch => &[60, 80, 100, 120],
+            Kind::Battle => &[60, 120, 180, 300],
+            Kind::Telephone => &[10, 20, 30, 45, 60],
+            Kind::Spy => &[15, 30, 45, 60],
+        }
+    }
+
+    /// Rounds and seconds, unless changed.
+    pub fn usual(self) -> (u32, u32) {
+        match self {
+            Kind::Sketch => (2, 80),
+            Kind::Battle => (2, 120),
+            Kind::Telephone => (1, 20),
+            Kind::Spy => (1, 30),
+        }
+    }
+
+    /// Each one's drawing stays on their own screen until it's shown.
+    pub fn private(self) -> bool {
+        matches!(self, Kind::Battle | Kind::Telephone)
+    }
+}
+
 /// How many words the drawer picks from, and how long they have (then one's picked for them).
 pub const CHOICES: [u32; 5] = [1, 2, 3, 4, 5];
 pub const PICK: Duration = Duration::from_secs(15);
-pub const FEWEST: usize = 2;
 /// The longest guess or name taken from someone else's app.
 pub const MOST_CHARS: usize = 48;
 
@@ -143,49 +217,36 @@ pub fn hint_times(letters: usize) -> Vec<f32> {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Phase {
-    /// waiting for people, before the first word
+    /// waiting for people, and for the host to pick a game
     #[default]
     Lobby,
-    /// the drawer picks their word
+    /// Sketch It: the drawer picks their word
     Picking,
     Drawing,
-    /// the turn's over: the word shows
+    /// the time's up: the drawings go to the host
+    Handing,
+    /// Telephone: the drawing goes to the next one
+    Getting,
+    Voting,
+    /// one person says what the word was (Telephone's last, a spy found out)
+    Naming,
+    /// the turn's (or the vote's) result
     Shown,
+    /// Telephone: every step, one by one
+    Reveal,
     Over,
 }
 
-impl Phase {
-    fn key(self) -> &'static str {
-        match self {
-            Phase::Lobby => "lobby",
-            Phase::Picking => "picking",
-            Phase::Drawing => "drawing",
-            Phase::Shown => "shown",
-            Phase::Over => "over",
-        }
-    }
-
-    fn read(k: &str) -> Option<Phase> {
-        [
-            Phase::Lobby,
-            Phase::Picking,
-            Phase::Drawing,
-            Phase::Shown,
-            Phase::Over,
-        ]
-        .into_iter()
-        .find(|p| p.key() == k)
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Player {
     pub id: String,
     pub name: String,
     pub score: u32,
-    /// this turn: the place they guessed in (0: first)
+    /// this turn: the place they guessed in, or their drawing came in (0: first)
     pub place: Option<u32>,
     /// this turn's points
     pub gain: u32,
@@ -193,11 +254,40 @@ pub struct Player {
     pub drew: bool,
     /// still in the session
     pub here: bool,
+    /// what's waited for now is in: finished drawing, sent it, voted
+    pub done: bool,
+    /// votes for them
+    pub votes: u32,
+    /// only watches this game (came in the middle of it)
+    pub sits: bool,
 }
 
-/// The game as everyone sees it: all but the word.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// Battle: a drawing in the vote, whose it is once that's over.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Entry {
+    pub by: String,
+    pub votes: u32,
+}
+
+/// What only one person's told.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Secret {
+    pub word: Option<String>,
+    /// words to pick from
+    pub offers: Vec<String>,
+    /// they're the spy
+    pub spy: bool,
+    /// Battle: which of the drawings is theirs
+    pub yours: Option<u32>,
+}
+
+/// The game as everyone sees it: nothing secret in it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct View {
+    pub kind: Kind,
     pub phase: Phase,
     /// in the order they came
     pub players: Vec<Player>,
@@ -207,77 +297,81 @@ pub struct View {
     pub secs: u32,
     /// words to pick from
     pub choices: u32,
+    /// counts up with every game started
+    pub game: u32,
     /// counts up with every turn
     pub turn: u32,
+    /// counts up when a blank page is wanted
+    pub page: u32,
     pub drawer: String,
-    /// the word hidden (but for its hints), or as it is once the turn's over
+    /// Sketch It: the word hidden (but for its hints); Battle: the prompt; else nothing,
+    /// until it can be told
     pub word: String,
-    /// what's left of this turn (or of the word showing), when this was said
-    pub left: Duration,
+    /// what's left of this turn, when this was said (ms)
+    pub left: u64,
     /// words that came up already (the next host doesn't deal them again)
     pub used: Vec<String>,
+    pub entries: Vec<Entry>,
+    /// Telephone: who drew each drawing, in order; which of them shows (or who's on, of all)
+    pub steps: Vec<String>,
+    pub step: u32,
+    /// what the last one (or the spy) said the word was
+    pub said: String,
+    /// Spy, once it's over
+    pub spy: String,
+    pub caught: bool,
+    pub spy_won: bool,
+    /// it ended before its end (the host left with the word)
+    pub stopped: bool,
 }
 
 impl View {
     pub fn json(&self) -> Value {
-        json!({
-            "phase": self.phase.key(),
-            "players": self.players.iter().map(|p| json!({
-                "id": p.id, "name": p.name, "score": p.score, "place": p.place,
-                "gain": p.gain, "drew": p.drew, "here": p.here,
-            })).collect::<Vec<_>>(),
-            "round": self.round, "rounds": self.rounds, "secs": self.secs,
-            "choices": self.choices,
-            "turn": self.turn, "drawer": self.drawer, "word": self.word,
-            "left": self.left.as_millis() as u64, "used": self.used,
-        })
+        serde_json::to_value(self).unwrap_or(Value::Null)
     }
 
     /// As another app sent it (none: not one; long things cut).
     pub fn read(v: &Value) -> Option<View> {
-        let text = |v: &Value, k: &str| -> String {
-            v[k].as_str()
-                .unwrap_or("")
-                .chars()
-                .take(MOST_CHARS * 2)
-                .collect()
+        let mut x: View = serde_json::from_value(v.clone()).ok()?;
+        let cut = |s: &mut String, n: usize| {
+            if s.chars().count() > n {
+                *s = s.chars().take(n).collect();
+            }
         };
-        let num = |v: &Value, k: &str| v[k].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32;
-        Some(View {
-            phase: Phase::read(v["phase"].as_str()?)?,
-            players: v["players"]
-                .as_array()?
-                .iter()
-                .take(64)
-                .map(|p| Player {
-                    id: text(p, "id"),
-                    name: name_of(&text(p, "name")),
-                    score: num(p, "score"),
-                    place: p["place"].as_u64().map(|n| n.min(64) as u32),
-                    gain: num(p, "gain"),
-                    drew: p["drew"].as_bool().unwrap_or(false),
-                    here: p["here"].as_bool().unwrap_or(false),
-                })
-                .collect(),
-            round: num(v, "round"),
-            rounds: num(v, "rounds").clamp(1, 20),
-            secs: num(v, "secs").clamp(10, 600),
-            choices: num(v, "choices").clamp(1, CHOICES.len() as u32),
-            turn: num(v, "turn"),
-            drawer: text(v, "drawer"),
-            word: text(v, "word"),
-            left: Duration::from_millis(v["left"].as_u64().unwrap_or(0).min(600_000)),
-            used: v["used"]
-                .as_array()
-                .map(|u| {
-                    u.iter()
-                        .take(2000)
-                        .filter_map(Value::as_str)
-                        .map(|w| w.chars().take(MOST_CHARS).collect())
-                        .collect()
-                })
-                .unwrap_or_default(),
-        })
+        x.players.truncate(64);
+        for p in &mut x.players {
+            cut(&mut p.id, 128);
+            p.name = name_of(&p.name);
+        }
+        x.entries.truncate(64);
+        x.steps.truncate(64);
+        x.used.truncate(2000);
+        for w in &mut x.used {
+            cut(w, MOST_CHARS);
+        }
+        cut(&mut x.word, MOST_CHARS);
+        cut(&mut x.said, MOST_CHARS);
+        cut(&mut x.drawer, 128);
+        cut(&mut x.spy, 128);
+        x.rounds = x.rounds.clamp(1, 20);
+        x.secs = x.secs.clamp(5, 600);
+        x.choices = x.choices.clamp(1, CHOICES.len() as u32);
+        x.left = x.left.min(600_000);
+        Some(x)
+    }
+
+    pub fn player(&self, id: &str) -> Option<&Player> {
+        self.players.iter().find(|p| p.id == id)
+    }
+
+    /// Enough people to start.
+    pub fn enough(&self) -> bool {
+        self.players.iter().filter(|p| p.here).count() >= self.kind.fewest()
+    }
+
+    /// The canvas is out of the others' sight.
+    pub fn private(&self) -> bool {
+        self.kind.private() && !matches!(self.phase, Phase::Lobby | Phase::Over)
     }
 }
 
@@ -308,66 +402,162 @@ pub struct Game {
     /// letters still to show: when, and which
     hints: Vec<(Instant, usize)>,
     /// when this turn (or the word showing) ends
-    ends: Instant,
+    pub(super) ends: Instant,
+    /// whose turns come, and which it is (Telephone, Spy)
+    pub(super) order: Vec<String>,
+    pub(super) at_order: usize,
+    pub(super) spy: String,
+    /// Battle: whose each drawing in the vote is
+    pub(super) authors: Vec<String>,
+    /// (who voted, for whom)
+    pub(super) ballots: Vec<(String, String)>,
     /// the drawer's points so far, before they're shared out over the guessers
     quick: f32,
     seed: u64,
 }
 
 impl Game {
-    pub fn new(rounds: u32, secs: u32, choices: u32, seed: u64) -> Game {
-        Game {
-            view: View {
-                rounds,
-                secs,
-                choices,
-                ..Default::default()
-            },
-            word: Vec::new(),
-            offers: Vec::new(),
-            hints: Vec::new(),
-            ends: Instant::now(),
-            quick: 0.0,
-            seed,
-        }
+    pub fn new(kind: Kind, seed: u64) -> Game {
+        let mut g = Game::with(View::default(), seed, Instant::now());
+        g.view.choices = 3;
+        g.play(kind);
+        g
     }
 
-    /// Goes on with a game whose host left: the word went with them, so that turn doesn't
-    /// count, and the next one comes.
-    pub fn carry_on(view: View, seed: u64, now: Instant) -> Game {
-        let mut g = Game {
+    fn with(view: View, seed: u64, now: Instant) -> Game {
+        Game {
             view,
             word: Vec::new(),
             offers: Vec::new(),
             hints: Vec::new(),
             ends: now,
+            order: Vec::new(),
+            at_order: 0,
+            spy: String::new(),
+            authors: Vec::new(),
+            ballots: Vec::new(),
             quick: 0.0,
             seed,
-        };
-        if matches!(g.view.phase, Phase::Picking | Phase::Drawing) {
-            // (what was guessed in it is taken back; its drawer's turn is used up)
-            for p in &mut g.view.players {
-                p.score = p.score.saturating_sub(p.gain);
-                (p.gain, p.place) = (0, None);
-            }
-            g.view.word.clear();
-            g.view.phase = Phase::Shown;
         }
-        if g.view.phase == Phase::Shown {
-            g.ends = now + SHOW;
+    }
+
+    /// Which game it'll be, with its usual rounds and time.
+    pub fn play(&mut self, kind: Kind) {
+        self.view.kind = kind;
+        (self.view.rounds, self.view.secs) = kind.usual();
+    }
+
+    /// Back to picking a game (from the end of one).
+    pub fn lobby(&mut self) -> bool {
+        if self.view.phase != Phase::Over {
+            return false;
+        }
+        self.view.phase = Phase::Lobby;
+        self.view.players.retain(|p| p.here);
+        for p in &mut self.view.players {
+            *p = Player {
+                id: std::mem::take(&mut p.id),
+                name: std::mem::take(&mut p.name),
+                here: true,
+                ..Default::default()
+            };
+        }
+        true
+    }
+
+    /// Goes on with a game whose host left. The word (and the drawings) went with them:
+    /// that turn doesn't count, and the next one comes. A game that's all one word is over.
+    pub fn carry_on(view: View, seed: u64, now: Instant) -> Game {
+        let mut g = Game::with(view, seed, now);
+        match (g.view.kind, g.view.phase) {
+            (_, Phase::Lobby | Phase::Over) => {}
+            // (all that's left to show is everyone's already)
+            (Kind::Telephone, Phase::Reveal) => g.ends = now + super::telephone::STEP,
+            (Kind::Telephone | Kind::Spy, _) => g.stop(),
+            (_, Phase::Shown) => g.ends = now + SHOW,
+            _ => {
+                // (what was guessed in it is taken back; its drawer's turn is used up)
+                for p in &mut g.view.players {
+                    p.score = p.score.saturating_sub(p.gain);
+                    (p.gain, p.place, p.votes) = (0, None, 0);
+                }
+                g.view.word.clear();
+                g.view.entries.clear();
+                g.view.phase = Phase::Shown;
+                g.ends = now + SHOW;
+            }
         }
         g
+    }
+
+    /// Over before its end.
+    pub(super) fn stop(&mut self) {
+        self.view.stopped = true;
+        self.view.phase = Phase::Over;
     }
 
     /// The game as it is now, for everyone.
     pub fn seen(&self, now: Instant) -> View {
         View {
-            left: self.ends.saturating_duration_since(now),
+            left: self.ends.saturating_duration_since(now).as_millis() as u64,
             ..self.view.clone()
         }
     }
 
-    fn at(&mut self, id: &str) -> Option<&mut Player> {
+    /// What only `id` is told now.
+    pub fn secret(&self, id: &str) -> Secret {
+        let v = &self.view;
+        let word = || self.word.first().cloned();
+        let drawer = v.drawer == id;
+        let mut s = Secret::default();
+        match (v.kind, v.phase) {
+            (Kind::Sketch, Phase::Picking) if drawer => {
+                s.offers = self
+                    .offers
+                    .iter()
+                    .filter_map(|w| w.first().cloned())
+                    .collect();
+            }
+            (Kind::Sketch, Phase::Drawing) if drawer => s.word = word(),
+            (Kind::Telephone, Phase::Drawing) if drawer && v.steps.is_empty() => s.word = word(),
+            (Kind::Battle, Phase::Voting) => {
+                s.yours = self.authors.iter().position(|a| a == id).map(|i| i as u32);
+            }
+            (Kind::Spy, Phase::Drawing | Phase::Voting | Phase::Naming)
+                if self.order.iter().any(|x| x == id) =>
+            {
+                s.spy = self.spy == id;
+                s.word = word().filter(|_| !s.spy);
+            }
+            _ => {}
+        }
+        s
+    }
+
+    /// Battle: whose each drawing in the vote is.
+    pub fn authors(&self) -> &[String] {
+        &self.authors
+    }
+
+    pub(super) fn is_here(&self, id: &str) -> bool {
+        self.view.player(id).is_some_and(|p| p.here)
+    }
+
+    pub(super) fn no_one_done(&mut self) {
+        for p in &mut self.view.players {
+            p.done = false;
+        }
+    }
+
+    pub(super) fn all_done(&self) -> bool {
+        self.view
+            .players
+            .iter()
+            .filter(|p| p.here && !p.sits)
+            .all(|p| p.done)
+    }
+
+    pub(super) fn at(&mut self, id: &str) -> Option<&mut Player> {
         self.view.players.iter_mut().find(|p| p.id == id)
     }
 
@@ -383,10 +573,22 @@ impl Game {
             (p.here, p.name) = (true, name);
             return news;
         }
+        let busy = !matches!(self.view.phase, Phase::Lobby | Phase::Over);
+        if busy && self.view.kind == Kind::Telephone {
+            self.order.push(id.into());
+        }
+        // (part way: a spy's game can't be joined, nor a vote on drawings already in)
+        let sits = busy
+            && match self.view.kind {
+                Kind::Spy => true,
+                Kind::Battle => self.view.phase != Phase::Drawing,
+                _ => false,
+            };
         self.view.players.push(Player {
             id: id.into(),
             name,
             here: true,
+            sits,
             ..Default::default()
         });
         true
@@ -404,22 +606,129 @@ impl Game {
         if !news {
             return false;
         }
-        match self.view.phase {
-            Phase::Lobby => self.view.players.retain(|p| p.here),
-            Phase::Drawing if self.here() < FEWEST => {
-                self.end_turn(now);
-                self.view.phase = Phase::Over;
-            }
-            Phase::Picking | Phase::Shown if self.here() < FEWEST => self.view.phase = Phase::Over,
-            // (nothing was drawn: straight on to the next one)
-            Phase::Picking if !self.drawer_here() => self.next_turn(now),
-            Phase::Drawing => {
-                let gone = !self.drawer_here();
-                if gone || self.all_got_it() {
+        let drawer = !self.drawer_here();
+        match (self.view.kind, self.view.phase) {
+            (_, Phase::Lobby) => self.view.players.retain(|p| p.here),
+            (_, Phase::Over | Phase::Reveal) => {}
+            (Kind::Spy, _) if !self.is_here(&self.spy.clone()) => self.spy_end(false),
+            (_, phase) if self.here() < 2 => {
+                if self.view.kind == Kind::Sketch && phase == Phase::Drawing {
                     self.end_turn(now);
                 }
+                self.view.stopped = matches!(self.view.kind, Kind::Telephone | Kind::Spy);
+                self.view.phase = Phase::Over;
             }
+            // (nothing was drawn: straight on to the next one)
+            (Kind::Sketch, Phase::Picking) if drawer => self.next_turn(now),
+            (Kind::Sketch, Phase::Drawing) if drawer || self.all_got_it() => self.end_turn(now),
+            (Kind::Battle | Kind::Spy, _) if self.all_done() => self.everyone_done(now),
+            (Kind::Spy, Phase::Drawing) if drawer => self.spy_next(now),
+            (Kind::Telephone, Phase::Drawing | Phase::Handing | Phase::Getting) if drawer => {
+                self.telephone_pass(now);
+            }
+            (Kind::Telephone, Phase::Naming) if drawer => self.telephone_reveal(now),
             _ => {}
+        }
+        true
+    }
+
+    /// The last one waited for is in (or has gone).
+    fn everyone_done(&mut self, now: Instant) {
+        match (self.view.kind, self.view.phase) {
+            (Kind::Battle, Phase::Drawing) => self.battle_hand(now),
+            (Kind::Battle, Phase::Handing) => self.battle_vote(now),
+            (Kind::Battle, Phase::Voting) => self.battle_results(now),
+            (Kind::Spy, Phase::Voting) => self.spy_count(now),
+            _ => {}
+        }
+    }
+
+    /// Someone's finished before the time: their stroke's in, their drawing's ready.
+    pub fn done(&mut self, from: &str, now: Instant) -> bool {
+        if self.view.phase != Phase::Drawing || !self.is_here(from) {
+            return false;
+        }
+        match self.view.kind {
+            Kind::Battle => {
+                let Some(p) = self.at(from).filter(|p| !p.done && !p.sits) else {
+                    return false;
+                };
+                p.done = true;
+                if self.all_done() {
+                    self.everyone_done(now);
+                }
+            }
+            Kind::Telephone if from == self.view.drawer => self.telephone_hand(now),
+            Kind::Spy if from == self.view.drawer => self.spy_next(now),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Someone's drawing is here.
+    pub fn got(&mut self, from: &str, now: Instant) -> bool {
+        if self.view.phase != Phase::Handing || !self.is_here(from) {
+            return false;
+        }
+        match self.view.kind {
+            Kind::Battle => {
+                let Some(p) = self.at(from).filter(|p| !p.sits) else {
+                    return false;
+                };
+                p.done = true;
+                self.battle_got(from, now)
+            }
+            Kind::Telephone => self.telephone_got(from, now),
+            _ => false,
+        }
+    }
+
+    /// Telephone: the next one has the drawing in front of them.
+    pub fn ready(&mut self, from: &str, now: Instant) -> bool {
+        if self.view.phase != Phase::Getting || from != self.view.drawer {
+            return false;
+        }
+        self.telephone_draw(now);
+        true
+    }
+
+    /// A vote: for a drawing (its number), or for who the spy is (their id).
+    pub fn vote(&mut self, from: &str, what: &str, now: Instant) -> bool {
+        let may = self
+            .view
+            .player(from)
+            .is_some_and(|p| p.here && !p.done && !p.sits);
+        if self.view.phase != Phase::Voting || !may {
+            return false;
+        }
+        let to = match self.view.kind {
+            Kind::Battle => self.battle_ballot(from, what),
+            Kind::Spy => self.spy_ballot(from, what),
+            _ => None,
+        };
+        let Some(to) = to else {
+            return false;
+        };
+        self.ballots.push((from.to_string(), to));
+        if let Some(p) = self.at(from) {
+            p.done = true;
+        }
+        if self.all_done() {
+            self.everyone_done(now);
+        }
+        true
+    }
+
+    /// Telephone's last, or the spy found out, says what the word was: once.
+    pub fn name(&mut self, from: &str, text: &str, now: Instant) -> bool {
+        if self.view.phase != Phase::Naming || from != self.view.drawer || text.trim().is_empty() {
+            return false;
+        }
+        if self.view.kind == Kind::Spy {
+            self.spy_named(text);
+        } else {
+            self.view.said = text.to_string();
+            self.telephone_reveal(now);
         }
         true
     }
@@ -439,19 +748,68 @@ impl Game {
 
     /// The first word (again, once it's over: everyone from nothing).
     pub fn start(&mut self, now: Instant) -> bool {
-        if !matches!(self.view.phase, Phase::Lobby | Phase::Over) || self.here() < FEWEST {
+        if !matches!(self.view.phase, Phase::Lobby | Phase::Over) || !self.view.enough() {
             return false;
         }
         self.view.players.retain(|p| p.here);
         for p in &mut self.view.players {
-            (p.score, p.drew) = (0, false);
+            (p.score, p.drew, p.gain, p.place) = (0, false, 0, None);
+            (p.votes, p.done, p.sits) = (0, false, false);
         }
+        self.order = self.view.players.iter().map(|p| p.id.clone()).collect();
         self.view.round = 1;
-        self.next_turn(now);
+        self.view.game += 1;
+        self.view.entries.clear();
+        self.view.steps.clear();
+        self.view.step = 0;
+        self.view.word.clear();
+        self.view.said.clear();
+        self.view.spy.clear();
+        self.view.drawer.clear();
+        (self.view.caught, self.view.spy_won, self.view.stopped) = (false, false, false);
+        match self.view.kind {
+            Kind::Sketch => self.next_turn(now),
+            Kind::Battle => self.battle_round(now),
+            Kind::Telephone => self.telephone_start(now),
+            Kind::Spy => self.spy_start(now),
+        }
         true
     }
 
-    fn random(&mut self, n: usize) -> usize {
+    /// Changed by the host before a game (what they can pick from: the kind's own).
+    pub fn set(&mut self, what: &str, i: usize) -> bool {
+        let k = self.view.kind;
+        if self.view.phase != Phase::Lobby {
+            return false;
+        }
+        match what {
+            "kind" => {
+                let Some(k) = Kind::ALL.get(i) else {
+                    return false;
+                };
+                self.play(*k);
+            }
+            "rounds" => self.view.rounds = *k.rounds().get(i).unwrap_or(&self.view.rounds),
+            "secs" => self.view.secs = *k.seconds().get(i).unwrap_or(&self.view.secs),
+            "choices" => self.view.choices = *CHOICES.get(i).unwrap_or(&self.view.choices),
+            _ => return false,
+        }
+        true
+    }
+
+    /// A word that hasn't come up yet.
+    pub(super) fn a_word(&mut self) -> Vec<String> {
+        let all = words();
+        let fresh = |w: &&Vec<&str>| !self.view.used.iter().any(|u| u == w[0]);
+        let mut left: Vec<_> = all.iter().filter(fresh).collect();
+        if left.is_empty() {
+            left = all.iter().collect();
+        }
+        let i = self.random(left.len());
+        left[i].iter().map(|w| w.to_string()).collect()
+    }
+
+    pub(super) fn random(&mut self, n: usize) -> usize {
         // (splitmix64)
         self.seed = self.seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.seed;
@@ -522,6 +880,7 @@ impl Game {
         self.word = self.offers.swap_remove(i);
         self.offers.clear();
         self.view.word = hidden(&self.word[0]);
+        self.view.page += 1;
         self.view.phase = Phase::Drawing;
         let secs = self.view.secs as f32;
         self.ends = now + Duration::from_secs(self.view.secs as u64);
@@ -561,7 +920,11 @@ impl Game {
     }
 
     pub fn guess(&mut self, from: &str, text: &str, now: Instant) -> Heard {
-        if self.view.phase != Phase::Drawing || from == self.view.drawer || now >= self.ends {
+        if self.view.kind != Kind::Sketch
+            || self.view.phase != Phase::Drawing
+            || from == self.view.drawer
+            || now >= self.ends
+        {
             return Heard::Nothing;
         }
         let place = self
@@ -616,15 +979,25 @@ impl Game {
         if now < self.ends {
             return self.view.phase == Phase::Drawing && self.hint(now);
         }
-        match self.view.phase {
+        match (self.view.kind, self.view.phase) {
+            (_, Phase::Lobby | Phase::Over) => return false,
             // (too long picking: one of them)
-            Phase::Picking => {
+            (_, Phase::Picking) => {
                 let i = self.random(self.offers.len());
                 self.deal(i, now);
             }
-            Phase::Drawing => self.end_turn(now),
-            Phase::Shown => self.next_turn(now),
-            Phase::Lobby | Phase::Over => return false,
+            (Kind::Sketch, Phase::Drawing) => self.end_turn(now),
+            (Kind::Sketch, _) => self.next_turn(now),
+            (Kind::Battle, Phase::Shown) => self.battle_next(now),
+            (Kind::Battle, _) => self.everyone_done(now),
+            (Kind::Telephone, Phase::Drawing) => self.telephone_hand(now),
+            // (a drawing that never came, or never got there: passed over)
+            (Kind::Telephone, Phase::Handing | Phase::Getting) => self.telephone_pass(now),
+            (Kind::Telephone, Phase::Reveal) => self.telephone_step(now),
+            (Kind::Telephone, _) => self.telephone_reveal(now),
+            (Kind::Spy, Phase::Drawing) => self.spy_next(now),
+            (Kind::Spy, Phase::Voting) => self.spy_count(now),
+            (Kind::Spy, _) => self.spy_end(false),
         }
         true
     }
@@ -635,7 +1008,7 @@ impl Game {
         match self.view.phase {
             Phase::Lobby | Phase::Over => None,
             Phase::Drawing => Some(hint.map_or(self.ends, |h| h.min(self.ends))),
-            Phase::Picking | Phase::Shown => Some(self.ends),
+            _ => Some(self.ends),
         }
     }
 }
@@ -648,12 +1021,30 @@ pub fn ranked(players: &[Player]) -> Vec<&Player> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+
+    /// `n` players ("0", "1"…) in a game just started.
+    pub fn playing(kind: Kind, n: usize) -> (Game, Instant) {
+        let now = Instant::now();
+        let mut g = Game::new(kind, 7);
+        for i in 0..n {
+            g.join(&i.to_string(), &format!("P{i}"));
+        }
+        assert!(g.start(now));
+        (g, now)
+    }
+
+    /// Sketch It with `rounds` rounds of `secs` seconds and `choices` words.
+    fn sketch(rounds: u32, secs: u32, choices: u32, seed: u64) -> Game {
+        let mut g = Game::new(Kind::Sketch, seed);
+        (g.view.rounds, g.view.secs, g.view.choices) = (rounds, secs, choices);
+        g
+    }
 
     fn game(n: usize, rounds: u32) -> (Game, Instant) {
         let now = Instant::now();
-        let mut g = Game::new(rounds, 80, 1, 7);
+        let mut g = sketch(rounds, 80, 1, 7);
         for i in 0..n {
             g.join(&i.to_string(), &format!("P{i}"));
         }
@@ -773,7 +1164,7 @@ mod tests {
     fn the_drawer_picks_from_as_many_words_as_asked() {
         let now = Instant::now();
         for n in CHOICES {
-            let mut g = Game::new(1, 80, n, 3);
+            let mut g = sketch(1, 80, n, 3);
             g.join("0", "A");
             g.join("1", "B");
             g.start(now);
@@ -794,13 +1185,13 @@ mod tests {
             assert_eq!((&g.word, g.view.phase), (&want, Phase::Drawing));
             assert_eq!(
                 g.seen(now + Duration::from_secs(5)).left,
-                Duration::from_secs(80),
+                80_000,
                 "picking takes none of the drawing's time"
             );
             assert!(!g.pick("0", 0, now), "no second thoughts");
         }
         // not picking: one's picked; leaving instead: the next one's turn
-        let mut g = Game::new(1, 80, 3, 3);
+        let mut g = sketch(1, 80, 3, 3);
         for i in ["0", "1", "2"] {
             g.join(i, i);
         }
@@ -819,7 +1210,7 @@ mod tests {
     fn letters_show_as_the_time_runs_out() {
         for seed in 0..40 {
             let now = Instant::now();
-            let mut g = Game::new(1, 100, 1, seed);
+            let mut g = sketch(1, 100, 1, seed);
             g.join("0", "A");
             g.join("1", "B");
             g.start(now);
@@ -841,6 +1232,32 @@ mod tests {
             assert_eq!(shown(&g), hint_times(n).len());
             assert!(shown(&g) < n, "never the whole word: {word}");
         }
+    }
+
+    #[test]
+    fn the_host_picks_the_game_and_its_settings() {
+        let mut g = Game::new(Kind::Sketch, 1);
+        for (i, k) in Kind::ALL.into_iter().enumerate() {
+            assert!(g.set("kind", i));
+            assert_eq!((g.view.kind, (g.view.rounds, g.view.secs)), (k, k.usual()));
+            assert!(k.rounds().contains(&k.usual().0) && k.seconds().contains(&k.usual().1));
+            assert!(g.set("secs", 0));
+            assert_eq!(g.view.secs, k.seconds()[0]);
+        }
+        assert!(!g.set("kind", 9) && !g.set("else", 0));
+        for i in ["0", "1"] {
+            g.join(i, i);
+        }
+        assert!(!g.start(Instant::now()), "a spy needs three");
+        g.set("kind", 1);
+        assert!(
+            g.start(Instant::now()) && !g.set("kind", 0),
+            "not in the middle"
+        );
+        g.view.phase = Phase::Over;
+        g.at("0").unwrap().score = 9;
+        assert!(g.lobby() && !g.lobby());
+        assert_eq!((g.view.phase, g.view.players[0].score), (Phase::Lobby, 0));
     }
 
     #[test]

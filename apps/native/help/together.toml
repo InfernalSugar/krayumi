@@ -219,7 +219,8 @@ show = "corners/project"
 way = [
   "Start page",
   "Live collaboration",
-  "Play Sketch It",
+  "Play a game",
+  "Sketch It",
 ]
 demo = "sketch-it"
 about = [
@@ -228,9 +229,8 @@ about = [
   "When everyone has it, or the time runs out, the word shows and the next person draws on a blank page. A round is everyone drawing once; the most points after the last round wins.",
 ]
 how = [
-  "On the start page, press Live collaboration, then Play Sketch It. Pick the rounds, how long each drawing gets and how many words there are to pick from (1 to 5), and press Open the game.",
-  "Press Copy code and send it to the people you want to play with. They press Live collaboration, then Join, and paste it.",
-  "Press Start once everyone is in.",
+  "Open a lobby for games (see Games with friends) and pick Sketch It.",
+  "Pick the rounds, how long each drawing gets and how many words there are to pick from (1 to 5), then press Start.",
   "Your turn: pick a word, then draw it. Someone else's: type what you think it is and press Enter.",
 ]
 uses = [
@@ -250,7 +250,7 @@ tips = [
 ]
 practice = "Draw a house so that a friend would guess it, the biggest shape first."
 related = [
-  "together",
+  "together.games",
 ]
 keywords = [
   "game",
@@ -261,4 +261,196 @@ keywords = [
   "points",
   "friends",
   "guessing game",
+]
+
+[[feature]]
+id = "together.games"
+title = "Games with friends"
+area = "together"
+summary = "Four drawing games to play with friends: Sketch It, Battle, Telephone and Spy. One lobby and one code for all of them."
+show = "corners/project"
+way = [
+  "Start page",
+  "Live collaboration",
+  "Play a game",
+]
+demo = "games"
+about = [
+  "Everyone joins one lobby with a code, and the host picks the game and its settings there. After a game, Other games goes back to the lobby: nobody needs a new code.",
+  "Sketch It: one draws a word, the others race to guess it. Battle: everyone draws the same prompt, then votes for the best. Telephone: a drawing goes from person to person and drifts from its word. Spy: one stroke each, and one of you doesn't know the word.",
+]
+how = [
+  "On the start page, press Live collaboration, then Play a game. Type your name and press Open the lobby.",
+  "Press Copy code and send it to your friends. They press Live collaboration, then Join, and paste it.",
+  "Pick a game and its settings, and press Start once everyone is in.",
+]
+uses = [
+  "A break with the people you draw with.",
+  "Warming up before a drawing session.",
+]
+notes = [
+  "Spy needs three people; the others can be played by two.",
+  "Everyone needs a Krayumi that has the games. The drawings aren't kept.",
+  "If the host leaves, someone else becomes the host. Telephone and Spy stop then, since the word left with them; Sketch It and Battle go on with the next turn.",
+]
+tips = [
+  "You can talk beside the canvas while you play (in Sketch It, that's where you guess).",
+]
+practice = "Warm up for a game: draw anything in one minute."
+related = [
+  "together",
+  "together.sketch-it",
+  "together.battle",
+  "together.telephone",
+  "together.spy",
+]
+keywords = [
+  "game",
+  "games",
+  "play",
+  "party",
+  "friends",
+  "lobby",
+  "multiplayer",
+]
+
+[[feature]]
+id = "together.battle"
+title = "Battle"
+area = "together"
+summary = "A game for two or more: everyone draws the same prompt against the clock, then votes for the best one."
+show = "corners/project"
+way = [
+  "Start page",
+  "Live collaboration",
+  "Play a game",
+  "Battle",
+]
+demo = "battle"
+about = [
+  "Everyone gets the same prompt, such as a dragon baking a cake, and draws it at the same time. Nobody sees the others' drawings until the time is up.",
+  "Then all the drawings show side by side, without names, and everyone votes for the best one. You can't vote for your own.",
+  "The most votes get 500 points, the next 400, then 320 and so on. The same number of votes gets the same points, and no votes get none.",
+]
+how = [
+  "In the lobby, pick Battle, the rounds and the seconds to draw, and press Start.",
+  "Draw the prompt at the top. Press I'm done if you finish early.",
+  "Vote for the drawing you like best.",
+]
+uses = [
+  "Seeing how differently people draw the same thing.",
+  "Practice at finishing a drawing in a set time.",
+]
+notes = [
+  "When everyone presses I'm done, the vote starts straight away.",
+  "With two players each can only vote for the other: it's more fun with three or more.",
+]
+tips = [
+  "Block in the whole idea first, then add detail while there's time.",
+]
+practice = "Draw a snowman in the desert, as if the clock were running."
+related = [
+  "together.games",
+]
+keywords = [
+  "battle",
+  "vote",
+  "prompt",
+  "contest",
+  "competition",
+  "best drawing",
+]
+
+[[feature]]
+id = "together.telephone"
+title = "Telephone"
+area = "together"
+summary = "A game for two or more: the first person draws a word, each one after works out what it is and draws on, and at the end you see what became of it."
+show = "corners/project"
+way = [
+  "Start page",
+  "Live collaboration",
+  "Play a game",
+  "Telephone",
+]
+demo = "telephone"
+about = [
+  "The first person gets a word and draws it. When their time is up, the drawing goes to the next person, without the word: they work out what it is and draw on from there. And so on, to the last.",
+  "The last person says what they think it is. Then every step shows, one by one, from the word to what became of it.",
+]
+how = [
+  "In the lobby, pick Telephone and the seconds each person gets (20, unless you change it), and press Start.",
+  "Wait for your turn: you can't see the drawing until it's yours.",
+  "Draw on from what you were given. Press Pass it on if you finish early.",
+  "If you're last, type what you think it is and press Enter.",
+]
+uses = [
+  "A laugh with a group: the more people, the further it drifts.",
+]
+notes = [
+  "There are no points: the drawings are the prize.",
+  "Someone who joins part way gets a turn at the end.",
+]
+tips = [
+  "Commit to what you think it is and make it clearer, even if you're not sure.",
+]
+practice = "Draw something in 20 seconds that the next person could carry on."
+related = [
+  "together.games",
+]
+keywords = [
+  "telephone",
+  "chinese whispers",
+  "broken telephone",
+  "pass it on",
+  "chain",
+]
+
+[[feature]]
+id = "together.spy"
+title = "Spy"
+area = "together"
+summary = "A game for three or more: everyone knows the word but the spy. Each adds one stroke to the same drawing, then you vote on who the spy is."
+show = "corners/project"
+way = [
+  "Start page",
+  "Live collaboration",
+  "Play a game",
+  "Spy",
+]
+demo = "spy"
+about = [
+  "Everyone is told the word, except one person: the spy. In turn, each adds exactly one stroke to the same drawing, in their own colour, and presses Submit.",
+  "Then everyone votes on who the spy is. If you pick the wrong person, or there's a tie, the spy wins.",
+  "If you find the spy, they get one last guess at the word. If they get it, the spy still wins. If not, everyone else wins.",
+]
+how = [
+  "In the lobby, pick Spy, how many strokes each and the seconds for a stroke, and press Start.",
+  "On your turn, draw one stroke and press Submit. Not happy with it? Undo it and draw it again before you submit.",
+  "At the end, press The spy beside who you think it is.",
+  "If you're the spy and they find you, type the word and press Enter.",
+]
+uses = [
+  "A group game where a single line gives you away.",
+]
+notes = [
+  "If your time runs out, your turn is over with what you've drawn.",
+  "You can talk beside the canvas all the way through.",
+]
+tips = [
+  "Show that you know the word without drawing it so clearly that the spy gets it too.",
+  "As the spy, copy the feel of the strokes already there.",
+]
+practice = "Draw one single stroke that hints at a cat without giving it away."
+related = [
+  "together.games",
+]
+keywords = [
+  "spy",
+  "impostor",
+  "imposter",
+  "fake artist",
+  "one stroke",
+  "vote",
+  "who is it",
 ]

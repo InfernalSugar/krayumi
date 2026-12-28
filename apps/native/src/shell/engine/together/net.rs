@@ -98,7 +98,7 @@ pub enum In {
     Notes(Value),
     /// about reference pictures ([`super::refs`]): who from, and what
     Refs(String, Value),
-    /// about a game being played ([`crate::shell::engine::sketch_it`]): who from, and what
+    /// about a game being played ([`crate::shell::engine::games`]): who from, and what
     Play(String, Value),
     /// how the others are reached now
     Way(Option<Way>),
@@ -129,6 +129,8 @@ pub enum Cmd {
     Refs(Option<String>, Value),
     /// something about a game, to one member or (None) each
     Play(Option<String>, Value),
+    /// a game's drawing: (who to, its key, its PNG)
+    PlayPicture(Vec<String>, String, Arc<Vec<u8>>),
     /// a reference picture someone asked for: (to, its file's name, its bytes)
     RefPicture(String, String, Arc<Vec<u8>>),
     /// the canvas changed here: the timeline (first), drawings that may have changed (an
@@ -831,6 +833,12 @@ async fn run(
                             }
                         }
                     }
+                    Cmd::PlayPicture(to, key, png) => {
+                        let all = crate::shell::engine::games::pictures::parts(&key, &png);
+                        for m in to {
+                            parts.extend(all.iter().map(|p| (m.clone(), p.clone())));
+                        }
+                    }
                     Cmd::RefPicture(to, file, px) => {
                         // (made smaller on a thread of its own: a big one takes a while)
                         readying.spawn_blocking(move || {
@@ -933,7 +941,7 @@ async fn run(
                                 flow.came(&from, n, Instant::now());
                             }
                             send_big(&mut t, &mut pump, &s, &port, &mut flow, &mut parts);
-                        } else if crate::shell::engine::sketch_it::is_one(&body) {
+                        } else if crate::shell::engine::games::is_one(&body) {
                             out.send(In::Play(from, body));
                         } else if super::refs::is_one(&body) {
                             out.send(In::Refs(from, body));

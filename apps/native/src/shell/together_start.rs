@@ -1,6 +1,6 @@
 //! Live collaboration from the start page: a window that asks first. Host (pick a canvas and
 //! its size, then the session starts on it), Join (a code, or one of the account's rooms) or
-//! play a game together ([`super::engine::sketch_it`]).
+//! play a game together ([`super::engine::games`]).
 //! Nothing opens behind it until one is picked; inside a project the header's button has its
 //! own window ([`super::together_ui`]), which shares that project.
 
@@ -23,8 +23,8 @@ pub enum Step {
     /// the canvas to host on
     Host,
     Join,
-    /// Sketch It: how long it goes on
-    SketchIt,
+    /// games: this person's name, then the lobby
+    Game,
 }
 
 /// What waits for its canvas.
@@ -34,8 +34,8 @@ pub enum Next {
     /// join with the code typed (with unsaved work behind the start page: it's asked about
     /// first, as any new canvas does)
     Join,
-    /// host a game of Sketch It
-    SketchIt,
+    /// host a lobby for games
+    Game,
 }
 
 /// The window ([`super::engine::together::TogetherUi::start`]).
@@ -105,13 +105,13 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
         Step::Choose => "Live collaboration",
         Step::Host => "Host: pick a canvas",
         Step::Join => "Join",
-        Step::SketchIt => "Sketch It",
+        Step::Game => "Games",
     };
     let size = match s.together.start.step {
         Step::Choose => (600.0, 444.0),
         Step::Host => (720.0, 520.0),
         Step::Join => (520.0, 340.0),
-        Step::SketchIt => (560.0, 420.0),
+        Step::Game => (560.0, 420.0),
     };
     kit::modal(
         f,
@@ -125,7 +125,7 @@ pub fn window(f: &mut Frame, win: Rect, s: &mut State) {
             Step::Choose => choose(f, s),
             Step::Host => host(f, s),
             Step::Join => join(f, s),
-            Step::SketchIt => sketch_it(f, s),
+            Step::Game => game(f, s),
         },
     );
     let x = &mut s.together.start;
@@ -214,12 +214,12 @@ fn choose(f: &mut Frame, s: &mut State) {
     }
     if choice(
         f,
-        "together/start/sketch-it",
+        "together/start/game",
         Rect::new(r.x, r.bottom() + 16.0, r.w, 108.0),
-        "Play Sketch It",
-        "A game for two or more: one draws a word, the others race to guess it.",
+        "Play a game",
+        "Sketch It, Battle, Telephone or Spy. Pick one in the lobby, once your friends are in.",
     ) {
-        to = Some(Step::SketchIt);
+        to = Some(Step::Game);
     }
     if let Some(step) = to {
         s.together.error.clear();
@@ -363,56 +363,36 @@ fn host(f: &mut Frame, s: &mut State) {
     }
 }
 
-/// Sketch It: how long, then its canvas and code.
-fn sketch_it(f: &mut Frame, s: &mut State) {
-    use crate::shell::engine::sketch_it::{CANVAS, rules};
+/// Games: a name, then their canvas and code (which game is picked in the lobby).
+fn game(f: &mut Frame, s: &mut State) {
+    use crate::shell::engine::games::{CANVAS, rules::Kind};
     let t = f.theme();
-    kit::text(
-        f,
-        "Everyone draws once a round. Guess first for the most points; the sooner your drawing is guessed, the more you get for it.",
-        14.0,
-        t.subtle,
-        500,
-    );
-    let each = rules::ROUNDS.map(|n| n.to_string());
-    let each: Vec<&str> = each.iter().map(String::as_str).collect();
-    kit::labelled_choices(
-        f,
-        "together/start/rounds",
-        "Rounds",
-        &each,
-        &mut s.sketch_it.rounds,
-    );
-    let each = rules::SECONDS.map(|n| n.to_string());
-    let each: Vec<&str> = each.iter().map(String::as_str).collect();
-    kit::labelled_choices(
-        f,
-        "together/start/seconds",
-        "Seconds to draw",
-        &each,
-        &mut s.sketch_it.secs,
-    );
-    let each = rules::CHOICES.map(|n| n.to_string());
-    let each: Vec<&str> = each.iter().map(String::as_str).collect();
-    kit::labelled_choices(
-        f,
-        "together/start/choices",
-        "Words to pick from",
-        &each,
-        &mut s.sketch_it.choices,
-    );
+    for k in Kind::ALL {
+        let r = f.alloc(0.0, 40.0);
+        kit::put_line(f, k.name(), r.x, r.y, 15.0, t.ink, 700, None);
+        kit::put_line(
+            f,
+            k.about(),
+            r.x,
+            r.y + 20.0,
+            13.0,
+            t.subtle,
+            500,
+            Some(r.w),
+        );
+    }
     name_field(f, s);
     error(f, s);
     let named = !s.together.name.trim().is_empty();
-    let (back, go) = foot(f, "Open the game", named);
+    let (back, go) = foot(f, "Open the lobby", named);
     if back {
         s.together.start.step = Step::Choose;
     } else if go {
         s.together.start.open = false;
-        s.together.start.next = Some(Next::SketchIt);
-        let mut game = TEMPLATES[VIDEO_TEMPLATES];
-        (game.width, game.height, game.grey) = (CANVAS.0, CANVAS.1, false);
-        s.actions.push(game.drawing_action());
+        s.together.start.next = Some(Next::Game);
+        let mut page = TEMPLATES[VIDEO_TEMPLATES];
+        (page.width, page.height, page.grey) = (CANVAS.0, CANVAS.1, false);
+        s.actions.push(page.drawing_action());
     }
 }
 

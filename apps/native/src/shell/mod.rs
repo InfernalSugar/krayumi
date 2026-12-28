@@ -61,6 +61,7 @@ pub mod finish_ui;
 pub mod gallery;
 pub mod gallery_files;
 pub mod game_ui;
+pub mod games_ui;
 pub mod gamut;
 pub mod gamut_ui;
 pub mod gestures;
@@ -143,7 +144,6 @@ pub mod share_ui;
 pub mod shift_ui;
 pub mod shortcuts;
 pub mod shots_ui;
-pub mod sketch_it_ui;
 mod sketch_ui;
 pub mod smear_ui;
 pub mod sound_mixer_ui;
@@ -340,7 +340,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     let corners_ui = s.settings.corners();
     // (a fitted page sits in the room the corners' controls and the strip leave)
     view::set_fit_inset(if corners_ui {
-        sketch_it_ui::fit_inset(corners::fit_inset(win, s), s)
+        games_ui::fit_inset(corners::fit_inset(win, s), s)
     } else {
         [0.0; 4]
     });
@@ -618,7 +618,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     film_ui::build(f, win, s);
     together_start::away(f, s);
     together_ui::build(f, s);
-    sketch_it_ui::build(f, win, room, s);
+    games_ui::build(f, win, room, s);
     tabs_ui::confirm(f, win, s);
     dialogs::build(f, win, s);
     // (the pen's calibration over everything: its targets where the pen handler looks)
@@ -761,12 +761,12 @@ pub fn screen_state(name: &str) -> Option<State> {
             }
             s
         }
-        // Sketch It: before it starts, drawing, guessing, the word shown, the end
-        n if n.starts_with("sketch-it") => {
+        // a game's moments: game-lobby, game-battle-vote, game-spy-over…
+        n if n.starts_with("game-") => {
             let mut s = State::demo();
             s.settings = settings;
             s.workspace = crate::state::Workspace::Draw;
-            sketch_it_ui::pretend(&mut s, n.strip_prefix("sketch-it-").unwrap_or(""));
+            games_ui::pretend(&mut s, n.strip_prefix("game-").unwrap_or(""));
             s
         }
         // the light sources' card, and the colour page of its rainbow circle

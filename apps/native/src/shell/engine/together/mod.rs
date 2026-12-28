@@ -311,6 +311,8 @@ pub struct Together {
     pub(crate) me: String,
     /// the host's id
     pub(crate) host_id: Option<String>,
+    /// a game keeps this canvas to itself: nothing drawn here is shared meanwhile
+    pub(crate) private: bool,
     /// the shared state as the session's thread last told it
     pub(crate) view: net::SharedView,
     /// the canvas the session's thread sees ([`serve`])
@@ -768,10 +770,10 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     {
         use crate::shell::together_start::Next;
         // (a game has a card of its own, with the code in it)
-        s.together.open = next != Next::SketchIt;
-        e.sketch_it.wanted = next == Next::SketchIt;
+        s.together.open = next != Next::Game;
+        e.games.wanted = next == Next::Game;
         let op = match next {
-            Next::Host | Next::SketchIt => ops::HOST,
+            Next::Host | Next::Game => ops::HOST,
             Next::Join => ops::JOIN,
         };
         apply(e, s, &Action::Other(op.into()));
@@ -913,6 +915,7 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         }
     }
     if let Some(p) = s.together.pointer
+        && !e.together.private
         && e.together
             .cursor_sent
             .is_none_or(|(q, t)| q != p && t.elapsed() >= CURSOR_GAP)
@@ -974,6 +977,7 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
         at.push(d);
     }
     if let Some(p) = s.together.pointer
+        && !t.private
         && let Some((q, sent)) = t.cursor_sent
         && q != p
     {
@@ -994,7 +998,7 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
     if t.synced() && !t.keeper {
         at.push(t.people.next_at(s));
     }
-    if t.synced() {
+    if t.synced() && !t.private {
         at.push(check_next(e, now));
     }
     at.into_iter().min()
@@ -1009,7 +1013,7 @@ fn check_next(e: &Engine, now: Instant) -> Instant {
 }
 
 fn check_due(e: &Engine, now: Instant) -> bool {
-    e.together.synced() && !e.is_stroking() && check_next(e, now) <= now
+    e.together.synced() && !e.together.private && !e.is_stroking() && check_next(e, now) <= now
 }
 
 /// Shows the frame the others last drew on (a room's recording follows them).
@@ -1122,7 +1126,7 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             }
             refs::take(e, s, &from, &v)
         }
-        In::Play(from, v) => super::sketch_it::take(e, s, &from, &v),
+        In::Play(from, v) => super::games::take(e, s, &from, &v),
         In::Way(w) => {
             if let Some(w) = w
                 && s.together.way.map(|x| x.relay) != Some(w.relay)
@@ -1419,7 +1423,7 @@ fn local_changes(e: &mut Engine, s: &mut State) {
     // a stroke in progress, or a shape or lines being dragged: the changes go when it ends
     // (a dragged shape is painted whole with every move: the others would see each one
     // drawn, one after another, long after)
-    if e.is_stroking() || super::tools::lines_tool::dragging(e) {
+    if e.together.private || e.is_stroking() || super::tools::lines_tool::dragging(e) {
         return;
     }
     // (a GPU stroke that just ended: its last tiles in first. Read before they land, the
@@ -1468,7 +1472,12 @@ pub fn stroke_begins(e: &mut Engine, s: &State) {
         .iter()
         .find(|l| l.id == active)
         .is_some_and(|l| l.props.visible && !l.props.locked);
-    let on = t.live() && t.synced() && paints && t.lid_of(active).is_some() && t.may_draw(active);
+    let on = t.live()
+        && !t.private
+        && t.synced()
+        && paints
+        && t.lid_of(active).is_some()
+        && t.may_draw(active);
     t.live_out.on = on;
     t.live_out.stamp = t.stats_on;
     if on {
