@@ -5477,12 +5477,12 @@ end
 demo games
 tool Brush
 size 8
-say One lobby, four games. Sketch It: draw your word, they guess
+say One lobby, ten games. Sketch It: draw your word, they guess
 colour #E4572E
 stroke 500 40,100 80,60 120,100
 stroke 400 50,96 50,150 110,150 110,96
 wait 500
-say Spy: one stroke each, and one of you doesn't know the word
+say Flipbook: a frame each, then watch it move
 colour #2E86AB
 stroke 500 160,140 190,70 230,140
 wait 400
@@ -5554,5 +5554,93 @@ wait 300
 say The app scores how alike it is: 88
 wait 700
 say The lowest score is out, and the last one in wins
+wait 1000
+end
+
+demo copycat
+say A picture shows beside your page: a cup. Everyone copies it
+wait 700
+tool Brush
+size 8
+colour #E4572E
+stroke 600 100,60 108,165 180,165 190,60 100,60
+stroke 400 188,80 225,85 222,130 184,138
+wait 300
+say The app scores how alike it is: 91 points
+wait 700
+say Each round is harder, and the most points wins
+wait 1000
+end
+
+demo mashup
+tool Brush
+size 8
+say You draw a head, and let the neck run off the bottom
+colour #E4572E
+stroke 500 150,30 120,45 122,70 150,78 180,70 182,45 150,30
+stroke 300 142,78 142,95
+stroke 300 160,78 160,95
+wait 400
+say Someone else gets only the neck, and draws a body on from it
+colour #2E86AB
+stroke 500 142,95 110,110 112,140 190,140 192,110 160,95
+wait 400
+say And a third one the legs. At the end, see the whole creature
+colour #2A9D8F
+stroke 300 130,140 122,185
+stroke 300 172,140 182,185
+wait 1000
+end
+
+demo flipbook
+tool Brush
+size 8
+say You draw how it begins: a ball
+colour #E4572E
+stroke 500 80,60 62,75 80,92 98,75 80,60
+wait 500
+say The next one sees it faintly, and draws what happens next
+colour #2E86AB
+stroke 500 140,95 122,110 140,127 158,110 140,95
+wait 400
+colour #2A9D8F
+stroke 500 210,60 192,75 210,92 228,75 210,60
+wait 300
+say At the end it plays: the ball bounces
+wait 1000
+end
+
+demo guide
+say The guide sees a picture. You only read what they type
+wait 700
+say A big circle at the bottom
+tool Brush
+size 8
+colour #E4572E
+stroke 600 150,95 112,115 112,155 150,175 188,155 188,115 150,95
+wait 300
+say A smaller circle on top of it, with a box on that
+stroke 500 150,50 128,62 128,85 150,95 172,85 172,62 150,50
+stroke 400 132,52 132,25 168,25 168,52
+wait 300
+say It was a snowman: 74 points for you, and for the guide
+wait 1000
+end
+
+demo finish
+tool Brush
+size 9
+say Everyone gets the same squiggle
+colour #1C1C1E
+stroke 600 80,130 110,70 150,110 190,75 220,125
+wait 500
+say What could it be? A cat's ears, or a mountain
+size 7
+colour #2E86AB
+stroke 500 80,130 95,170 205,170 220,125
+stroke 200 125,135 127,140
+stroke 200 175,135 177,140
+wait 400
+say Then everyone votes for the best one
 wait 1000
 end

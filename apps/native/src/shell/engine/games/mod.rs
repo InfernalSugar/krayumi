@@ -1,6 +1,7 @@
 //! **Games** (S16-T08) played in a live collaboration session ([`super::together`]), on a
-//! canvas of their own: people join with the same code. One lobby, five games ([`Kind`]):
-//! Sketch It, Battle, Telephone, Spy and Memory.
+//! canvas of their own: people join with the same code. One lobby, ten games ([`Kind`]):
+//! Sketch It (in two teams, too), Battle (with silly rules, too), Telephone, Spy, Memory,
+//! Copycat, Mashup, Flipbook, Blind Guide and Finish It.
 //!
 //! - The **host's app** runs the game ([`rules::Game`]): it deals the words, keeps the time,
 //!   counts guesses, votes and points, and tells everyone how things stand
@@ -12,17 +13,22 @@
 //!   on from what everyone knew ([`rules::Game::carry_on`]).
 //! - Everyone draws on their own layers, cleared whenever a blank page is wanted
 //!   ([`rules::View::page`]), and only whoever's turn it is can draw ([`may_draw`]).
-//! - In Battle and Telephone the canvas is **private** ([`rules::View::private`]): the
+//! - In all but Sketch It and Spy the canvas is **private** ([`rules::View::private`]): the
 //!   session shares nothing of it, and the drawings go round as pictures ([`pictures`]).
 //!
 //! It trusts the people playing, as the session itself does: it's for friends with a code.
 
 mod battle;
+pub mod chain;
+pub mod copycat;
+pub mod finish;
 pub mod memory;
 pub mod pictures;
 pub mod rules;
 mod spy;
+pub mod teams;
 mod telephone;
+pub mod twist;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -35,6 +41,7 @@ use super::together::net::Cmd;
 use crate::state::{Action, State, Tool};
 use pictures::Pic;
 use rules::{Game, Heard, Kind, Phase, Secret, View};
+use twist::Twist;
 
 pub mod ops {
     /// the first word (again, once it's over)
@@ -49,8 +56,10 @@ pub mod ops {
     pub const VOTE: &str = "Game: vote ";
     /// from the end of one, back to picking another
     pub const LOBBY: &str = "Game: lobby";
-    /// + what ("kind", "rounds", "secs", "choices"), a space, which one
+    /// + what ("kind", "rounds", "secs", "choices", "extra"), a space, which one
     pub const SET: &str = "Game: set ";
+    /// + which sheet shows at the end of a Flipbook
+    pub const BOOK: &str = "Game: book ";
 }
 
 /// The canvas it's played on.
@@ -59,6 +68,9 @@ pub const CANVAS: (u32, u32) = (1280, 800);
 const LINES: usize = 60;
 /// An app that isn't a player yet says hi again this often.
 const HI_EVERY: Duration = Duration::from_secs(2);
+/// Which games an app has: 2 since Copycat and the four after it. An app without them
+/// can't play in a lobby that has (it wouldn't know the game picked).
+const HAS: u64 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Said {
@@ -90,8 +102,12 @@ pub struct GamesUi {
     pub you: Secret,
     /// what they voted for
     pub voted: Option<String>,
-    /// Spy: this turn's stroke is on the page
+    /// something's been drawn this turn (Spy: that's the stroke)
     pub stroke: bool,
+    /// Flipbook: the frame before, as it shows faintly on the page
+    pub ghost: Option<(String, Pic)>,
+    /// Flipbook, once it's over: which one plays
+    pub book: u32,
     /// the drawings that came, by their key ([`key`])
     pub pics: HashMap<String, Pic>,
     pub guess: String,
@@ -108,6 +124,8 @@ impl Default for GamesUi {
             you: Secret::default(),
             voted: None,
             stroke: false,
+            ghost: None,
+            book: 0,
             pics: HashMap::new(),
             guess: String::new(),
             lines: Vec::new(),
@@ -149,8 +167,10 @@ pub struct Games {
     coming: pictures::Coming,
     /// the drawings the vote is on, by who drew them (the host's app)
     came: HashMap<String, Pic>,
-    /// others' layers out of sight while the canvas is private
+    /// others' layers out of sight (the canvas private, or the other team's)
     hidden: Vec<u32>,
+    /// the brush's size as it was before the giant one
+    size: Option<f32>,
     hi_at: Option<Instant>,
     /// the host, while it's someone else: gone if this app takes over
     host: Option<String>,
@@ -165,45 +185,85 @@ fn me(s: &State) -> Option<String> {
     s.together.info.as_ref().map(|i| i.me.id.clone())
 }
 
-/// A drawing's key: Telephone's by its step, Battle's by its turn and number.
+/// A Mashup's or Flipbook's drawing's key: by its sheet and part.
+pub fn page_key(v: &View, sheet: u32, part: u32) -> String {
+    format!("{}-s{sheet}-{part}", v.game)
+}
+
+/// A drawing's key: Telephone's by its step, the others' by its turn and number.
 pub fn key(v: &View, n: usize) -> String {
-    if matches!(v.kind, Kind::Battle | Kind::Memory) {
+    if v.kind.at_once() {
         format!("{}-{}-{n}", v.game, v.turn)
     } else {
         format!("{}-{n}", v.game)
     }
 }
 
-/// It's this person's turn to draw (in Battle and Memory, everyone's).
+/// It's this person's turn to draw (in most games, everyone's at once).
 pub fn my_turn(s: &State) -> bool {
     let (Some(v), Some(me)) = (&s.games.view, me(s)) else {
         return false;
     };
     v.phase == Phase::Drawing
-        && if matches!(v.kind, Kind::Battle | Kind::Memory) {
-            v.player(&me)
-                .is_some_and(|p| p.here && !p.done && !p.sits && !p.out)
-        } else {
-            v.drawer == me
-        }
+        && v.draws(&me)
+        && !(v.kind.at_once() && v.player(&me).is_some_and(|p| p.done))
 }
 
-/// A press on the canvas may draw: their turn, and in Spy their one stroke not made yet,
-/// with the brush.
+/// Battle's silly rule now ([`Twist::None`]: none).
+pub fn twist(s: &State) -> Twist {
+    s.games.view.as_ref().map_or(Twist::None, |v| v.twist)
+}
+
+/// Two teams: whether what `who` draws is kept from this person.
+pub fn unseen(s: &State, who: &str) -> bool {
+    match (&s.games.view, me(s)) {
+        (Some(v), Some(me)) => v.unseen(&me, who),
+        _ => false,
+    }
+}
+
+/// Where a pen at `x` draws on a page `w` wide (mirrored: on the other side).
+pub fn bent(s: &State, x: f32, w: u32) -> f32 {
+    if twist(s) == Twist::Mirror && my_turn(s) {
+        w as f32 - x
+    } else {
+        x
+    }
+}
+
+/// A press on the canvas may draw: their turn, and in Spy (or with one line only) their one
+/// stroke not made yet, with the brush.
 pub fn may_draw(s: &State) -> bool {
     let Some(v) = &s.games.view else {
         return true;
     };
-    my_turn(s) && (v.kind != Kind::Spy || (!s.games.stroke && s.tool == Tool::Brush))
+    my_turn(s)
+        && match v.twist {
+            _ if once(s) => !s.games.stroke && s.tool == Tool::Brush,
+            Twist::NoUndo => s.tool != Tool::Eraser,
+            // (the brush alone is wide: a fill, or a line of another tool's, isn't)
+            Twist::Giant => s.tool == Tool::Brush,
+            Twist::Circles => {
+                s.tool == Tool::Shape
+                    && s.tooling.shape_kind == super::tools::ShapeKind::Ellipse
+                    && !s.tooling.shape_layer
+            }
+            _ => true,
+        }
+}
+
+/// One stroke is all there is: a Spy's turn, or Battle's one line.
+fn once(s: &State) -> bool {
+    spy(s) || twist(s) == Twist::OneLine
 }
 
 fn spy(s: &State) -> bool {
     s.games.view.as_ref().is_some_and(|v| v.kind == Kind::Spy)
 }
 
-/// A press on the canvas is over: in Spy, that was the stroke.
+/// A press on the canvas is over: with one stroke only, that was it.
 pub fn pressed(s: &mut State) {
-    if spy(s) && my_turn(s) {
+    if my_turn(s) {
         s.games.stroke = true;
     }
 }
@@ -217,14 +277,17 @@ pub fn refuses(s: &State, a: &Action) -> bool {
         // (one page, one layer each)
         Action::NewLayer => true,
         // (the stroke can be taken back and made again until it's submitted)
-        Action::Undo => !my_turn(s) || (spy(s) && !s.games.stroke),
-        Action::Redo => !my_turn(s) || spy(s),
+        Action::Undo => !my_turn(s) || (once(s) && !s.games.stroke) || twist(s) == Twist::NoUndo,
+        Action::Redo => !my_turn(s) || once(s) || twist(s) == Twist::NoUndo,
         Action::Other(n) => {
             matches!(n.as_str(), "Paste" | "Paste in place" | "Cut" | "Clear")
-                && (!my_turn(s) || spy(s))
+                && (!my_turn(s) || spy(s) || twist(s) != Twist::None)
                 // (asking for the others' layers again would show what's private)
                 || (n == super::together::ops::RESYNC
-                    && s.games.view.as_ref().is_some_and(View::private))
+                    && s.games
+                        .view
+                        .as_ref()
+                        .is_some_and(|v| v.private() || v.teams()))
         }
         _ => false,
     }
@@ -262,7 +325,7 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             }
         }
         ops::GUESS => {
-            let text = short(&s.games.guess);
+            let text = said_text(&s.games.guess);
             s.games.guess.clear();
             if !text.is_empty() {
                 tell_host(e, s, json!({"m": "guess", "text": text}));
@@ -286,6 +349,8 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         n => {
             if let Some(i) = n.strip_prefix(ops::PICK) {
                 tell_host(e, s, json!({"m": "pick", "i": i.parse::<u64>().ok()}));
+            } else if let Some(i) = n.strip_prefix(ops::BOOK) {
+                s.games.book = i.parse().unwrap_or(0);
             } else if let Some(to) = n.strip_prefix(ops::VOTE) {
                 s.games.voted = Some(to.to_string());
                 tell_host(e, s, json!({"m": "vote", "for": to}));
@@ -310,6 +375,11 @@ fn short(t: &str) -> String {
     t.trim().chars().take(rules::MOST_CHARS).collect()
 }
 
+/// Something said, no longer than it may be.
+fn said_text(t: &str) -> String {
+    t.trim().chars().take(rules::MOST_SAID).collect()
+}
+
 /// What a player did, in the host's app. Whether something shows.
 fn asked(e: &mut Engine, s: &mut State, from: &str, v: &Value) -> bool {
     let now = Instant::now();
@@ -318,7 +388,11 @@ fn asked(e: &mut Engine, s: &mut State, from: &str, v: &Value) -> bool {
         return false;
     };
     let news = match v["m"].as_str().unwrap_or("") {
-        "hi" => g.view.players.len() < 64 && g.join(from, &name),
+        "hi" => {
+            v["has"].as_u64().unwrap_or(1) >= HAS
+                && g.view.players.len() < 64
+                && g.join(from, &name)
+        }
         "pick" => v["i"]
             .as_u64()
             .and_then(|i| usize::try_from(i).ok())
@@ -327,9 +401,9 @@ fn asked(e: &mut Engine, s: &mut State, from: &str, v: &Value) -> bool {
         "ready" => g.ready(from, now),
         "vote" => v["for"].as_str().is_some_and(|x| g.vote(from, x, now)),
         "guess" => {
-            let text = short(v["text"].as_str().unwrap_or(""));
+            let text = said_text(v["text"].as_str().unwrap_or(""));
             if g.view.phase == Phase::Naming && g.view.drawer == from {
-                g.name(from, &text, now)
+                g.name(from, &short(&text), now)
             } else {
                 hear(e, s, from, &text);
                 return true;
@@ -345,7 +419,8 @@ fn asked(e: &mut Engine, s: &mut State, from: &str, v: &Value) -> bool {
 
 /// The game's away.
 fn over(e: &mut Engine, s: &mut State) {
-    if e.together.private {
+    size_back(e, s);
+    if e.together.private || !e.games.hidden.is_empty() {
         in_sight(e);
         e.together.private = false;
     }
@@ -361,7 +436,19 @@ fn hear(e: &mut Engine, s: &mut State, from: &str, text: &str) {
     };
     // (in the other games it's only talk)
     let heard = if g.view.kind == Kind::Sketch && g.view.phase == Phase::Drawing {
-        g.guess(from, text, now)
+        g.guess(from, &short(text), now)
+    } else if g.view.kind == Kind::Guide
+        && matches!(g.view.phase, Phase::Drawing | Phase::Handing)
+        && g.view.drawer == from
+        && copycat::gives_away(text, g.view.level, g.picture())
+    {
+        let v = json!({"k": "play", "m": "said", "who": "", "what": "named", "text": ""});
+        if me(s).as_deref() == Some(from) {
+            said(s, &v);
+        } else {
+            e.together.send(Cmd::Play(Some(from.into()), v));
+        }
+        return;
     } else if !text.is_empty() && g.view.player(from).is_some_and(|p| p.here) {
         Heard::Wrong
     } else {
@@ -385,6 +472,23 @@ fn hear(e: &mut Engine, s: &mut State, from: &str, text: &str) {
         }
         return;
     }
+    // (a wrong guess is a hint: the other team doesn't hear it)
+    let team = (heard == Heard::Wrong && g.view.teams() && g.view.phase == Phase::Drawing)
+        .then(|| g.view.player(from).map(|p| p.team))
+        .flatten();
+    if let Some(team) = team {
+        let mine = me(s);
+        let of = g.view.players.iter().filter(|p| p.here && p.team == team);
+        let to: Vec<String> = of.map(|p| p.id.clone()).collect();
+        for id in to {
+            if Some(&id) == mine.as_ref() {
+                said(s, &v);
+            } else {
+                e.together.send(Cmd::Play(Some(id), v.clone()));
+            }
+        }
+        return;
+    }
     said(s, &v);
     e.together.send(Cmd::Play(None, v));
     if heard == Heard::Right {
@@ -397,14 +501,14 @@ fn said(s: &mut State, v: &Value) {
         Some("guess") => Said::Guess,
         Some("right") => Said::Right,
         Some("close") => Said::Close,
+        Some("named") => {
+            let text = "That gives it away. Say what it looks like, not what it is.";
+            s.games.line("", text, Said::Note);
+            return;
+        }
         _ => return,
     };
-    let text: String = v["text"]
-        .as_str()
-        .unwrap_or("")
-        .chars()
-        .take(rules::MOST_CHARS)
-        .collect();
+    let text = said_text(v["text"].as_str().unwrap_or(""));
     let who = rules::name_of(v["who"].as_str().unwrap_or(""));
     s.games.line(&who, &text, what);
 }
@@ -446,6 +550,12 @@ fn see(s: &mut State, v: View, now: Instant) {
         // (another game: nothing of the last one)
         x.pics.clear();
         x.lines.clear();
+        x.ghost = None;
+        x.book = v.sheets().first().copied().unwrap_or(0);
+    }
+    if was.is_none_or(|w| (w.1, w.2) != (v.turn, v.game)) {
+        // (before its page is laid out: what it starts from goes on a page nothing's on)
+        x.stroke = false;
     }
     if was.is_none_or(|w| w.0 != v.phase) {
         // (Memory's bets are made while the others look and draw)
@@ -454,27 +564,38 @@ fn see(s: &mut State, v: View, now: Instant) {
         }
         x.focus = v.phase == Phase::Naming;
     }
-    let who = v
-        .player(&v.drawer)
-        .map_or_else(String::new, |p| p.name.clone());
+    let name = |id: &str| v.player(id).map_or_else(String::new, |p| p.name.clone());
+    let mut who = name(&v.drawer);
+    if v.teams() {
+        who = format!("{who} and {}", name(&v.drawer2));
+    }
     let kind = v.kind;
     if begins {
         x.stroke = false;
         if kind == Kind::Sketch {
             x.guess.clear();
         }
-        if !matches!(kind, Kind::Battle | Kind::Memory) {
-            x.line("", &format!("{who} is drawing"), Said::Note);
+        if kind == Kind::Guide {
+            x.line("", &format!("{who} is the guide"), Said::Note);
+        } else if !kind.at_once() {
+            let are = if v.teams() { "are" } else { "is" };
+            x.line("", &format!("{who} {are} drawing"), Said::Note);
         }
     }
     x.view = Some(v);
     if begins {
         let mine = my_turn(s);
-        s.games.focus = !mine && kind == Kind::Sketch;
+        // (the ones guessing, and a guide, have something to type)
+        s.games.focus = !mine && matches!(kind, Kind::Sketch | Kind::Guide);
         // (the whole page, whatever was zoomed into)
         s.home.fit_view = true;
         if mine {
             s.tool = Tool::Brush;
+            if twist(s) == Twist::Circles {
+                s.tool = Tool::Shape;
+                s.tooling.shape_kind = super::tools::ShapeKind::Ellipse;
+                s.tooling.shape_layer = false;
+            }
         }
         // (Spy: each one's strokes in their own colour)
         if mine
@@ -492,7 +613,11 @@ pub fn colour_of(v: &View, id: &str) -> [f32; 4] {
     const C: [u32; 8] = [
         0xe4572e, 0x2e86ab, 0x2a9d8f, 0x7b2cbf, 0xef8a17, 0xc9184a, 0x3a5a40, 0x8d6e63,
     ];
-    let i = v.players.iter().position(|p| p.id == id).unwrap_or(0);
+    // (two teams: the team's)
+    let i = match v.player(id) {
+        Some(p) if v.teams() && v.phase != Phase::Lobby => p.team as usize,
+        _ => v.players.iter().position(|p| p.id == id).unwrap_or(0),
+    };
     krayumi_ui::theme::hex(C[i % C.len()])
 }
 
@@ -535,7 +660,7 @@ pub fn take(e: &mut Engine, s: &mut State, from: &str, v: &Value) -> bool {
                 return false;
             };
             if let Some(pic) = pictures::read(png)
-                && s.games.pics.len() < 128
+                && s.games.pics.len() < 512
             {
                 s.games.pics.insert(key, pic);
             }
@@ -564,12 +689,29 @@ fn drawing_came(e: &mut Engine, s: &mut State, from: &str, pic: Pic) {
     let Some(g) = e.games.game.as_mut() else {
         return;
     };
-    let (kind, n) = (g.view.kind, g.view.steps.len());
-    let score = (kind == Kind::Memory).then(|| {
+    let kind = g.view.kind;
+    // (what everyone has as soon as it's in: the next one goes on from it, and the rest have
+    // it for the end)
+    let passed = match kind {
+        Kind::Telephone => Some(key(&g.view, g.view.steps.len())),
+        Kind::Mashup | Kind::Flipbook => g
+            .view
+            .sheet_of(from)
+            .map(|sheet| page_key(&g.view, sheet, g.view.step)),
+        _ => None,
+    };
+    let (seed, loose) = match kind {
+        Kind::Copycat => (g.picture(), 1.0),
+        Kind::Guide => (g.picture(), copycat::HEARD),
+        _ => (g.view.seed, memory::LOOSE),
+    };
+    let scored = matches!(kind, Kind::Memory | Kind::Copycat | Kind::Guide);
+    let score = scored.then(|| {
         // (from the drawing as it came, not the small one that shows)
         let (w, h, px) = pictures::whole(&pic.png).unwrap_or_default();
         let gray = drills::score::to_gray(&px);
-        memory::mark(&gray, w as usize, h as usize, g.view.level, g.view.seed)
+        let size = (w as usize, h as usize);
+        memory::mark(&gray, size, g.view.level, seed, loose)
     });
     // (kept before it counts: the last one in opens the vote)
     let before = e.games.came.insert(from.to_string(), pic.clone());
@@ -584,9 +726,7 @@ fn drawing_came(e: &mut Engine, s: &mut State, from: &str, pic: Pic) {
         };
         return;
     }
-    if kind == Kind::Telephone {
-        // (to everyone: the next one draws on it, and the rest have it for the end)
-        let k = key(&g.view, n);
+    if let Some(k) = passed {
         e.together
             .send(Cmd::PlayPicture(others(s), k.clone(), pic.png.clone()));
         s.games.pics.insert(k, pic);
@@ -594,25 +734,27 @@ fn drawing_came(e: &mut Engine, s: &mut State, from: &str, pic: Pic) {
     publish(e, s, now);
 }
 
-/// Battle's drawings (and Memory's), to everyone, once they're to be seen (the host's app).
+/// The drawings everyone made at once, to everyone, once they're to be seen (the host's
+/// app).
 fn deal_drawings(e: &mut Engine, s: &mut State) {
     let Some(g) = &e.games.game else {
         return;
     };
     let v = &g.view;
-    if !matches!(v.kind, Kind::Battle | Kind::Memory)
-        || !matches!(v.phase, Phase::Voting | Phase::Shown)
-        || e.games.dealt == v.turn
-    {
+    let dealt = matches!(
+        v.kind,
+        Kind::Battle | Kind::Finish | Kind::Memory | Kind::Copycat | Kind::Guide
+    );
+    if !dealt || !matches!(v.phase, Phase::Voting | Phase::Shown) || e.games.dealt == v.turn {
         return;
     }
     e.games.dealt = v.turn;
     let to = others(s);
-    // (Memory's are signed already)
-    let by: Vec<String> = if v.kind == Kind::Memory {
-        v.entries.iter().map(|x| x.by.clone()).collect()
-    } else {
+    // (the scored ones are signed already)
+    let by: Vec<String> = if matches!(v.kind, Kind::Battle | Kind::Finish) {
         g.authors().to_vec()
+    } else {
+        v.entries.iter().map(|x| x.by.clone()).collect()
     };
     for (n, id) in by.iter().enumerate() {
         let Some(pic) = e.games.came.get(id).cloned() else {
@@ -636,8 +778,9 @@ fn my_drawing(e: &mut Engine, s: &State, kind: Kind) -> Option<Vec<u8>> {
     e.painter.flush();
     let (w, h) = (e.painter.width(), e.painter.height());
     let to = match kind {
-        Kind::Battle | Kind::Memory => (w * 5 / 8, h * 5 / 8),
-        _ => (w, h),
+        // (these are drawn on from: their edges meet the next one's)
+        Kind::Telephone | Kind::Mashup => (w, h),
+        _ => (w * 5 / 8, h * 5 / 8),
     };
     crate::share_links::png_of(e.painter.rgba(), w, h, to.0, to.1)
 }
@@ -648,13 +791,7 @@ fn pass_drawings(e: &mut Engine, s: &mut State) -> bool {
         return false;
     };
     // the time's up (or I'm done): mine goes to the host
-    let mine = v.phase == Phase::Handing
-        && match v.kind {
-            Kind::Battle | Kind::Memory => {
-                v.player(&id).is_some_and(|p| p.here && !p.sits && !p.out)
-            }
-            _ => v.drawer == id,
-        };
+    let mine = v.phase == Phase::Handing && v.draws(&id);
     if mine && e.games.sent != v.turn {
         e.games.sent = v.turn;
         let png = my_drawing(e, s, v.kind);
@@ -670,7 +807,11 @@ fn pass_drawings(e: &mut Engine, s: &mut State) -> bool {
         }
         return true;
     }
-    // the last one's drawing, onto my page (blank by now)
+    // (my page blank by now) what I start from
+    if v.kind.at_once() {
+        return begin_page(e, s, &v, &id);
+    }
+    // the last one's drawing, onto my page
     if v.phase == Phase::Getting
         && v.drawer == id
         && e.games.readied != v.turn
@@ -683,14 +824,118 @@ fn pass_drawings(e: &mut Engine, s: &mut State) -> bool {
         && let Some(px) = pictures::pixels(&pic.png, e.painter.width(), e.painter.height())
     {
         e.games.readied = v.turn;
-        let layer = e.painter.active_layer();
-        e.painter.replace_layer_rgba(layer, &px, false);
-        e.painter.clear_history();
-        super::frames::sync(e, s);
+        lay(e, s, &px);
         tell_host(e, s, json!({"m": "ready"}));
         return true;
     }
     false
+}
+
+/// `px` as my page, before anything's drawn on it.
+fn lay(e: &mut Engine, s: &mut State, px: &[u8]) {
+    let layer = e.painter.active_layer();
+    e.painter.replace_layer_rgba(layer, px, false);
+    e.painter.clear_history();
+    super::frames::sync(e, s);
+}
+
+/// What's on my page to begin with, once a turn: Finish It's squiggle, the edge of the part
+/// above in Mashup; in Flipbook the frame before, faintly over it.
+fn begin_page(e: &mut Engine, s: &mut State, v: &View, id: &str) -> bool {
+    if !matches!(v.phase, Phase::Getting | Phase::Drawing)
+        || !v.draws(id)
+        || e.games.readied == v.turn
+        || e.games.cleared != v.page
+        || e.is_stroking()
+    {
+        return false;
+    }
+    let (w, h) = (e.painter.width(), e.painter.height());
+    match v.kind {
+        Kind::Finish => {
+            let line = finish::squiggle(v.seed, w as f64, h as f64);
+            lay(e, s, &finish::ink(&line, w, h));
+        }
+        Kind::Mashup | Kind::Flipbook => {
+            s.games.ghost = None;
+            if let Some(p) = v.before(id) {
+                // (still on its way)
+                let k = page_key(v, p.sheet, p.part);
+                let Some(pic) = s.games.pics.get(&k).cloned() else {
+                    return false;
+                };
+                if v.kind == Kind::Flipbook {
+                    s.games.ghost = Some((k, pictures::ghost(&pic)));
+                } else if s.games.stroke {
+                    // (it came after they'd begun: what they drew stays)
+                } else if let Some(px) = pictures::pixels(&pic.png, w, h) {
+                    let row = (w * 4) as usize;
+                    let edge = (h as f32 * chain::EDGE).round() as usize;
+                    let mut page = vec![0u8; px.len()];
+                    page[..edge * row].copy_from_slice(&px[px.len() - edge * row..]);
+                    lay(e, s, &page);
+                }
+            }
+            if v.phase == Phase::Getting {
+                tell_host(e, s, json!({"m": "ready"}));
+            }
+        }
+        _ => {}
+    }
+    e.games.readied = v.turn;
+    true
+}
+
+/// The giant brush: as wide as it is while it's the rule, then as it was.
+fn keep_giant(e: &mut Engine, s: &mut State) {
+    let on = twist(s) == Twist::Giant && my_turn(s);
+    if on && s.tool == Tool::Brush && s.sized_for == "brush" {
+        e.games.size.get_or_insert(s.brush_scale);
+        if (s.brush_px() - twist::GIANT).abs() > 1.0 {
+            s.set_brush_px(twist::GIANT);
+        }
+    } else if !on {
+        size_back(e, s);
+    }
+}
+
+fn size_back(e: &mut Engine, s: &mut State) {
+    if let Some(k) = e.games.size.take() {
+        if s.sized_for == "brush" {
+            s.brush_scale = k;
+        }
+        s.settings.tool_sizes.insert("brush".into(), k);
+    }
+}
+
+/// The other team's layers out of sight, while there are two.
+fn keep_teams_apart(e: &mut Engine, s: &mut State) {
+    let Some(v) = s.games.view.as_ref().filter(|v| v.teams()) else {
+        return;
+    };
+    let apart = !matches!(v.phase, Phase::Lobby | Phase::Over);
+    let theirs: Vec<(u32, bool)> = e
+        .painter
+        .layers()
+        .iter()
+        .filter_map(|l| {
+            let lid = e.together.lid_of(l.id)?;
+            let who = e.together.view.shared.owner_of(lid)?;
+            Some((l.id, unseen(s, who)))
+        })
+        .collect();
+    for (id, away) in theirs {
+        let known = e.games.hidden.contains(&id);
+        if away && apart {
+            show(e, id, false);
+            if !known {
+                e.games.hidden.push(id);
+            }
+        } else if known {
+            show(e, id, true);
+            e.games.hidden.retain(|x| *x != id);
+        }
+    }
 }
 
 /// The canvas out of the others' sight, and theirs out of this one's, or back.
@@ -719,7 +964,9 @@ fn keep_private(e: &mut Engine, s: &mut State) {
 }
 
 fn show(e: &mut Engine, id: u32, on: bool) {
-    if let Some(l) = e.painter.layers().iter().find(|l| l.id == id) {
+    if let Some(l) = e.painter.layers().iter().find(|l| l.id == id)
+        && l.props.visible != on
+    {
         let mut p = l.props.clone();
         p.visible = on;
         e.painter.set_layer_props(id, p, false);
@@ -811,15 +1058,17 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         e.games.hi_at = Some(now);
         e.together.send(Cmd::Play(
             e.together.host_id.clone(),
-            json!({"k": "play", "m": "hi"}),
+            json!({"k": "play", "m": "hi", "has": HAS}),
         ));
     }
     // (a stroke under way when the turn ended goes)
     if !my_turn(s) && e.is_stroking() {
         e.abandon_stroke();
     }
+    keep_giant(e, s);
     if e.together.synced() && s.together.synced {
         keep_private(e, s);
+        keep_teams_apart(e, s);
         if on && e.games.cleared != page {
             e.games.cleared = page;
             blank(e, s);

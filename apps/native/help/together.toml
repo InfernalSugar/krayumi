@@ -231,6 +231,7 @@ about = [
 how = [
   "Open a lobby for games (see Games with friends) and pick Sketch It.",
   "Pick the rounds, how long each drawing gets and how many words there are to pick from (1 to 5), then press Start.",
+  "For a race, turn on Two teams (four people or more). Both teams get the same word, each with someone drawing it, and the first team to guess it takes the points.",
   "Your turn: pick a word, then draw it. Someone else's: type what you think it is and press Enter.",
 ]
 uses = [
@@ -238,6 +239,7 @@ uses = [
   "Practice at getting an idea across in a few lines.",
 ]
 notes = [
+  "In two teams, the teams are dealt when you start. You don't see the other team's drawing or guesses, there's no picking a word, and everyone in a team gets its points: up to 500, more the sooner it's guessed.",
   "You have 15 seconds to pick a word, then one is picked for you. It can't be swapped after.",
   "A guess that's a letter or so out is only shown to you, as so close.",
   "Capital letters, spaces, accents and plurals don't matter.",
@@ -267,7 +269,7 @@ keywords = [
 id = "together.games"
 title = "Games with friends"
 area = "together"
-summary = "Five drawing games to play with friends: Sketch It, Battle, Telephone, Spy and Memory. One lobby and one code for all of them."
+summary = "Ten drawing games to play with friends, from guessing a word to making a flipbook together. One lobby and one code for all of them."
 show = "corners/project"
 way = [
   "Start page",
@@ -278,6 +280,7 @@ demo = "games"
 about = [
   "Everyone joins one lobby with a code, and the host picks the game and its settings there. After a game, Other games goes back to the lobby: nobody needs a new code.",
   "Sketch It: one draws a word, the others race to guess it. Battle: everyone draws the same prompt, then votes for the best. Telephone: a drawing goes from person to person and drifts from its word. Spy: one stroke each, and one of you doesn't know the word. Memory: draw a picture you saw for a few seconds, and the least like it is out.",
+  "Copycat: copy a picture as closely as you can. Mashup: a head, a body and legs, each drawn by someone else. Flipbook: draw the next frame of someone's animation. Blind Guide: one describes a picture, the others draw it without seeing it. Finish It: turn the same squiggle into something, then vote.",
 ]
 how = [
   "On the start page, press Live collaboration, then Play a game. Type your name and press Open the lobby.",
@@ -289,9 +292,9 @@ uses = [
   "Warming up before a drawing session.",
 ]
 notes = [
-  "Spy needs three people; the others can be played by two.",
+  "Spy needs three people, and Sketch It in two teams needs four. The others can be played by two.",
   "Everyone needs a Krayumi that has the games. The drawings aren't kept.",
-  "If the host leaves, someone else becomes the host. Telephone and Spy stop then, since the word left with them; Sketch It and Battle go on with the next turn.",
+  "If the host leaves, someone else becomes the host. Telephone and Spy stop then, since the word left with them; the others go on.",
 ]
 tips = [
   "You can talk beside the canvas while you play (in Sketch It, that's where you guess).",
@@ -304,6 +307,11 @@ related = [
   "together.telephone",
   "together.spy",
   "together.memory",
+  "together.copycat",
+  "together.mashup",
+  "together.flipbook",
+  "together.guide",
+  "together.finish",
 ]
 keywords = [
   "game",
@@ -335,6 +343,7 @@ about = [
 ]
 how = [
   "In the lobby, pick Battle, the rounds and the seconds to draw, and press Start.",
+  "Want it sillier? Turn on Silly rules: every round has one, shown above the prompt.",
   "Draw the prompt at the top. Press I'm done if you finish early.",
   "Vote for the drawing you like best.",
 ]
@@ -343,6 +352,7 @@ uses = [
   "Practice at finishing a drawing in a set time.",
 ]
 notes = [
+  "The silly rules are: one line only, no undo or eraser, a giant brush, circles only, mirrored (your lines come out on the other side) and blindfold (your page is covered while you draw).",
   "When everyone presses I'm done, the vote starts straight away.",
   "With two players each can only vote for the other: it's more fun with three or more.",
 ]
@@ -507,4 +517,252 @@ keywords = [
   "last one standing",
   "lives",
   "out",
+]
+
+[[feature]]
+id = "together.copycat"
+title = "Copycat"
+area = "together"
+summary = "A game for two or more: everyone copies the same picture against the clock, and the drawing closest to it wins."
+show = "corners/project"
+way = [
+  "Start page",
+  "Live collaboration",
+  "Play a game",
+  "Copycat",
+]
+demo = "copycat"
+about = [
+  "A line picture stands beside your page. Everyone copies it at the same time, without seeing each other's drawings.",
+  "When the time is up, Krayumi scores each drawing from 0 to 100 by how much it looks like the picture. The score is your points, and the most points after the last round wins.",
+  "Every round has a harder picture: more lines, then two and three things at once.",
+]
+how = [
+  "In the lobby, pick Copycat, the rounds and the seconds to draw, and press Start.",
+  "Copy the picture on the left onto the page.",
+  "Press I'm done if you finish early.",
+]
+uses = [
+  "Practice at seeing shapes and proportions, with a score.",
+]
+notes = [
+  "Where on the page you draw it, and how big, hardly matters. The proportions do.",
+  "The picture stays there the whole time. To draw it from memory, play Memory.",
+]
+tips = [
+  "Get the big shapes and their proportions right first, then the small lines.",
+]
+practice = "Pick something near you and copy its outline as closely as you can in one minute."
+related = [
+  "together.games",
+  "together.memory",
+]
+keywords = [
+  "copycat",
+  "copy",
+  "reference",
+  "accuracy",
+  "score",
+  "closest",
+  "competition",
+]
+
+[[feature]]
+id = "together.mashup"
+title = "Mashup"
+area = "together"
+summary = "A game for two or more: one person draws a head, the next a body, the next the legs, and nobody sees the whole creature until the end."
+show = "corners/project"
+way = [
+  "Start page",
+  "Live collaboration",
+  "Play a game",
+  "Mashup",
+]
+demo = "mashup"
+about = [
+  "Everyone starts with a head on their own page. Then the pages go round: you get someone else's, but only the bottom edge of what they drew, and you draw the body on from there. Then the pages go round again, for the legs.",
+  "Everyone draws at the same time, so there's no waiting. At the end the creatures show one by one, with who drew each part.",
+]
+how = [
+  "In the lobby, pick Mashup and the seconds for each part, and press Start.",
+  "Draw the head, and let the neck run off the bottom of the page.",
+  "Next, draw the body on from the lines at the top edge, and let it run off the bottom.",
+  "Last, draw the legs. Press Pass it on whenever you finish early.",
+]
+uses = [
+  "A laugh with a group, however well anyone draws.",
+  "Ideas for creatures and characters you wouldn't have thought of.",
+]
+notes = [
+  "There are no points: the creatures are the prize.",
+  "With two players, you each draw a head and legs for one creature and the body of the other.",
+  "Someone who joins part way watches until the next game.",
+]
+tips = [
+  "Draw the lines that should carry on right down to the bottom edge: they're all the next person sees.",
+]
+practice = "Draw a creature's head with its neck running off the bottom of the page."
+related = [
+  "together.games",
+  "together.telephone",
+]
+keywords = [
+  "mashup",
+  "exquisite corpse",
+  "head body legs",
+  "creature",
+  "monster",
+  "fold",
+  "consequences",
+]
+
+[[feature]]
+id = "together.flipbook"
+title = "Flipbook"
+area = "together"
+summary = "A game for two or more: everyone draws a frame, passes it on, and draws the next frame of someone else's. At the end they all play."
+show = "corners/project"
+way = [
+  "Start page",
+  "Live collaboration",
+  "Play a game",
+  "Flipbook",
+]
+demo = "flipbook"
+about = [
+  "Everyone draws the first frame of a flipbook. Then the flipbooks go round: you get someone else's, see only its last frame, and draw what happens next. And so on, to the last frame.",
+  "The frame before shows faintly on your page, so you can line yours up with it, and beside it as it was drawn. At the end each flipbook plays, over and over.",
+]
+how = [
+  "In the lobby, pick Flipbook, how many frames and the seconds for a frame, and press Start.",
+  "Draw how it begins: something simple that could move.",
+  "From then on, draw the frame after the one you see. Press Pass it on if you finish early.",
+  "At the end, pick whose flipbook plays.",
+]
+uses = [
+  "A first taste of animating, with friends.",
+  "A laugh: nobody knows where it's going.",
+]
+notes = [
+  "There are no points: the flipbooks are the prize.",
+  "The faint frame is only there to draw from. It isn't in your drawing.",
+  "The faint frame hides while the canvas is turned or flipped. The one beside the page stays.",
+  "They play at 6 frames a second.",
+]
+tips = [
+  "Move things a little at a time. Small changes look smooth, big ones jump.",
+  "Draw over the faint lines where nothing moves.",
+]
+practice = "Draw a ball, then draw it again a little further along, as the next frame would be."
+related = [
+  "together.games",
+  "together.frames",
+]
+keywords = [
+  "flipbook",
+  "flip book",
+  "animation",
+  "frames",
+  "onion skin",
+  "next frame",
+  "movement",
+]
+
+[[feature]]
+id = "together.guide"
+title = "Blind Guide"
+area = "together"
+summary = "A game for two or more: one person sees a picture and describes it in words, and the others draw it without seeing it."
+show = "corners/project"
+way = [
+  "Start page",
+  "Live collaboration",
+  "Play a game",
+  "Blind Guide",
+]
+demo = "guide"
+about = [
+  "The guide sees a line picture that nobody else does. They type what it looks like, and the others draw what they read, all at once and without seeing each other's drawings.",
+  "When the time is up, Krayumi scores each drawing from 0 to 100 by how much it looks like the picture. That's your points. The guide gets the average of everyone's scores, so a good guide does well too.",
+  "In a round, everyone guides once.",
+]
+how = [
+  "In the lobby, pick Blind Guide, the rounds and the seconds to draw, and press Start.",
+  "As the guide, type what the picture looks like and press Enter after each part.",
+  "Otherwise, draw what the guide says. Type a question if you're not sure.",
+  "Press I'm done if you finish early.",
+]
+uses = [
+  "Practice at noticing shapes, and at putting them into words.",
+]
+notes = [
+  "The guide can't say what it is: a message with the picture's name in it isn't sent.",
+  "Drawing from words is hard, so the scores are kinder than in Copycat.",
+  "You can talk over a call instead of typing. Krayumi can't stop you naming it there.",
+]
+tips = [
+  "As the guide, say the biggest shape first, then where the rest goes: a box, with a triangle on top as wide as the box.",
+]
+practice = "Draw this without a picture: a circle, with a smaller circle on top of it, and a box on top of that."
+related = [
+  "together.games",
+  "together.copycat",
+]
+keywords = [
+  "blind guide",
+  "describe",
+  "words",
+  "instructions",
+  "back to back",
+  "guide",
+  "score",
+]
+
+[[feature]]
+id = "together.finish"
+title = "Finish It"
+area = "together"
+summary = "A game for two or more: everyone gets the same squiggle, turns it into something, and votes for the best one."
+show = "corners/project"
+way = [
+  "Start page",
+  "Live collaboration",
+  "Play a game",
+  "Finish It",
+]
+demo = "finish"
+about = [
+  "The same random squiggle is on everyone's page. Turn it into anything you like, without seeing what the others make of it.",
+  "Then all the drawings show side by side, without names, and everyone votes for the best one. The most votes get 500 points, the next 400, then 320 and so on. No votes get none.",
+]
+how = [
+  "In the lobby, pick Finish It, the rounds and the seconds to draw, and press Start.",
+  "Draw on from the squiggle. Press I'm done if you finish early.",
+  "Vote for the drawing you like best.",
+]
+uses = [
+  "Practice at seeing things in random shapes.",
+  "A way past a blank page.",
+]
+notes = [
+  "You can't vote for your own.",
+  "With two players each can only vote for the other: it's more fun with three or more.",
+]
+tips = [
+  "Turn the page in your head before you start: it may be something sideways or upside down.",
+]
+practice = "Draw a quick squiggle without thinking, then turn it into an animal."
+related = [
+  "together.games",
+  "together.battle",
+]
+keywords = [
+  "finish it",
+  "squiggle",
+  "scribble",
+  "doodle",
+  "complete",
+  "imagination",
+  "vote",
 ]

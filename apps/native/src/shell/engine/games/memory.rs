@@ -8,19 +8,20 @@ use std::time::{Duration, Instant};
 
 use drills::svg::{Pt, pt};
 
-use super::rules::{Entry, Game, HAND, Phase, Player};
+use super::rules::{Entry, Game, HAND, Kind, Phase, Player};
 
 pub const RESULTS: Duration = Duration::from_secs(12);
 /// Ties in a row before one of them goes by lot (blank pages would tie for ever).
 const TIES: u32 = 2;
 
 struct Picture {
+    name: String,
     level: u32,
     lines: Vec<Vec<Pt>>,
 }
 
 /// A smooth line through points (Catmull-Rom).
-fn smooth(p: &[Pt]) -> Vec<Pt> {
+pub(super) fn smooth(p: &[Pt]) -> Vec<Pt> {
     let closed = p.len() > 2 && p[0].x == p[p.len() - 1].x && p[0].y == p[p.len() - 1].y;
     let at = |i: isize| {
         let n = p.len() as isize;
@@ -50,7 +51,8 @@ fn smooth(p: &[Pt]) -> Vec<Pt> {
 fn pictures() -> Vec<Picture> {
     let read = |l: &str| -> Option<Picture> {
         let mut parts = l.split('|').map(str::trim);
-        let level = parts.next()?.rsplit(' ').next()?.parse().ok()?;
+        let (name, level) = parts.next()?.rsplit_once(' ')?;
+        let level = level.parse().ok()?;
         let lines = parts
             .map(|s| {
                 let (kind, rest) = s.split_once(' ')?;
@@ -74,7 +76,11 @@ fn pictures() -> Vec<Picture> {
                 (p.len() > 1).then(|| if kind == "S" { smooth(&p) } else { p })
             })
             .collect::<Option<Vec<_>>>()?;
-        Some(Picture { level, lines })
+        Some(Picture {
+            name: name.into(),
+            level,
+            lines,
+        })
     };
     include_str!("pictures.txt")
         .lines()
@@ -98,6 +104,15 @@ fn made_of(level: u32) -> &'static [u32] {
 
 /// The picture of a round, as lines on a page `w` × `h`: the same in every app.
 pub fn picture(level: u32, seed: u32, w: f64, h: f64) -> Vec<Vec<Pt>> {
+    laid_out(level, seed, w, h).0
+}
+
+/// What's in a round's picture ("sailing boat").
+pub fn names(level: u32, seed: u32) -> Vec<String> {
+    laid_out(level, seed, 100.0, 100.0).1
+}
+
+fn laid_out(level: u32, seed: u32, w: f64, h: f64) -> (Vec<Vec<Pt>>, Vec<String>) {
     let mut n = seed as u64;
     let mut random = |of: usize| {
         n = n.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -136,7 +151,8 @@ pub fn picture(level: u32, seed: u32, w: f64, h: f64) -> Vec<Vec<Pt>> {
             );
         }
     }
-    out
+    let names = taken.iter().map(|j| all[*j].name.clone()).collect();
+    (out, names)
 }
 
 /// How long the picture shows, and there is to draw it, in a round.
@@ -155,19 +171,23 @@ pub fn times(level: u32, secs: u32) -> (Duration, Duration) {
 }
 
 /// How alike a drawing (a PNG's grey pixels, `w` × `h`) and the round's picture are, 0–100.
-pub fn mark(gray: &[u8], w: usize, h: usize, level: u32, seed: u32) -> u32 {
+/// `loose`: this many times as far off is as good (1: with the picture in front of you).
+pub fn mark(gray: &[u8], (w, h): (usize, usize), level: u32, seed: u32, loose: f64) -> u32 {
     let lines = picture(level, seed, w as f64, h as f64);
-    // (by eye, and from memory: a little more room than the drills give)
+    // (by eye: where on the page, and how big, is nearly free)
     let page = ((w * h) as f64 / drills::score::ANALYSIS_PIXELS).sqrt();
     let rules = drills::precise::Rules {
         by_eye: true,
-        loose: 1.4 * page,
+        loose: loose * page,
         filled: false,
         slack: 0.0,
     };
     drills::precise::from_lines(gray, w, h, &lines, &rules)
         .map_or(0, |l| (l.score * 100.0).round() as u32)
 }
+
+/// From memory: a little more room than the drills give.
+pub const LOOSE: f64 = 1.4;
 
 /// Still in, and drawing this round.
 fn draws(p: &Player) -> bool {
@@ -233,6 +253,9 @@ impl Game {
 
     /// Someone's drawing, scored.
     pub fn marked(&mut self, from: &str, score: u32, now: Instant) -> bool {
+        if self.view.kind != Kind::Memory {
+            return self.copy_marked(from, score, now);
+        }
         if self.view.phase != Phase::Handing || self.marks.iter().any(|m| m.0 == from) {
             return false;
         }
@@ -377,7 +400,7 @@ impl Game {
 
 #[cfg(test)]
 mod tests {
-    use super::super::rules::{Kind, tests::playing};
+    use super::super::rules::tests::playing;
     use super::*;
 
     /// A round played: each one's score as given.

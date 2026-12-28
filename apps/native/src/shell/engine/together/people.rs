@@ -280,7 +280,9 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         .map(|(m, l)| (m.clone(), *l))
         .collect();
     for (who, l) in previews {
-        let on = e.together.people.shows.get(&who).is_none_or(|x| x.at(here));
+        // (a game in two teams: not the other team's)
+        let on = e.together.people.shows.get(&who).is_none_or(|x| x.at(here))
+            && !super::super::games::unseen(s, &who);
         if let Some(x) = e.painter.layers().iter().find(|x| x.id == l)
             && x.props.visible != on
         {

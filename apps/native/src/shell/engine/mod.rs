@@ -1204,6 +1204,10 @@ impl Engine {
                 games::pressed(s);
             }
         }
+        let p = Sample {
+            x: games::bent(s, p.x, self.painter.width()),
+            ..p
+        };
         // (local builds with devtools: a drawing tool's stroke, point by point, and what each
         // point cost; any press timed)
         if krayumi_probe::active() {
