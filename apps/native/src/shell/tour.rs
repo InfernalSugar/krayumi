@@ -3019,6 +3019,13 @@ fn practice_review() -> Vec<Step> {
             "To play for real: the start page › Live collaboration › Play a game.",
         ),
         task(
+            "Memory",
+            "Look at something near you for 5 seconds, look away, and draw it.",
+            Wait::Drew,
+            "together.memory",
+            "To play for real: the start page › Live collaboration › Play a game.",
+        ),
+        task(
             "A room that stays online",
             "Open Live collaboration, where a session you host can be kept online.",
             Wait::Together,

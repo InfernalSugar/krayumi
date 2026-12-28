@@ -127,6 +127,12 @@ fn screens() -> Vec<(String, State)> {
         ("game: telephone-over", |s| {
             crate::shell::games_ui::pretend(s, "telephone-over")
         }),
+        ("game: memory-shown", |s| {
+            crate::shell::games_ui::pretend(s, "memory-shown")
+        }),
+        ("game: memory-bet", |s| {
+            crate::shell::games_ui::pretend(s, "memory-bet")
+        }),
         ("game: spy-vote", |s| {
             crate::shell::games_ui::pretend(s, "spy-vote")
         }),

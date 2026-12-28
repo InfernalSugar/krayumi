@@ -50,6 +50,12 @@ pub fn read(png: Vec<u8>) -> Option<Pic> {
     })
 }
 
+/// Its own size and pixels.
+pub fn whole(png: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let img = open(png)?;
+    Some((img.width(), img.height(), img.into_raw()))
+}
+
 /// Its pixels at a canvas's size, to draw on.
 pub fn pixels(png: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
     let img = open(png)?;

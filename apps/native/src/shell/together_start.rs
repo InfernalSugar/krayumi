@@ -217,7 +217,7 @@ fn choose(f: &mut Frame, s: &mut State) {
         "together/start/game",
         Rect::new(r.x, r.bottom() + 16.0, r.w, 108.0),
         "Play a game",
-        "Sketch It, Battle, Telephone or Spy. Pick one in the lobby, once your friends are in.",
+        "Sketch It, Battle, Telephone, Spy or Memory. Pick one once your friends are in.",
     ) {
         to = Some(Step::Game);
     }

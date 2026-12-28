@@ -1,6 +1,6 @@
 //! **Games** (S16-T08) played in a live collaboration session ([`super::together`]), on a
-//! canvas of their own: people join with the same code. One lobby, four games ([`Kind`]):
-//! Sketch It, Battle, Telephone and Spy.
+//! canvas of their own: people join with the same code. One lobby, five games ([`Kind`]):
+//! Sketch It, Battle, Telephone, Spy and Memory.
 //!
 //! - The **host's app** runs the game ([`rules::Game`]): it deals the words, keeps the time,
 //!   counts guesses, votes and points, and tells everyone how things stand
@@ -18,6 +18,7 @@
 //! It trusts the people playing, as the session itself does: it's for friends with a code.
 
 mod battle;
+pub mod memory;
 pub mod pictures;
 pub mod rules;
 mod spy;
@@ -166,21 +167,22 @@ fn me(s: &State) -> Option<String> {
 
 /// A drawing's key: Telephone's by its step, Battle's by its turn and number.
 pub fn key(v: &View, n: usize) -> String {
-    if v.kind == Kind::Battle {
+    if matches!(v.kind, Kind::Battle | Kind::Memory) {
         format!("{}-{}-{n}", v.game, v.turn)
     } else {
         format!("{}-{n}", v.game)
     }
 }
 
-/// It's this person's turn to draw (in Battle, everyone's).
+/// It's this person's turn to draw (in Battle and Memory, everyone's).
 pub fn my_turn(s: &State) -> bool {
     let (Some(v), Some(me)) = (&s.games.view, me(s)) else {
         return false;
     };
     v.phase == Phase::Drawing
-        && if v.kind == Kind::Battle {
-            v.player(&me).is_some_and(|p| p.here && !p.done && !p.sits)
+        && if matches!(v.kind, Kind::Battle | Kind::Memory) {
+            v.player(&me)
+                .is_some_and(|p| p.here && !p.done && !p.sits && !p.out)
         } else {
             v.drawer == me
         }
@@ -446,7 +448,10 @@ fn see(s: &mut State, v: View, now: Instant) {
         x.lines.clear();
     }
     if was.is_none_or(|w| w.0 != v.phase) {
-        x.voted = None;
+        // (Memory's bets are made while the others look and draw)
+        if v.kind != Kind::Memory || v.phase == Phase::Shown {
+            x.voted = None;
+        }
         x.focus = v.phase == Phase::Naming;
     }
     let who = v
@@ -458,7 +463,7 @@ fn see(s: &mut State, v: View, now: Instant) {
         if kind == Kind::Sketch {
             x.guess.clear();
         }
-        if kind != Kind::Battle {
+        if !matches!(kind, Kind::Battle | Kind::Memory) {
             x.line("", &format!("{who} is drawing"), Said::Note);
         }
     }
@@ -560,9 +565,19 @@ fn drawing_came(e: &mut Engine, s: &mut State, from: &str, pic: Pic) {
         return;
     };
     let (kind, n) = (g.view.kind, g.view.steps.len());
+    let score = (kind == Kind::Memory).then(|| {
+        // (from the drawing as it came, not the small one that shows)
+        let (w, h, px) = pictures::whole(&pic.png).unwrap_or_default();
+        let gray = drills::score::to_gray(&px);
+        memory::mark(&gray, w as usize, h as usize, g.view.level, g.view.seed)
+    });
     // (kept before it counts: the last one in opens the vote)
     let before = e.games.came.insert(from.to_string(), pic.clone());
-    if !g.got(from, now) {
+    let counted = match score {
+        Some(n) => g.marked(from, n, now),
+        None => g.got(from, now),
+    };
+    if !counted {
         match before {
             Some(p) => e.games.came.insert(from.to_string(), p),
             None => e.games.came.remove(from),
@@ -579,13 +594,13 @@ fn drawing_came(e: &mut Engine, s: &mut State, from: &str, pic: Pic) {
     publish(e, s, now);
 }
 
-/// Battle's drawings, to everyone, once the vote's open (the host's app).
+/// Battle's drawings (and Memory's), to everyone, once they're to be seen (the host's app).
 fn deal_drawings(e: &mut Engine, s: &mut State) {
     let Some(g) = &e.games.game else {
         return;
     };
     let v = &g.view;
-    if v.kind != Kind::Battle
+    if !matches!(v.kind, Kind::Battle | Kind::Memory)
         || !matches!(v.phase, Phase::Voting | Phase::Shown)
         || e.games.dealt == v.turn
     {
@@ -593,7 +608,13 @@ fn deal_drawings(e: &mut Engine, s: &mut State) {
     }
     e.games.dealt = v.turn;
     let to = others(s);
-    for (n, id) in g.authors().iter().enumerate() {
+    // (Memory's are signed already)
+    let by: Vec<String> = if v.kind == Kind::Memory {
+        v.entries.iter().map(|x| x.by.clone()).collect()
+    } else {
+        g.authors().to_vec()
+    };
+    for (n, id) in by.iter().enumerate() {
         let Some(pic) = e.games.came.get(id).cloned() else {
             continue;
         };
@@ -605,7 +626,7 @@ fn deal_drawings(e: &mut Engine, s: &mut State) {
     e.games.came.clear();
 }
 
-/// This app's canvas as a PNG (Battle's smaller: it's only to look at).
+/// This app's canvas as a PNG (smaller when it's only to look at).
 fn my_drawing(e: &mut Engine, s: &State, kind: Kind) -> Option<Vec<u8>> {
     if e.is_stroking() {
         return None;
@@ -615,7 +636,7 @@ fn my_drawing(e: &mut Engine, s: &State, kind: Kind) -> Option<Vec<u8>> {
     e.painter.flush();
     let (w, h) = (e.painter.width(), e.painter.height());
     let to = match kind {
-        Kind::Battle => (w * 5 / 8, h * 5 / 8),
+        Kind::Battle | Kind::Memory => (w * 5 / 8, h * 5 / 8),
         _ => (w, h),
     };
     crate::share_links::png_of(e.painter.rgba(), w, h, to.0, to.1)
@@ -629,7 +650,9 @@ fn pass_drawings(e: &mut Engine, s: &mut State) -> bool {
     // the time's up (or I'm done): mine goes to the host
     let mine = v.phase == Phase::Handing
         && match v.kind {
-            Kind::Battle => v.player(&id).is_some_and(|p| p.here && !p.sits),
+            Kind::Battle | Kind::Memory => {
+                v.player(&id).is_some_and(|p| p.here && !p.sits && !p.out)
+            }
             _ => v.drawer == id,
         };
     if mine && e.games.sent != v.turn {

@@ -1,7 +1,7 @@
 //! The games' rules, on their own: whose turn it is, the word, the time, votes and points.
 //! The host's app runs them ([`super`]); nothing here knows of the canvas or the network.
-//! What all four share is here, with Sketch It's; the others' are in [`super::battle`],
-//! [`super::telephone`] and [`super::spy`].
+//! What they share is here, with Sketch It's; the others' are in [`super::battle`],
+//! [`super::telephone`], [`super::spy`] and [`super::memory`].
 //!
 //! **Sketch It:**
 //! - One **round** is everyone drawing once, in the order they came.
@@ -29,10 +29,17 @@ pub enum Kind {
     Battle,
     Telephone,
     Spy,
+    Memory,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Sketch, Kind::Battle, Kind::Telephone, Kind::Spy];
+    pub const ALL: [Kind; 5] = [
+        Kind::Sketch,
+        Kind::Battle,
+        Kind::Telephone,
+        Kind::Spy,
+        Kind::Memory,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -40,6 +47,7 @@ impl Kind {
             Kind::Battle => "Battle",
             Kind::Telephone => "Telephone",
             Kind::Spy => "Spy",
+            Kind::Memory => "Memory",
         }
     }
 
@@ -49,6 +57,7 @@ impl Kind {
             Kind::Battle => "Everyone draws the same prompt. Vote for the best.",
             Kind::Telephone => "Draw, pass it on, and see what became of the word.",
             Kind::Spy => "One stroke each. One of you doesn't know the word.",
+            Kind::Memory => "Draw what you saw. The least like it is out.",
         }
     }
 
@@ -57,12 +66,13 @@ impl Kind {
         if self == Kind::Spy { 3 } else { 2 }
     }
 
-    /// How many rounds the host picks from (in Spy: strokes each; Telephone: just the one).
+    /// How many rounds the host picks from (in Spy: strokes each; in Memory: lives; Telephone:
+    /// just the one).
     pub fn rounds(self) -> &'static [u32] {
         match self {
             Kind::Sketch | Kind::Battle => &[1, 2, 3, 5],
             Kind::Telephone => &[1],
-            Kind::Spy => &[1, 2, 3],
+            Kind::Spy | Kind::Memory => &[1, 2, 3],
         }
     }
 
@@ -73,6 +83,7 @@ impl Kind {
             Kind::Battle => &[60, 120, 180, 300],
             Kind::Telephone => &[10, 20, 30, 45, 60],
             Kind::Spy => &[15, 30, 45, 60],
+            Kind::Memory => &[20, 30, 45, 60],
         }
     }
 
@@ -82,13 +93,13 @@ impl Kind {
             Kind::Sketch => (2, 80),
             Kind::Battle => (2, 120),
             Kind::Telephone => (1, 20),
-            Kind::Spy => (1, 30),
+            Kind::Spy | Kind::Memory => (1, 30),
         }
     }
 
     /// Each one's drawing stays on their own screen until it's shown.
     pub fn private(self) -> bool {
-        matches!(self, Kind::Battle | Kind::Telephone)
+        matches!(self, Kind::Battle | Kind::Telephone | Kind::Memory)
     }
 }
 
@@ -225,6 +236,8 @@ pub enum Phase {
     Lobby,
     /// Sketch It: the drawer picks their word
     Picking,
+    /// Memory: the picture shows
+    Looking,
     Drawing,
     /// the time's up: the drawings go to the host
     Handing,
@@ -258,11 +271,15 @@ pub struct Player {
     pub done: bool,
     /// votes for them
     pub votes: u32,
-    /// only watches this game (came in the middle of it)
+    /// only watches this game (came in the middle of it), or this turn
     pub sits: bool,
+    /// Memory: lives left, and out of it (or never in it)
+    pub lives: u32,
+    pub out: bool,
 }
 
-/// Battle: a drawing in the vote, whose it is once that's over.
+/// Battle: a drawing in the vote, whose it is once that's over. Memory: a drawing and its
+/// score.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Entry {
@@ -321,6 +338,10 @@ pub struct View {
     pub spy: String,
     pub caught: bool,
     pub spy_won: bool,
+    /// Memory: how hard this round's picture is, which it is, and who lost a life by it
+    pub level: u32,
+    pub seed: u32,
+    pub loser: String,
     /// it ended before its end (the host left with the word)
     pub stopped: bool,
 }
@@ -353,6 +374,7 @@ impl View {
         cut(&mut x.said, MOST_CHARS);
         cut(&mut x.drawer, 128);
         cut(&mut x.spy, 128);
+        cut(&mut x.loser, 128);
         x.rounds = x.rounds.clamp(1, 20);
         x.secs = x.secs.clamp(5, 600);
         x.choices = x.choices.clamp(1, CHOICES.len() as u32);
@@ -411,6 +433,9 @@ pub struct Game {
     pub(super) authors: Vec<String>,
     /// (who voted, for whom)
     pub(super) ballots: Vec<(String, String)>,
+    /// Memory: this round's scores, and ties in a row
+    pub(super) marks: Vec<(String, u32)>,
+    pub(super) ties: u32,
     /// the drawer's points so far, before they're shared out over the guessers
     quick: f32,
     seed: u64,
@@ -436,6 +461,8 @@ impl Game {
             spy: String::new(),
             authors: Vec::new(),
             ballots: Vec::new(),
+            marks: Vec::new(),
+            ties: 0,
             quick: 0.0,
             seed,
         }
@@ -589,6 +616,8 @@ impl Game {
             name,
             here: true,
             sits,
+            // (Memory's under way: they watch, and bet)
+            out: busy && self.view.kind == Kind::Memory,
             ..Default::default()
         });
         true
@@ -610,6 +639,7 @@ impl Game {
         match (self.view.kind, self.view.phase) {
             (_, Phase::Lobby) => self.view.players.retain(|p| p.here),
             (_, Phase::Over | Phase::Reveal) => {}
+            (Kind::Memory, _) => self.memory_left(now),
             (Kind::Spy, _) if !self.is_here(&self.spy.clone()) => self.spy_end(false),
             (_, phase) if self.here() < 2 => {
                 if self.view.kind == Kind::Sketch && phase == Phase::Drawing {
@@ -658,6 +688,15 @@ impl Game {
                     self.everyone_done(now);
                 }
             }
+            Kind::Memory => {
+                let Some(p) = self.at(from).filter(|p| !p.done && !p.sits && !p.out) else {
+                    return false;
+                };
+                p.done = true;
+                if self.memory_all_in() {
+                    self.memory_hand(now);
+                }
+            }
             Kind::Telephone if from == self.view.drawer => self.telephone_hand(now),
             Kind::Spy if from == self.view.drawer => self.spy_next(now),
             _ => return false,
@@ -692,8 +731,11 @@ impl Game {
         true
     }
 
-    /// A vote: for a drawing (its number), or for who the spy is (their id).
+    /// A vote: for a drawing (its number), for who the spy is or who's out next (their id).
     pub fn vote(&mut self, from: &str, what: &str, now: Instant) -> bool {
+        if self.view.kind == Kind::Memory {
+            return self.memory_bet(from, what);
+        }
         let may = self
             .view
             .player(from)
@@ -755,7 +797,9 @@ impl Game {
         for p in &mut self.view.players {
             (p.score, p.drew, p.gain, p.place) = (0, false, 0, None);
             (p.votes, p.done, p.sits) = (0, false, false);
+            (p.lives, p.out) = (0, false);
         }
+        self.view.loser.clear();
         self.order = self.view.players.iter().map(|p| p.id.clone()).collect();
         self.view.round = 1;
         self.view.game += 1;
@@ -772,6 +816,7 @@ impl Game {
             Kind::Battle => self.battle_round(now),
             Kind::Telephone => self.telephone_start(now),
             Kind::Spy => self.spy_start(now),
+            Kind::Memory => self.memory_start(now),
         }
         true
     }
@@ -995,6 +1040,10 @@ impl Game {
             (Kind::Telephone, Phase::Handing | Phase::Getting) => self.telephone_pass(now),
             (Kind::Telephone, Phase::Reveal) => self.telephone_step(now),
             (Kind::Telephone, _) => self.telephone_reveal(now),
+            (Kind::Memory, Phase::Looking) => self.memory_draw(now),
+            (Kind::Memory, Phase::Drawing) => self.memory_hand(now),
+            (Kind::Memory, Phase::Handing) => self.memory_results(now),
+            (Kind::Memory, _) => self.memory_next(now),
             (Kind::Spy, Phase::Drawing) => self.spy_next(now),
             (Kind::Spy, Phase::Voting) => self.spy_count(now),
             (Kind::Spy, _) => self.spy_end(false),
@@ -1248,6 +1297,7 @@ pub(super) mod tests {
         for i in ["0", "1"] {
             g.join(i, i);
         }
+        g.set("kind", 3);
         assert!(!g.start(Instant::now()), "a spy needs three");
         g.set("kind", 1);
         assert!(

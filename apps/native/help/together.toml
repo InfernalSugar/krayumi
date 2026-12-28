@@ -267,7 +267,7 @@ keywords = [
 id = "together.games"
 title = "Games with friends"
 area = "together"
-summary = "Four drawing games to play with friends: Sketch It, Battle, Telephone and Spy. One lobby and one code for all of them."
+summary = "Five drawing games to play with friends: Sketch It, Battle, Telephone, Spy and Memory. One lobby and one code for all of them."
 show = "corners/project"
 way = [
   "Start page",
@@ -277,7 +277,7 @@ way = [
 demo = "games"
 about = [
   "Everyone joins one lobby with a code, and the host picks the game and its settings there. After a game, Other games goes back to the lobby: nobody needs a new code.",
-  "Sketch It: one draws a word, the others race to guess it. Battle: everyone draws the same prompt, then votes for the best. Telephone: a drawing goes from person to person and drifts from its word. Spy: one stroke each, and one of you doesn't know the word.",
+  "Sketch It: one draws a word, the others race to guess it. Battle: everyone draws the same prompt, then votes for the best. Telephone: a drawing goes from person to person and drifts from its word. Spy: one stroke each, and one of you doesn't know the word. Memory: draw a picture you saw for a few seconds, and the least like it is out.",
 ]
 how = [
   "On the start page, press Live collaboration, then Play a game. Type your name and press Open the lobby.",
@@ -303,6 +303,7 @@ related = [
   "together.battle",
   "together.telephone",
   "together.spy",
+  "together.memory",
 ]
 keywords = [
   "game",
@@ -453,4 +454,57 @@ keywords = [
   "one stroke",
   "vote",
   "who is it",
+]
+
+[[feature]]
+id = "together.memory"
+title = "Memory"
+area = "together"
+summary = "An elimination game for two or more: a picture shows for a few seconds, everyone draws it from memory, and whoever's is least like it is out."
+show = "corners/project"
+way = [
+  "Start page",
+  "Live collaboration",
+  "Play a game",
+  "Memory",
+]
+demo = "memory"
+about = [
+  "A simple picture shows for 5 seconds, then it's gone. Everyone draws it from memory at the same time, without seeing each other's drawings.",
+  "Krayumi scores each drawing from 0 to 100 by how much it looks like the picture: what's missing, what's extra and, a little, where it is and how big. Then the picture and all the drawings show side by side. The lowest score is out.",
+  "If the lowest scores are the same, only those players draw again. Every round gets harder: more to remember, and later on less time. The last one in wins.",
+  "Out already? Press Next out beside whoever you think goes next. The most right bets has the best eye.",
+]
+how = [
+  "In the lobby, pick Memory, the lives and the seconds to draw, and press Start.",
+  "Look hard while the picture shows.",
+  "Draw what you remember. Press I'm done if you finish early.",
+]
+uses = [
+  "Training your eye and your memory for shapes.",
+  "A quick contest with friends.",
+]
+notes = [
+  "Which brush you use doesn't matter, nor how thick or light its line is.",
+  "A drawing that's a bit off to one side, or a bit small, loses only a little.",
+  "With more than one life, the lowest score loses a life, and you're out when you have none left.",
+  "Someone who joins part way watches, and can bet.",
+]
+tips = [
+  "Get the big shapes and where they are first, then the details.",
+  "Say the picture to yourself while it shows: a house, door on the left, sun on the right.",
+  "Don't add what you're not sure of: extra lines cost too.",
+]
+practice = "Look at something near you for 5 seconds, look away, and draw it."
+related = [
+  "together.games",
+]
+keywords = [
+  "memory",
+  "elimination",
+  "knockout",
+  "remember",
+  "last one standing",
+  "lives",
+  "out",
 ]

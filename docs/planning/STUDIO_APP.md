@@ -490,7 +490,7 @@ website's Node server, in-memory rooms, scores graded in the browser) are the st
   - **Status:** waiting for the owner's list of games. Each game becomes its own issue (S16-T08 onward) with: players, rules, round flow, scoring (the grader, votes, or both), what the server checks, and which shared parts (S16-T02 to T06) it uses.
   - **Already built and reusable:** Competition (rounds, time limit, reveal, likes, the grader decides) and Free draw (a shared live canvas) from ADR-0008; the daily challenge; timed and gesture sessions.
 
-- **S16-T08** Four games in one lobby, for friends with a code, in a live collaboration session (the host's app deals and scores): **Sketch It** (one draws a word, the others race to guess it), **Battle** (everyone draws one prompt, then votes), **Telephone** (a drawing passed on without its word), **Spy** (one stroke each; one doesn't know the word) `app`
+- **S16-T08** Five games in one lobby, for friends with a code, in a live collaboration session (the host's app deals and scores): **Sketch It** (one draws a word, the others race to guess it), **Battle** (everyone draws one prompt, then votes), **Telephone** (a drawing passed on without its word), **Spy** (one stroke each; one doesn't know the word), **Memory** (draw a picture from memory; the least like it is out, `drills::recall` scores) `app`
 
 ### Ideas not chosen (yet)
 - **Classroom mode:** a teacher sees every student's canvas in a grid, draws corrections on an overlay and sends out a lesson.

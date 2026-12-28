@@ -2767,3 +2767,83 @@ fn spy_is_played() {
         assert_eq!(a.picture(), blank, "the spy's drawing is gone");
     }
 }
+
+/// Memory: a picture shows, each draws it out of the others' sight, the app scores how alike
+/// they are, and whoever's drawing is least like it is out.
+#[test]
+fn memory_is_played() {
+    let _one = one_at_a_time();
+    let mut apps = sketching(&["Ana", "Ben", "Cat"]);
+    does(&mut apps[0], format!("{}kind 4", games::ops::SET));
+    does(&mut apps[0], games::ops::START.into());
+    all_until(&mut apps, "the picture", |a| {
+        a.iter().all(|x| turn(x) == (Turn::Looking, 1))
+    });
+    let before = apps[0].picture();
+    apps[0].stroke(300.0);
+    assert_eq!(apps[0].picture(), before, "not while it shows");
+    all_until(&mut apps, "drawing it", |a| {
+        a.iter().all(|x| turn(x) == (Turn::Drawing, 1))
+    });
+    settle(&mut apps.iter_mut().collect::<Vec<_>>(), 200);
+    // Ana draws the picture itself, Ben half of it, Cat one line
+    let v = apps[0].s.games.view.clone().unwrap();
+    let (w, h) = (apps[0].e.painter.width(), apps[0].e.painter.height());
+    let lines = games::memory::picture(v.level, v.seed, w as f64, h as f64);
+    assert!(
+        apps.iter().all(|a| {
+            let x = a.s.games.view.as_ref().unwrap();
+            (x.level, x.seed) == (v.level, v.seed)
+        }),
+        "the same picture for everyone"
+    );
+    let half = lines.len().div_ceil(2);
+    for (a, n) in apps.iter_mut().zip([lines.len(), half, 0]) {
+        a.s.tool = Tool::Brush;
+        for l in &lines[..n] {
+            // (a point every few px, as a hand gives them: a jump from corner to corner is
+            // smoothed into another shape)
+            let mut fine = Vec::new();
+            for w in l.windows(2) {
+                let (dx, dy) = (w[1].x - w[0].x, w[1].y - w[0].y);
+                let k = (dx.hypot(dy) / 4.0).ceil().max(1.0) as usize;
+                for i in 0..k {
+                    let t = i as f64 / k as f64;
+                    fine.push(drills::svg::pt(w[0].x + dx * t, w[0].y + dy * t));
+                }
+            }
+            fine.extend(l.last().copied());
+            let l = &fine;
+            let at = |i: usize| Sample {
+                x: l[i].x as f32,
+                y: l[i].y as f32,
+                pressure: 0.8,
+                tilt: (0.0, 0.0),
+                ms: i as u32 * 8,
+            };
+            a.e.pointer(&mut a.s, Phase::Down, at(0));
+            for i in 1..l.len() {
+                a.e.pointer(&mut a.s, Phase::Move, at(i));
+            }
+            a.e.pointer(&mut a.s, Phase::Up, at(l.len() - 1));
+        }
+    }
+    apps[2].stroke(700.0);
+    for a in &mut apps {
+        does(a, games::ops::DONE.into());
+    }
+    all_until(&mut apps, "the scores, and every drawing", |a| {
+        a.iter()
+            .all(|x| turn(x).0 == Turn::Shown && x.s.games.pics.len() == 3)
+    });
+    let ids: Vec<String> = apps.iter().map(id_of).collect();
+    for a in &apps {
+        let v = a.s.games.view.as_ref().unwrap();
+        let by: Vec<&String> = v.entries.iter().map(|e| &e.by).collect();
+        let n: Vec<u32> = v.entries.iter().map(|e| e.votes).collect();
+        assert_eq!(by, ids.iter().collect::<Vec<_>>(), "best first: {n:?}");
+        assert!(n[0] > 85 && n[0] > n[1] + 5 && n[1] > n[2], "{n:?}");
+        assert_eq!(v.loser, ids[2]);
+        assert!(v.player(&ids[2]).unwrap().out);
+    }
+}
