@@ -123,7 +123,7 @@ pub fn build(f: &mut Frame, area: Rect, s: &mut State) {
             true,
         )
     {
-        crate::shell::home::draw_together(s);
+        crate::shell::together_start::show(s);
     }
     let gap = if narrow { 20.0 } else { 36.0 };
     let view = Rect::new(
@@ -704,7 +704,7 @@ fn friends_row(
             "Start a session and send its invite: you draw on one canvas at once, each on your own layers. The projects you draw together show here.",
             TOGETHER,
         ) {
-            crate::shell::home::draw_together(s);
+            crate::shell::together_start::show(s);
         }
         return;
     }
@@ -719,7 +719,7 @@ fn friends_row(
             true,
         )
     {
-        crate::shell::home::draw_together(s);
+        crate::shell::together_start::show(s);
     }
     let recent = s.home.data.clone().unwrap_or_default().recent;
     let now = std::time::SystemTime::now();
@@ -929,10 +929,9 @@ mod tests {
     }
 
     /// Each way in from Home (the top, beside the projects drawn with friends, and the card
-    /// when there are none) ends with a canvas and the session's window over it. The card used
-    /// to open a window the start page never draws, and went once you'd drawn with someone.
+    /// when there are none) asks first: Host or Join. No canvas opens before one is picked.
     #[test]
-    fn home_always_has_a_way_to_draw_together_that_opens_its_window() {
+    fn home_always_has_a_way_to_draw_together_that_asks_host_or_join() {
         let drawn = vec![crate::drawn_together::Entry {
             path: "/p/a.krayumi".into(),
             name: "A".into(),
@@ -950,29 +949,49 @@ mod tests {
                 _ => click(&mut s, TOGETHER, row(Vec::new())),
             };
             assert!(there, "{what}: a button");
-            let mut e = Engine::new(64, 64);
-            for a in std::mem::take(&mut s.actions) {
-                e.apply(&mut s, &a);
-            }
-            assert!(!s.home.shown, "{what}: a canvas to draw on");
-            assert!(s.together.open, "{what}: the session's window");
+            assert!(s.together.start.open, "{what}: the window that asks");
+            assert!(
+                s.actions.is_empty() && s.home.shown && !s.together.open,
+                "{what}: nothing opened yet"
+            );
         }
     }
 
-    /// Asked from Home with unsaved work open behind it: "Save first?" cancelled stays on
-    /// Home, and the session's window doesn't turn up later by itself.
+    /// Hosting with unsaved work open behind Home: "Save first?" cancelled stays on Home,
+    /// and no session starts later by itself. Without any, the canvas picked is made and
+    /// the session starts on it.
     #[test]
-    fn save_first_cancelled_forgets_the_session_window() {
+    fn hosting_waits_for_its_canvas() {
+        let host = |s: &mut State, e: &mut Engine| {
+            crate::shell::together_start::show(s);
+            s.together.start.open = false;
+            s.together.start.next = Some(crate::shell::together_start::Next::Host);
+            e.apply(s, &crate::shell::home::new_action(320, 200, 24));
+        };
         let mut s = home();
         let mut e = Engine::new(64, 64);
+        e.together.offline = true;
+        e.together.identity = Some(krayumi_share::Identity::generate());
+        s.together.name = "Ana".into();
         s.project.unsaved = true;
-        crate::shell::home::draw_together(&mut s);
-        for a in std::mem::take(&mut s.actions) {
-            e.apply(&mut s, &a);
-        }
+        host(&mut s, &mut e);
         assert!(s.home.shown && s.project.asking.is_some(), "it asks first");
+        e.tick(&mut s, std::time::Instant::now());
+        assert!(!s.together.busy, "nothing starts while it asks");
         e.apply(&mut s, &Action::File(files::CONFIRM_CANCEL.into()));
-        assert!(s.home.shown && !s.together.open);
+        e.tick(&mut s, std::time::Instant::now());
+        assert!(s.home.shown && !s.together.busy && s.together.start.next.is_none());
+
+        s.project.unsaved = false;
+        host(&mut s, &mut e);
+        e.tick(&mut s, std::time::Instant::now());
+        assert!(!s.home.shown, "the canvas");
+        assert_eq!((e.painter.width(), e.painter.height()), (320, 200));
+        assert!(
+            (s.together.busy || s.together.live()) && s.together.open,
+            "hosting, with the code's window up"
+        );
+        crate::shell::engine::together::leave(&mut e, &mut s, None);
     }
 
     /// Someone who turned the extra off isn't shown its buttons; the card is still a way in,

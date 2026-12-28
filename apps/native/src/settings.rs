@@ -295,6 +295,8 @@ pub struct Settings {
     pub voice_input: Option<String>,
     pub warmup_minutes: u32,
     pub warmup_weak: bool,
+    /// drills and warm-ups with a time limit a round (off unless turned on: take your time)
+    pub drill_timer: bool,
     pub warmup_drills: Vec<String>,
     /// which warm-up list `warmup_drills` was chosen from (2: with the warm-up's own drills;
     /// older settings get those added once)
@@ -649,6 +651,7 @@ impl Default for Settings {
             voice_input: None,
             warmup_minutes: 5,
             warmup_weak: false,
+            drill_timer: false,
             warmup_drills: crate::shell::engine::warmup::POOL
                 .iter()
                 .map(|x| x.to_string())

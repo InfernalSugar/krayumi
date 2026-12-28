@@ -283,6 +283,32 @@ fn settle(apps: &mut [&mut App], ms: u64) {
     }
 }
 
+/// As [`host_and_guest`], with an animation in the cut they're in: one of Ana's layers has a
+/// drawing held for a dozen frames, then another.
+fn animating_together() -> (App, App) {
+    use crate::shell::engine::frames::ops as fops;
+    let (mut host, mut guest) = host_and_guest();
+    host.stroke(500.0);
+    settle(&mut [&mut host, &mut guest], 50);
+    for _ in 0..11 {
+        host.s.actions.push(Action::Other(fops::HOLD_LONGER.into()));
+        host.tick();
+    }
+    let end = host.s.frames - 1;
+    host.s.actions.push(Action::GoToFrame(end));
+    host.s.actions.push(Action::NewDrawing);
+    settle(&mut [&mut host, &mut guest], 50);
+    host.stroke(300.0);
+    host.s.actions.push(Action::GoToFrame(0));
+    until(&mut [&mut host, &mut guest], 20, "the cut in both", |a| {
+        a[0].s.frames >= 12
+            && a[1].s.frames == a[0].s.frames
+            && a[1].s.sheet.tracks.iter().any(|t| t.drawings().len() == 2)
+    });
+    same(&mut host, &mut guest, "the animation in both");
+    (host, guest)
+}
+
 fn host_and_guest() -> (App, App) {
     let mut host = App::new("Ana");
     host.e.together.auto = Some(Start::Host);
@@ -2078,4 +2104,746 @@ fn a_room_keeps_the_project_between_sessions() {
     super::leave(&mut ana.e, &mut ana.s, None);
     super::leave(&mut ben.e, &mut ben.s, None);
     room.close().unwrap();
+}
+
+/// Presses the pen and draws part of a stroke, without lifting it.
+fn half_a_stroke(a: &mut App, y: f32) {
+    a.s.tool = Tool::Brush;
+    let at = |x: f32, ms: u32| Sample {
+        x,
+        y,
+        pressure: 0.8,
+        tilt: (0.0, 0.0),
+        ms,
+    };
+    a.e.pointer(&mut a.s, Phase::Down, at(300.0, 0));
+    for i in 1..40 {
+        a.e.pointer(&mut a.s, Phase::Move, at(300.0 + i as f32 * 8.0, i * 4));
+    }
+}
+
+fn lift(a: &mut App, y: f32) {
+    a.e.pointer(
+        &mut a.s,
+        Phase::Up,
+        Sample {
+            x: 620.0,
+            y,
+            pressure: 0.8,
+            tilt: (0.0, 0.0),
+            ms: 170,
+        },
+    );
+}
+
+/// Two blank frames of the layer this app draws on, well apart: a stroke on one starts a
+/// drawing of its own there.
+fn frame_apart(a: &App) -> (u32, u32) {
+    let t = &a.s.sheet.tracks[a.s.active_layer];
+    let free: Vec<u32> = (0..a.s.frames).filter(|f| t.drawing_at(*f) == 0).collect();
+    let far = *free.last().expect("a blank frame on their own layer");
+    let near = *free.first().unwrap();
+    assert!(far > near + 4, "two blank frames well apart: {free:?}");
+    (near, far)
+}
+
+/// Someone on another frame: their stroke isn't seen here as they draw it, nor their
+/// cursor; both are on their frame, and the finished drawing is there for everyone.
+#[test]
+fn strokes_and_cursors_show_only_on_their_own_frame() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = animating_together();
+    let (here, there) = frame_apart(&guest);
+    let (sc, cut) = (host.s.cuts.scene, host.s.cuts.cut);
+    host.s.actions.push(Action::GoToFrame(here));
+    guest.s.actions.push(Action::GoToFrame(there));
+    until(
+        &mut [&mut host, &mut guest],
+        20,
+        "each knows where the other is",
+        |a| {
+            a[0].s.together.people.first().and_then(|p| p.at) == Some((sc, cut, there))
+                && a[1].s.together.people.first().and_then(|p| p.at) == Some((sc, cut, here))
+        },
+    );
+    assert!(!host.s.together.people[0].with_you, "not on this frame");
+    let before = host.picture();
+    let w = host.e.painter.width() as usize;
+
+    half_a_stroke(&mut guest, 700.0);
+    until(&mut [&mut host, &mut guest], 20, "the live stroke", |a| {
+        a[0].e.together.stats.edits.iter().any(|x| x.kind == "live")
+    });
+    settle(&mut [&mut host, &mut guest], 150);
+    assert_eq!(
+        differ(&before, &host.picture(), w).0,
+        0,
+        "their stroke isn't on this frame"
+    );
+    assert!(!host.s.together.people[0].with_you);
+
+    // over to their frame while they draw: there it is, and their cursor with it
+    host.s.actions.push(Action::GoToFrame(there));
+    settle(&mut [&mut host, &mut guest], 150);
+    let with = host.picture();
+    assert!(host.s.together.people[0].with_you);
+    host.s.actions.push(Action::GoToFrame(here));
+    settle(&mut [&mut host, &mut guest], 150);
+    assert_eq!(differ(&before, &host.picture(), w).0, 0, "and gone again");
+
+    // finished: on their frame, for both
+    lift(&mut guest, 700.0);
+    settle(&mut [&mut host, &mut guest], 300);
+    assert_eq!(differ(&before, &host.picture(), w).0, 0);
+    host.s.actions.push(Action::GoToFrame(there));
+    settle(&mut [&mut host, &mut guest], 100);
+    same(&mut host, &mut guest, "the drawing is on their frame");
+    assert!(
+        differ(&before, &with, w).0 > 0,
+        "it was seen there as it was drawn"
+    );
+}
+
+/// A drawing held over several frames shows on all of them, so a stroke on it does too.
+#[test]
+fn a_stroke_on_a_held_drawing_shows_on_every_frame_its_held() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = animating_together();
+    let (at, _) = frame_apart(&guest);
+    guest.s.actions.push(Action::GoToFrame(at));
+    settle(&mut [&mut host, &mut guest], 50);
+    guest.stroke(700.0);
+    settle(&mut [&mut host, &mut guest], 100);
+    for _ in 0..2 {
+        guest.s.actions.push(Action::Other(
+            crate::shell::engine::frames::ops::HOLD_LONGER.into(),
+        ));
+        settle(&mut [&mut host, &mut guest], 100);
+    }
+    let own = guest.s.sheet.tracks[guest.s.active_layer].layer;
+    let lid = guest.e.together.lid_of(own).unwrap().clone();
+    until(&mut [&mut host, &mut guest], 20, "held there too", |a| {
+        let l = a[0]
+            .e
+            .together
+            .view
+            .ids
+            .iter()
+            .find(|(k, _)| *k == lid)
+            .map(|x| x.1);
+        a[0].s.sheet.tracks.iter().any(|t| {
+            Some(t.layer) == l && t.drawing_at(at) != 0 && t.drawing_at(at) == t.drawing_at(at + 1)
+        })
+    });
+    host.s.actions.push(Action::GoToFrame(at + 1));
+    settle(&mut [&mut host, &mut guest], 150);
+    let w = host.e.painter.width() as usize;
+    let before = host.picture();
+    half_a_stroke(&mut guest, 400.0);
+    let t = Instant::now();
+    while differ(&before, &host.picture(), w).0 == 0 {
+        assert!(
+            t.elapsed() < Duration::from_secs(SAME_WITHIN),
+            "their stroke on the drawing held here shows as it's drawn"
+        );
+        host.tick();
+        guest.tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    host.tick();
+    assert!(
+        host.s.together.people[0].with_you,
+        "and their cursor, while they draw it"
+    );
+    lift(&mut guest, 400.0);
+    settle(&mut [&mut host, &mut guest], 200);
+}
+
+/// Going to someone's frame, following them, and going one's own way again.
+#[test]
+fn going_to_someone_and_following_them() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = animating_together();
+    let (ana, ben) = (host.e.together.me.clone(), guest.e.together.me.clone());
+    let act = |a: &mut App, op: &str, who: &str| {
+        a.s.actions.push(Action::Other(format!("{op}{who}")));
+    };
+    let (sc, cut) = (host.s.cuts.scene, host.s.cuts.cut);
+    let knows =
+        |a: &App, f: u32| a.s.together.people.first().and_then(|p| p.at) == Some((sc, cut, f));
+    guest.s.actions.push(Action::GoToFrame(5));
+    until(&mut [&mut host, &mut guest], 20, "Ben's place", |a| {
+        knows(a[0], 5)
+    });
+    act(&mut host, ops::GO_TO, &ben);
+    settle(&mut [&mut host, &mut guest], 50);
+    assert_eq!(host.s.frame, 5, "there");
+    assert_eq!(host.s.together.follow, None, "only once");
+
+    act(&mut host, ops::FOLLOW, &ben);
+    for f in [2, 8] {
+        guest.s.actions.push(Action::GoToFrame(f));
+        until(&mut [&mut host, &mut guest], 20, "along with Ben", |a| {
+            a[0].s.frame == f
+        });
+    }
+    // Ben following Ana back would have them chase each other: he's told
+    settle(&mut [&mut host, &mut guest], 200);
+    act(&mut guest, ops::FOLLOW, &ana);
+    settle(&mut [&mut host, &mut guest], 50);
+    assert_eq!(guest.s.together.follow, None);
+    assert!(guest.s.together.note.is_some(), "and told why");
+
+    // not in the middle of a stroke
+    let own = host
+        .s
+        .together
+        .access
+        .iter()
+        .position(|x| x.as_ref().is_some_and(|x| x.mine))
+        .unwrap();
+    host.s.active_layer = own;
+    settle(&mut [&mut host, &mut guest], 50);
+    half_a_stroke(&mut host, 300.0);
+    guest.s.actions.push(Action::GoToFrame(3));
+    settle(&mut [&mut host, &mut guest], 250);
+    assert_eq!(host.s.frame, 8, "the stroke ends where it began");
+    lift(&mut host, 300.0);
+    until(&mut [&mut host, &mut guest], 20, "then on", |a| {
+        a[0].s.frame == 3
+    });
+
+    // moving by hand: on her own again
+    host.s.actions.push(Action::GoToFrame(0));
+    settle(&mut [&mut host, &mut guest], 100);
+    assert_eq!(host.s.together.follow, None);
+    guest.s.actions.push(Action::GoToFrame(6));
+    until(&mut [&mut host, &mut guest], 20, "Ben's place", |a| {
+        knows(a[0], 6)
+    });
+    assert_eq!(host.s.frame, 0, "she stays");
+
+    // he leaves: no one to follow, no name left
+    act(&mut host, ops::FOLLOW, &ben);
+    settle(&mut [&mut host, &mut guest], 50);
+    guest.s.actions.push(Action::Other(ops::LEAVE.into()));
+    until(&mut [&mut host, &mut guest], 20, "Ben gone", |a| {
+        a[0].s.together.people.is_empty()
+    });
+    assert_eq!(host.s.together.follow, None);
+}
+
+/// The onion skin with everyone's drawings: the others' layers too, not one's own others.
+#[test]
+fn the_onion_skin_shows_everyones_drawings() {
+    let _one = one_at_a_time();
+    let (mut host, mut guest) = animating_together();
+    let entries = |a: &App| crate::shell::engine::frames::onion_entries(&a.s).len() / 3;
+    let (near, _) = frame_apart(&guest);
+    guest.s.actions.push(Action::GoToFrame(near));
+    guest.s.onion = true;
+    settle(&mut [&mut host, &mut guest], 100);
+    assert_eq!(entries(&guest), 0, "nothing of his own yet");
+    guest.s.together.everyones = true;
+    assert!(entries(&guest) > 0, "Ana's drawings before and after");
+    // (left the session: only his own again)
+    guest.s.actions.push(Action::Other(ops::LEAVE.into()));
+    guest.tick();
+    assert_eq!(entries(&guest), 0);
+}
+
+// ---- Sketch It (`shell/engine/games`) ----
+
+use crate::shell::engine::games::{self, Said, rules::Phase as Turn};
+
+/// `names` in a game: the first hosts, everyone's a player, nothing started.
+fn sketching(names: &[&str]) -> Vec<App> {
+    let mut apps = vec![App::new(names[0])];
+    apps[0].e.games.wanted = true;
+    apps[0].e.together.auto = Some(Start::Host);
+    all_until(&mut apps, "the game", |a| a[0].s.games.view.is_some());
+    let code = apps[0].s.together.info.as_ref().unwrap().invite.clone();
+    for n in &names[1..] {
+        let mut g = App::new(n);
+        g.e.together.auto = Some(Start::Join(code.clone()));
+        apps.push(g);
+        let want = apps.len();
+        all_until(&mut apps, "everyone in", move |a| {
+            a.iter().all(|x| {
+                x.e.together.synced()
+                    && x.s
+                        .games
+                        .view
+                        .as_ref()
+                        .is_some_and(|v| v.players.len() == want)
+            })
+        });
+    }
+    apps
+}
+
+fn all_until(apps: &mut [App], what: &str, done: impl Fn(&[App]) -> bool) {
+    let t = Instant::now();
+    while !done(apps) {
+        assert!(
+            t.elapsed() < Duration::from_secs(20 * SLOW),
+            "{what}: {:?}",
+            apps.iter()
+                .map(|a| (&a.s.games.view, &a.s.games.lines))
+                .collect::<Vec<_>>()
+        );
+        for a in apps.iter_mut() {
+            a.tick();
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn turn(a: &App) -> (Turn, u32) {
+    let v = a.s.games.view.as_ref().unwrap();
+    (v.phase, v.turn)
+}
+
+fn points(a: &App, name: &str) -> u32 {
+    let v = a.s.games.view.as_ref().unwrap();
+    v.players.iter().find(|p| p.name == name).unwrap().score
+}
+
+/// Whoever's turn it is picks the last of their three words.
+fn pick(apps: &mut [App], n: u32) {
+    all_until(apps, "words to pick from", |a| {
+        a.iter().all(|x| turn(x) == (Turn::Picking, n))
+            && a.iter().filter(|x| x.s.games.you.offers.len() == 3).count() == 1
+    });
+    let i = apps
+        .iter()
+        .position(|x| !x.s.games.you.offers.is_empty())
+        .unwrap();
+    let want = apps[i].s.games.you.offers[2].clone();
+    apps[i]
+        .s
+        .actions
+        .push(Action::Other(format!("{}2", games::ops::PICK)));
+    all_until(apps, "drawing", |a| {
+        a.iter().all(|x| turn(x) == (Turn::Drawing, n)) && a[i].s.games.you.word.is_some()
+    });
+    assert_eq!(
+        apps[i].s.games.you.word.as_ref(),
+        Some(&want),
+        "the one picked"
+    );
+    assert!(apps.iter().all(|x| x.s.games.you.offers.is_empty()));
+}
+
+fn guess(a: &mut App, text: &str) {
+    a.s.games.guess = text.into();
+    a.s.actions.push(Action::Other(games::ops::GUESS.into()));
+}
+
+/// A whole turn and the start of the next: only the drawer knows the word and can draw,
+/// everyone sees the drawing, a right guess pays both, and the next page is blank.
+#[test]
+fn sketch_it_is_played() {
+    let _one = one_at_a_time();
+    let mut apps = sketching(&["Ana", "Ben"]);
+    let start = Action::Other(games::ops::START.into());
+    apps[1].s.actions.push(start.clone());
+    apps[1].tick();
+    assert_eq!(turn(&apps[1]).0, Turn::Lobby, "only the host starts it");
+    apps[0].s.actions.push(start);
+    pick(&mut apps, 1);
+    let word = apps[0].s.games.you.word.clone().expect("the drawer's word");
+    assert!(
+        apps[1].s.games.you.word.is_none(),
+        "not told to who guesses"
+    );
+    assert!(!apps[1].s.games.view.as_ref().unwrap().word.contains(&word));
+    settle(&mut apps.iter_mut().collect::<Vec<_>>(), 300);
+    let blank = apps[1].picture();
+
+    // the guesser's pen does nothing; the drawer's shows for both
+    apps[1].stroke(500.0);
+    assert_eq!(apps[1].picture(), blank, "only the drawer draws");
+    apps[0].stroke(500.0);
+    let (a, b) = apps.split_at_mut(1);
+    same(&mut a[0], &mut b[0], "the drawing's on both");
+    assert_ne!(apps[1].picture(), blank, "it's there to guess from");
+
+    guess(&mut apps[1], "zzz");
+    all_until(&mut apps, "a wrong guess shows for everyone", |a| {
+        a.iter().all(|x| {
+            x.s.games
+                .lines
+                .iter()
+                .any(|l| l.what == Said::Guess && l.text == "zzz" && l.who == "Ben")
+        })
+    });
+    // (the drawer can't guess their own)
+    guess(&mut apps[0], &word);
+    apps[0].tick();
+    assert_eq!(points(&apps[0], "Ana"), 0);
+    guess(&mut apps[1], &word);
+    all_until(&mut apps, "the turn's end", |a| {
+        a.iter().all(|x| turn(x) == (Turn::Shown, 1))
+    });
+    for a in &apps {
+        assert_eq!(points(a, "Ben"), 500, "first");
+        assert!((100..=500).contains(&points(a, "Ana")), "for drawing it");
+        assert_eq!(a.s.games.view.as_ref().unwrap().word, word);
+        assert!(
+            !a.s.games
+                .lines
+                .iter()
+                .any(|l| l.what == Said::Right && !l.text.is_empty()),
+            "the word isn't said"
+        );
+    }
+
+    pick(&mut apps, 2);
+    all_until(&mut apps, "the other one's word", |a| {
+        a[1].s.games.you.word.is_some() && a[0].s.games.you.word.is_none()
+    });
+    let (a, b) = apps.split_at_mut(1);
+    same(&mut a[0], &mut b[0], "a blank page for both");
+    assert_eq!(apps[0].picture(), blank, "the last drawing's gone");
+    all_until(&mut apps, "nothing to save", |a| {
+        a.iter().all(|x| !x.s.project.unsaved)
+    });
+
+    apps[1]
+        .s
+        .actions
+        .push(Action::Other(games::ops::LEAVE.into()));
+    all_until(&mut apps, "over, with one left", |a| {
+        turn(&a[0]).0 == Turn::Over && a[1].s.games.view.is_none()
+    });
+    assert!(apps[1].s.home.shown && !apps[1].e.together.live());
+    settle(&mut apps.iter_mut().collect::<Vec<_>>(), 100);
+    assert!(
+        !apps[1].s.project.unsaved,
+        "it doesn't ask to save the game"
+    );
+}
+
+/// The host leaves in the middle of a turn: the next host carries on, with the points.
+#[test]
+fn sketch_it_goes_on_without_its_host() {
+    let _one = one_at_a_time();
+    let mut apps = sketching(&["Ana", "Ben", "Cat"]);
+    apps[0]
+        .s
+        .actions
+        .push(Action::Other(games::ops::START.into()));
+    pick(&mut apps, 1);
+    apps[0]
+        .s
+        .actions
+        .push(Action::Other(games::ops::LEAVE.into()));
+    apps[0].tick();
+    let _gone = apps.remove(0);
+    pick(&mut apps, 2);
+    all_until(&mut apps, "the next turn, from a new host", |a| {
+        a.iter().all(|x| turn(x) == (Turn::Drawing, 2))
+            && a.iter().filter(|x| x.e.games.game.is_some()).count() == 1
+            && a.iter().filter(|x| x.s.games.you.word.is_some()).count() == 1
+    });
+    // (and it's played on: whoever guesses gets their points on both)
+    let i = apps
+        .iter()
+        .position(|x| x.s.games.you.word.is_some())
+        .unwrap();
+    let word = apps[i].s.games.you.word.clone().unwrap();
+    guess(&mut apps[1 - i], &word);
+    let name = ["Ben", "Cat"][1 - i];
+    all_until(&mut apps, "the points", |a| {
+        a.iter().all(|x| points(x, name) == 500)
+    });
+}
+
+// ---- the other games ----
+
+fn does(a: &mut App, what: String) {
+    a.s.actions.push(Action::Other(what));
+}
+
+/// `names` in game `kind` (its place in the lobby), started.
+fn game_of(names: &[&str], kind: usize) -> Vec<App> {
+    let mut apps = sketching(names);
+    does(&mut apps[0], format!("{}kind {kind}", games::ops::SET));
+    does(&mut apps[0], games::ops::START.into());
+    all_until(&mut apps, "it starts", |a| {
+        a.iter()
+            .all(|x| turn(x).0 == Turn::Drawing && turn(x).1 == 1)
+    });
+    // (each one's page blank, and the others' away)
+    settle(&mut apps.iter_mut().collect::<Vec<_>>(), 200);
+    apps
+}
+
+fn id_of(a: &App) -> String {
+    a.s.together.info.as_ref().unwrap().me.id.clone()
+}
+
+/// How much of the page is drawn on, in the rows round `y`.
+fn drawn_at(a: &mut App, blank: &[u8], y: usize) -> usize {
+    let w = a.e.painter.width() as usize;
+    let p = a.picture();
+    inked(&p, blank, w, y)
+}
+
+/// Battle: everyone draws at once, nobody sees anyone else's until the vote; the votes pay.
+#[test]
+fn battle_is_played() {
+    let _one = one_at_a_time();
+    let mut apps = game_of(&["Ana", "Ben", "Cat"], 1);
+    let blank = apps[0].picture();
+    for a in &mut apps {
+        assert!(!a.s.games.view.as_ref().unwrap().word.is_empty());
+        assert_eq!(a.picture(), blank, "everyone starts with a blank page");
+    }
+    for (i, a) in apps.iter_mut().enumerate() {
+        a.stroke(200.0 + 200.0 * i as f32);
+    }
+    settle(&mut apps.iter_mut().collect::<Vec<_>>(), 600);
+    for (i, a) in apps.iter_mut().enumerate() {
+        for k in 0..3 {
+            let n = drawn_at(a, &blank, 200 + 200 * k);
+            assert_eq!(n > 0, i == k, "{i} sees only its own ({k}: {n})");
+        }
+    }
+    for a in &mut apps {
+        does(a, games::ops::DONE.into());
+    }
+    all_until(&mut apps, "every drawing, everywhere", |a| {
+        a.iter().all(|x| {
+            turn(x).0 == Turn::Voting && x.s.games.pics.len() == 3 && x.s.games.you.yours.is_some()
+        })
+    });
+    // (the same drawings under the same numbers, and three different ones)
+    let shown = |a: &App| {
+        let v = a.s.games.view.as_ref().unwrap();
+        (0..3)
+            .map(|n| a.s.games.pics[&games::key(v, n)].rgba.clone())
+            .collect::<Vec<_>>()
+    };
+    let first = shown(&apps[0]);
+    assert!(apps.iter().all(|a| shown(a) == first));
+    assert!(first[0] != first[1] && first[1] != first[2] && first[0] != first[2]);
+    // Ana and Cat for Ben, Ben for Cat
+    let n: Vec<u32> = apps.iter().map(|a| a.s.games.you.yours.unwrap()).collect();
+    for (from, to) in [(0, 1), (2, 1), (1, 2)] {
+        does(&mut apps[from], format!("{}{}", games::ops::VOTE, n[to]));
+    }
+    all_until(&mut apps, "the result", |a| {
+        a.iter().all(|x| turn(x).0 == Turn::Shown)
+    });
+    for a in &apps {
+        let p = [points(a, "Ana"), points(a, "Ben"), points(a, "Cat")];
+        assert_eq!(p, [0, 500, 400]);
+    }
+}
+
+/// Telephone: the next one draws on from the drawing alone, and at the end every step is
+/// there for everyone.
+#[test]
+fn telephone_is_played() {
+    let _one = one_at_a_time();
+    let mut apps = game_of(&["Ana", "Ben", "Cat"], 2);
+    let blank = apps[1].picture();
+    assert!(apps[0].s.games.you.word.is_some());
+    for i in 0..3 {
+        let y = 200 + 200 * i;
+        all_until(&mut apps, "their turn", |a| {
+            a.iter()
+                .all(|x| turn(x) == (Turn::Drawing, i as u32 + 1) && x.s.games.pics.len() >= i)
+        });
+        settle(&mut apps.iter_mut().collect::<Vec<_>>(), 200);
+        for k in 0..i {
+            assert!(
+                drawn_at(&mut apps[i], &blank, 200 + 200 * k) > 0,
+                "{i} has what {k} drew"
+            );
+        }
+        if i > 0 {
+            assert!(apps[i].s.games.you.word.is_none(), "but not the word");
+        }
+        apps[i].stroke(y as f32);
+        settle(&mut apps.iter_mut().collect::<Vec<_>>(), 300);
+        assert!(drawn_at(&mut apps[i], &blank, y) > 0);
+        for k in (0..3).filter(|k| *k != i) {
+            assert_eq!(drawn_at(&mut apps[k], &blank, y), 0, "nobody's looking on");
+        }
+        does(&mut apps[i], games::ops::DONE.into());
+    }
+    all_until(&mut apps, "the last one's asked", |a| {
+        a.iter().all(|x| turn(x).0 == Turn::Naming)
+    });
+    guess(&mut apps[2], "a hat");
+    all_until(&mut apps, "it shows, with every drawing", |a| {
+        a.iter().all(|x| {
+            let v = x.s.games.view.as_ref().unwrap();
+            v.phase == Turn::Reveal
+                && v.said == "a hat"
+                && !v.word.is_empty()
+                && (0..3).all(|n| x.s.games.pics.contains_key(&games::key(v, n)))
+        })
+    });
+}
+
+/// Spy: exactly one stroke each on the page everyone sees, then the vote and the spy's
+/// last guess; and from its end, another game in the same lobby.
+#[test]
+fn spy_is_played() {
+    let _one = one_at_a_time();
+    let mut apps = game_of(&["Ana", "Ben", "Cat"], 3);
+    let blank = apps[0].picture();
+    let spies: Vec<usize> = (0..3).filter(|i| apps[*i].s.games.you.spy).collect();
+    assert_eq!(spies.len(), 1);
+    let spy = spies[0];
+    let word = apps[(spy + 1) % 3].s.games.you.word.clone().unwrap();
+    for (i, a) in apps.iter().enumerate() {
+        assert_eq!(a.s.games.you.word.is_none(), i == spy);
+        assert!(a.s.games.view.as_ref().unwrap().spy.is_empty());
+    }
+    for i in 0..3 {
+        all_until(&mut apps, "their turn", |a| {
+            a.iter().all(|x| turn(x) == (Turn::Drawing, i as u32 + 1))
+        });
+        // (nothing to submit yet; then a second stroke isn't taken, but the first can be
+        // taken back and made again)
+        does(&mut apps[i], games::ops::DONE.into());
+        apps[i].tick();
+        assert_eq!(turn(&apps[i]), (Turn::Drawing, i as u32 + 1));
+        let y = 200 + 200 * i;
+        apps[i].stroke(90.0);
+        apps[i].stroke(y as f32);
+        assert_eq!(drawn_at(&mut apps[i], &blank, y), 0, "one stroke");
+        apps[i].s.actions.push(Action::Undo);
+        apps[i].tick();
+        assert_eq!(drawn_at(&mut apps[i], &blank, 90), 0, "taken back");
+        apps[i].stroke(y as f32);
+        assert!(drawn_at(&mut apps[i], &blank, y) > 0, "and made again");
+        does(&mut apps[i], games::ops::DONE.into());
+    }
+    all_until(&mut apps, "the vote", |a| {
+        a.iter().all(|x| turn(x).0 == Turn::Voting)
+    });
+    let (a, rest) = apps.split_at_mut(1);
+    let (b, c) = rest.split_at_mut(1);
+    // (each with the last to draw: their stroke may still be on its way)
+    same(&mut a[0], &mut c[0], "one drawing");
+    same(&mut b[0], &mut c[0], "for all three");
+    for (i, a) in apps.iter_mut().enumerate() {
+        let n = [200, 400, 600].map(|y| drawn_at(a, &blank, y));
+        assert!(n.iter().all(|n| *n > 0), "everyone's stroke, on {i}: {n:?}");
+    }
+    let ids: Vec<String> = apps.iter().map(id_of).collect();
+    for (i, a) in apps.iter_mut().enumerate() {
+        let to = if i == spy { (spy + 1) % 3 } else { spy };
+        does(a, format!("{}{}", games::ops::VOTE, ids[to]));
+    }
+    all_until(&mut apps, "found", |a| {
+        a.iter().all(|x| turn(x).0 == Turn::Naming)
+    });
+    guess(&mut apps[spy], &word);
+    all_until(&mut apps, "the spy knew", |a| {
+        a.iter().all(|x| {
+            let v = x.s.games.view.as_ref().unwrap();
+            v.phase == Turn::Over && v.spy_won && v.caught && v.spy == ids[spy]
+        })
+    });
+    // Battle next, then: from a shared page to a private one, all still in the game
+    does(&mut apps[0], games::ops::LOBBY.into());
+    does(&mut apps[0], format!("{}kind 1", games::ops::SET));
+    does(&mut apps[0], games::ops::START.into());
+    all_until(&mut apps, "another game", |a| {
+        a.iter().all(|x| {
+            let v = x.s.games.view.as_ref().unwrap();
+            v.phase == Turn::Drawing && v.game == 2
+        })
+    });
+    settle(&mut apps.iter_mut().collect::<Vec<_>>(), 200);
+    for a in &mut apps {
+        assert_eq!(a.picture(), blank, "the spy's drawing is gone");
+    }
+}
+
+/// Memory: a picture shows, each draws it out of the others' sight, the app scores how alike
+/// they are, and whoever's drawing is least like it is out.
+#[test]
+fn memory_is_played() {
+    let _one = one_at_a_time();
+    let mut apps = sketching(&["Ana", "Ben", "Cat"]);
+    does(&mut apps[0], format!("{}kind 4", games::ops::SET));
+    does(&mut apps[0], games::ops::START.into());
+    all_until(&mut apps, "the picture", |a| {
+        a.iter().all(|x| turn(x) == (Turn::Looking, 1))
+    });
+    let before = apps[0].picture();
+    apps[0].stroke(300.0);
+    assert_eq!(apps[0].picture(), before, "not while it shows");
+    all_until(&mut apps, "drawing it", |a| {
+        a.iter().all(|x| turn(x) == (Turn::Drawing, 1))
+    });
+    settle(&mut apps.iter_mut().collect::<Vec<_>>(), 200);
+    // Ana draws the picture itself, Ben half of it, Cat one line
+    let v = apps[0].s.games.view.clone().unwrap();
+    let (w, h) = (apps[0].e.painter.width(), apps[0].e.painter.height());
+    let lines = games::memory::picture(v.level, v.seed, w as f64, h as f64);
+    assert!(
+        apps.iter().all(|a| {
+            let x = a.s.games.view.as_ref().unwrap();
+            (x.level, x.seed) == (v.level, v.seed)
+        }),
+        "the same picture for everyone"
+    );
+    let half = lines.len().div_ceil(2);
+    for (a, n) in apps.iter_mut().zip([lines.len(), half, 0]) {
+        a.s.tool = Tool::Brush;
+        for l in &lines[..n] {
+            // (a point every few px, as a hand gives them: a jump from corner to corner is
+            // smoothed into another shape)
+            let mut fine = Vec::new();
+            for w in l.windows(2) {
+                let (dx, dy) = (w[1].x - w[0].x, w[1].y - w[0].y);
+                let k = (dx.hypot(dy) / 4.0).ceil().max(1.0) as usize;
+                for i in 0..k {
+                    let t = i as f64 / k as f64;
+                    fine.push(drills::svg::pt(w[0].x + dx * t, w[0].y + dy * t));
+                }
+            }
+            fine.extend(l.last().copied());
+            let l = &fine;
+            let at = |i: usize| Sample {
+                x: l[i].x as f32,
+                y: l[i].y as f32,
+                pressure: 0.8,
+                tilt: (0.0, 0.0),
+                ms: i as u32 * 8,
+            };
+            a.e.pointer(&mut a.s, Phase::Down, at(0));
+            for i in 1..l.len() {
+                a.e.pointer(&mut a.s, Phase::Move, at(i));
+            }
+            a.e.pointer(&mut a.s, Phase::Up, at(l.len() - 1));
+        }
+    }
+    apps[2].stroke(700.0);
+    for a in &mut apps {
+        does(a, games::ops::DONE.into());
+    }
+    all_until(&mut apps, "the scores, and every drawing", |a| {
+        a.iter()
+            .all(|x| turn(x).0 == Turn::Shown && x.s.games.pics.len() == 3)
+    });
+    let ids: Vec<String> = apps.iter().map(id_of).collect();
+    for a in &apps {
+        let v = a.s.games.view.as_ref().unwrap();
+        let by: Vec<&String> = v.entries.iter().map(|e| &e.by).collect();
+        let n: Vec<u32> = v.entries.iter().map(|e| e.votes).collect();
+        assert_eq!(by, ids.iter().collect::<Vec<_>>(), "best first: {n:?}");
+        assert!(n[0] > 85 && n[0] > n[1] + 5 && n[1] > n[2], "{n:?}");
+        assert_eq!(v.loser, ids[2]);
+        assert!(v.player(&ids[2]).unwrap().out);
+    }
 }

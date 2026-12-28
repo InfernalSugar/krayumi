@@ -60,6 +60,8 @@ pub struct LiveOut {
     /// the shape the stroke snapped to, as it is now, not gone yet: its points, when it last
     /// changed and since when it's waited
     shape: Option<(Vec<[f64; 4]>, Instant, Instant)>,
+    /// where the drawing a stroke is on shows, said with its start ([`super::people::Shows`])
+    pub on_frames: Option<Value>,
 }
 
 /// A held shape goes to the others once it has rested this long, and at least this often
@@ -123,8 +125,15 @@ impl LiveOut {
         self.flush();
         self.k += 1;
         self.style = Some(style.clone());
-        self.out
-            .push(json!({"live": {"type": "begin", "k": self.k, "style": style}}));
+        self.say_begin(style);
+    }
+
+    fn say_begin(&mut self, style: Value) {
+        let mut m = json!({"live": {"type": "begin", "k": self.k, "style": style}});
+        if let Some(on) = &self.on_frames {
+            m["live"]["on"] = on.clone();
+        }
+        self.out.push(m);
     }
 
     /// The stroke's start said again (one lost, or come before someone was ready, then
@@ -134,8 +143,7 @@ impl LiveOut {
             && let Some(st) = self.style.clone()
         {
             self.flush();
-            self.out
-                .push(json!({"live": {"type": "begin", "k": self.k, "style": st}}));
+            self.say_begin(st);
         }
     }
 

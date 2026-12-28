@@ -1050,7 +1050,15 @@ pub fn onion_entries(s: &State) -> Vec<u32> {
         .filter(|&i| {
             s.sheet.tracks[i].kind == 'C'
                 && !left_out.contains(&s.sheet.tracks[i].layer)
-                && (o.all_layers() || i == s.active_layer)
+                && (o.all_layers()
+                    || i == s.active_layer
+                    // (drawing together: the others' layers too, when asked for)
+                    || s.together.everyones
+                        && s.together.live()
+                        && s.together
+                            .access
+                            .get(i)
+                            .is_some_and(|a| a.as_ref().is_some_and(|a| !a.mine)))
         })
         .collect();
     let showing: Vec<u32> = which

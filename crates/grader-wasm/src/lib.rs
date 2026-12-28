@@ -19,7 +19,9 @@ fn to_js<T: Serialize>(v: &T) -> Result<JsValue, JsError> {
 /// `options` is `undefined`/`null`, an object, or a JSON string:
 /// `{ category?, weights?, curve?, strokes?, keypoints? }` (camelCase, see
 /// `grader::GradeOptions`). Returns the `grader::Grade` as a plain JS object
-/// (`None` becomes `null`).
+/// (`None` becomes `null`), its score the drills' (`drills::score::grade_picture`), with
+/// `offPx`, `tips` (`{title, text, lesson}`, the worst first), `praiseText` and `shown`
+/// (where it's off, in the drawing's pixels: [`shown_json`]).
 #[wasm_bindgen]
 pub fn grade(
     width: u32,
@@ -38,8 +40,26 @@ pub fn grade(
     };
     let d = grader::Gray::new(width, height, drawing).map_err(js_err)?;
     let r = grader::Gray::new(width, height, reference).map_err(js_err)?;
-    let g = grader::grade_with(&d, &r, &opts).map_err(js_err)?;
-    to_js(&g)
+    let r = drills::score::grade_picture(&d, &r, &opts).map_err(js_err)?;
+    let mut o = serde_json::to_value(&r.grade).map_err(|e| JsError::new(&e.to_string()))?;
+    o["offPx"] = serde_json::json!(r.off_px);
+    o["tips"] = serde_json::json!(r.tips);
+    o["praiseText"] = serde_json::json!(r.praise);
+    o["shown"] = shown_json(&r.shown);
+    to_js(&o)
+}
+
+/// `{ drawn: [x, y, worth…], asked: [x, y, missing…], greys: [x, y, off…], cell }`: flat, three
+/// numbers each (thousands of them).
+fn shown_json(s: &drills::precise::Shown) -> serde_json::Value {
+    let r = |v: f64| (v * 100.0).round() / 100.0;
+    let flat = |v: Vec<[f64; 3]>| v.into_iter().flatten().map(r).collect::<Vec<_>>();
+    serde_json::json!({
+        "drawn": flat(s.drawn.iter().map(|(p, w)| [p.x, p.y, *w]).collect()),
+        "asked": flat(s.asked.iter().map(|(p, m)| [p.x, p.y, f64::from(u8::from(*m))]).collect()),
+        "greys": flat(s.greys.iter().map(|(p, v)| [p.x, p.y, *v]).collect()),
+        "cell": drills::precise::Shown::CELL,
+    })
 }
 
 /// Default weights for a category id (`anime`, `real-life`, `animals`,
@@ -130,8 +150,9 @@ pub fn drill_target(id: &str, seed: u32, w: f64, h: f64) -> Result<JsValue, JsEr
 
 /// Scores one drill round. `drawing` and `answer` are grey, `width * height` bytes (the
 /// answer: the target's `answer` SVG, or a real picture, drawn on white); `strokes` the
-/// round's strokes; `target` the round's `DrillTarget` (its `segment`, `angle` and `taper`
-/// are read). Returns `{ score, graderScore, lineConfidence, line }`.
+/// round's strokes; `target` the round's `DrillTarget`, whole (without its answer's lines and
+/// its marks the score would be another than the app's). Returns `{ score, graderScore,
+/// lineConfidence, line, offPx, offGrey, tips, praiseText, shown }` (see [`grade`]).
 #[wasm_bindgen(js_name = drillRound)]
 pub fn drill_round(
     id: &str,
@@ -156,6 +177,8 @@ pub fn drill_round(
             .map_err(|e| JsError::new(&format!("bad target: {e}")))?
     };
     let target = drills::Target {
+        answer: t["answer"].as_str().unwrap_or("").into(),
+        guide: t["guide"].as_str().map(String::from),
         segment: pair_of(&t["segment"]),
         angle: t["angle"].as_f64(),
         taper: pair_of(&t["taper"]),
@@ -195,5 +218,10 @@ pub fn drill_round(
         "graderScore": r.grader_score,
         "lineConfidence": r.line_confidence,
         "line": line,
+        "offPx": r.off_px,
+        "offGrey": r.off_grey,
+        "tips": r.tips,
+        "praiseText": r.praise,
+        "shown": shown_json(&r.shown),
     }))
 }

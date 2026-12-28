@@ -78,6 +78,7 @@ pub fn build(f: &mut Frame, win: Rect, card_rect: Rect, s: &mut State) {
         list(f, win, s);
     }
     if s.drills.session.is_some() && !s.home.shown {
+        show_where(f, card_rect, s);
         session(f, card_rect, s);
     }
 }
@@ -238,6 +239,7 @@ fn list(f: &mut Frame, win: Rect, s: &mut State) {
         s.settings.warmup_minutes,
         s.settings.warmup_weak,
         s.settings.warmup_drills.clone(),
+        s.settings.drill_timer,
     );
     f.overlay(|f| {
         let t = f.theme();
@@ -619,7 +621,7 @@ fn pictures_tab(
         x,
         y,
         rw,
-        "A run of pictures, a short time each, like a life-drawing class: catch the pose and the big shapes, then the next one comes by itself. Scored as quick sketches, with a summary at the end.",
+        "A run of pictures, a short time each, like a life-drawing class: catch the pose and the big shapes, then press Next for the next one. Scored as quick sketches, with a summary at the end.",
         12.0,
         kit::subtle(),
         500,
@@ -682,11 +684,11 @@ fn warm_block(
     x: f32,
     y0: f32,
     rw: f32,
-    warm: &(u32, bool, Vec<String>),
+    warm: &(u32, bool, Vec<String>, bool),
     acts: &mut Vec<Action>,
 ) -> f32 {
     let t = f.theme();
-    let (minutes, weak, chosen) = warm;
+    let (minutes, weak, chosen, timer) = warm;
     let mut y = y0;
     y += para(f, x, y, rw, "Warm-up", 16.0, t.ink, 800) + 4.0;
     y += para(
@@ -694,7 +696,7 @@ fn warm_block(
         x,
         y,
         rw,
-        "A few timed rounds from the warm-up drills, one after another: each is scored when its time is up and the next comes by itself. In a tab of its own, thrown away unless you keep it.",
+        "A few rounds from the warm-up drills, one after another. Take your time: press Done to score a round, and Next when you've read it. In a tab of its own, thrown away unless you keep it.",
         12.0,
         kit::subtle(),
         500,
@@ -746,6 +748,32 @@ fn warm_block(
         "drills/warm/weak",
         krayumi_ui::a11y::Role::Button,
         "Favour the drills with your lowest recent scores",
+    );
+    bx += 8.0 + ww + 6.0;
+    let tl = if *timer {
+        "✓ Timed rounds"
+    } else {
+        "Timed rounds"
+    };
+    let tw = kit::pill_width(f, tl);
+    if bx + tw > x + rw {
+        bx = x;
+        y += 38.0;
+    }
+    if kit::pill(
+        f,
+        "drills/warm/timer",
+        Rect::new(bx, y, tw, 32.0),
+        tl,
+        if *timer { Kind::Secondary } else { Kind::Ghost },
+        true,
+    ) {
+        acts.push(Action::Other(dr::TIMER.into()));
+    }
+    f.describe(
+        "drills/warm/timer",
+        krayumi_ui::a11y::Role::Button,
+        "A time limit for each round of drills and warm-ups",
     );
     y += 40.0;
     // the drills in it
@@ -882,6 +910,92 @@ fn radar(f: &mut Frame, r: Rect, skills: &[(&str, &str, Option<f64>)]) {
     f.describe("drills/radar", krayumi_ui::a11y::Role::Image, "Your skills");
 }
 
+/// How good a line is, as it's coloured: in its place, a little off, off.
+fn line_colour(worth: f64) -> [f32; 4] {
+    krayumi_ui::theme::hex(match worth {
+        w if w >= 0.8 => 0x2a9d8f,
+        w if w >= 0.45 => 0xef8a17,
+        _ => 0xe4572e,
+    })
+}
+const MISSING: u32 = 0x2e86ab;
+
+/// Show me where: a scored round's drawing with its lines in the colour of how good they are,
+/// and where the ones that are missing should be; a shaded one's greys, too light or too dark.
+fn show_where(f: &mut Frame, area: Rect, s: &State) {
+    let Some(ss) = &s.drills.session else { return };
+    let Some(w) = ss.shown.as_ref().filter(|_| ss.phase == Phase::Scored) else {
+        return;
+    };
+    if s.drills.hide_where {
+        return;
+    }
+    let card = area.inset(12.0);
+    let z = s.view.zoom.max(0.05);
+    let start = f.here();
+    let dot = |f: &mut Frame, p: drills::svg::Pt, size: f32, c: [f32; 4]| {
+        let (x, y) = s.view.to_screen(card, p.x as f32, p.y as f32);
+        let k = (size * z).max(size * 0.7);
+        f.put(Quad::rect(x - k / 2.0, y - k / 2.0, k, k, c).radius(k / 2.0));
+    };
+    let cell = drills::precise::Shown::CELL as f32 * z;
+    for (p, off) in &w.greys {
+        let (x, y) = s.view.to_screen(card, p.x as f32, p.y as f32);
+        let c = krayumi_ui::theme::hex(if *off > 0.0 { MISSING } else { 0xe4572e });
+        let a = (off.abs() as f32 * 2.2).clamp(0.15, 0.6);
+        f.put(Quad::rect(
+            x - cell / 2.0,
+            y - cell / 2.0,
+            cell,
+            cell,
+            krayumi_ui::theme::alpha(c, a),
+        ));
+    }
+    let blue = krayumi_ui::theme::hex(MISSING);
+    for (p, missing) in &w.asked {
+        // (all of it faintly, to compare with; what's missing plainly)
+        let (size, a) = if *missing { (4.0, 0.9) } else { (2.0, 0.35) };
+        dot(f, *p, size, krayumi_ui::theme::alpha(blue, a));
+    }
+    for (p, worth) in &w.drawn {
+        dot(f, *p, 3.4, line_colour(*worth));
+    }
+    f.clip_from(start, card);
+}
+
+/// What the colours mean: only those that show.
+fn legend(f: &mut Frame, x: f32, y: f32, w: &drills::precise::Shown) -> f32 {
+    let t = f.theme();
+    let has = |lo: f64, hi: f64| w.drawn.iter().any(|d| d.1 >= lo && d.1 < hi);
+    let blue = krayumi_ui::theme::hex(MISSING);
+    let mut rows: Vec<([f32; 4], &str)> = Vec::new();
+    for (lo, hi, text) in [
+        (0.8, 2.0, "in its place"),
+        (0.45, 0.8, "a little off"),
+        (0.0, 0.45, "off"),
+    ] {
+        if has(lo, hi) {
+            rows.push((line_colour(lo), text));
+        }
+    }
+    if w.asked.iter().any(|a| a.1) {
+        rows.push((blue, "missing"));
+    }
+    if w.greys.iter().any(|g| g.1 > 0.0) {
+        rows.push((blue, "too light"));
+    }
+    if w.greys.iter().any(|g| g.1 < 0.0) {
+        rows.push((line_colour(0.0), "too dark"));
+    }
+    let mut at = x;
+    for (c, text) in &rows {
+        f.put(Quad::rect(at, y + 4.0, 9.0, 9.0, *c).radius(4.5));
+        at += 14.0;
+        at += kit::put_line(f, text, at, y, 12.0, t.ink, 600, None) + 14.0;
+    }
+    if rows.is_empty() { 0.0 } else { 22.0 }
+}
+
 fn session(f: &mut Frame, area: Rect, s: &mut State) {
     let Some(ss) = s.drills.session.clone() else {
         return;
@@ -938,6 +1052,7 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
         }
     }
     let left = dr::seconds_left(s);
+    let hide_where = s.drills.hide_where;
     let mut acts: Vec<Action> = Vec::new();
     f.overlay(|f| {
         let t = f.theme();
@@ -1057,6 +1172,18 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
             Phase::Scored => {
                 let score = ss.scores.last().copied().unwrap_or(1.0);
                 y += para(f, x, y, iw, &format!("{score:.1} / 10"), 30.0, t.ink, 800) + 6.0;
+                // where it's off, on the drawing
+                if let Some(w) = ss.shown.as_ref().filter(|w| !(w.drawn.is_empty() && w.greys.is_empty())) {
+                    let label = if hide_where { "Show me where" } else { "Hide where" };
+                    if !hide_where {
+                        y += legend(f, x, y, w);
+                    }
+                    let bw = kit::pill_width(f, label);
+                    if kit::pill(f, "drill/where", Rect::new(x, y, bw, 32.0), label, Kind::Secondary, true) {
+                        acts.push(Action::Other(dr::WHERE.into()));
+                    }
+                    y += 44.0;
+                }
                 for tip in ss.tips.iter().take(3) {
                     y += para(f, x, y, iw, &tip.title, 14.0, t.ink, 700) + 2.0;
                     y += para(f, x, y, iw, &tip.text, 13.0, kit::subtle(), 500) + 2.0;
@@ -1071,12 +1198,7 @@ fn session(f: &mut Frame, area: Rect, s: &mut State) {
                     y += para(f, x, y, iw, &format!("✓ {p}"), 13.0, t.ink, 600) + 8.0;
                 }
                 let last = ss.scores.len() as u32 >= total;
-                let auto = ss.warmup.is_some() || plan.as_ref().is_some_and(pictures::Plan::sketch);
-                let label = match (last, auto) {
-                    (true, _) => "See the result",
-                    (false, true) => "Next round now",
-                    (false, false) => "Next round",
-                };
+                let label = if last { "See the result" } else { "Next round" };
                 if kit::pill(
                     f,
                     "drill/next",

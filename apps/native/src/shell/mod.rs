@@ -61,6 +61,7 @@ pub mod finish_ui;
 pub mod gallery;
 pub mod gallery_files;
 pub mod game_ui;
+pub mod games_ui;
 pub mod gamut;
 pub mod gamut_ui;
 pub mod gestures;
@@ -143,7 +144,7 @@ pub mod share_ui;
 pub mod shift_ui;
 pub mod shortcuts;
 pub mod shots_ui;
-pub mod sketch_ui;
+mod sketch_ui;
 pub mod smear_ui;
 pub mod sound_mixer_ui;
 pub mod splash;
@@ -155,6 +156,7 @@ pub mod style_ui;
 pub mod tabs_ui;
 pub mod timesheet_ui;
 pub mod titles_ui;
+pub mod together_start;
 pub mod together_ui;
 pub mod tone_ui;
 pub mod tools;
@@ -316,6 +318,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         drills_ui::build(f, win, win, s);
         tabs_ui::confirm(f, win, s);
         dialogs::build(f, win, s);
+        together_start::window(f, win, s);
         // (the first time: the tour offered over the start page)
         tour::build(f, win, s);
         crash_ui::window(f, win, s);
@@ -337,7 +340,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     let corners_ui = s.settings.corners();
     // (a fitted page sits in the room the corners' controls and the strip leave)
     view::set_fit_inset(if corners_ui {
-        corners::fit_inset(win, s)
+        games_ui::fit_inset(corners::fit_inset(win, s), s)
     } else {
         [0.0; 4]
     });
@@ -613,7 +616,9 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     redraw_ui::build(f, win, s);
     beats_ui::build(f, win, s);
     film_ui::build(f, win, s);
+    together_start::away(f, s);
     together_ui::build(f, s);
+    games_ui::build(f, win, room, s);
     tabs_ui::confirm(f, win, s);
     dialogs::build(f, win, s);
     // (the pen's calibration over everything: its targets where the pen handler looks)
@@ -754,6 +759,29 @@ pub fn screen_state(name: &str) -> Option<State> {
             for w in &mut s.settings.workspaces {
                 w.layout = moved;
             }
+            s
+        }
+        // a drill's round scored, with Show me where: drill-two-point-boxes…
+        n if n.starts_with("drill-") => {
+            let mut s = State::demo();
+            s.settings = settings;
+            s.sheet.demo = false;
+            (s.frame, s.onion) = (0, false);
+            (s.view.doc_w, s.view.doc_h) = (engine::drills::W, engine::drills::H);
+            s.workspace = crate::state::Workspace::Draw;
+            s.actions.push(crate::state::Action::Other(format!(
+                "{}{}",
+                engine::drills::SAMPLE,
+                &n[6..]
+            )));
+            s
+        }
+        // a game's moments: game-lobby, game-battle-vote, game-spy-over…
+        n if n.starts_with("game-") => {
+            let mut s = State::demo();
+            s.settings = settings;
+            s.workspace = crate::state::Workspace::Draw;
+            games_ui::pretend(&mut s, n.strip_prefix("game-").unwrap_or(""));
             s
         }
         // the light sources' card, and the colour page of its rainbow circle
@@ -2225,7 +2253,8 @@ pub fn render_png(
                 if n.starts_with("Normal map") || n.starts_with("Record")
                     || n.starts_with("Particles")
                     || n.starts_with("Webtoon")
-                    || n.starts_with("Print"))
+                    || n.starts_with("Print")
+                    || n.starts_with(engine::drills::SAMPLE))
         })
         .cloned()
         .collect();
@@ -5523,12 +5552,16 @@ fn run_window_once(
             ui.over_overlay(x, y)
                 || (drag != Drag::Engine && s.canvas_ui.iter().any(|r| r.contains(x, y)))
         });
+        // (off the paper, on the background round it: the system's arrow too, so it's never
+        // lost; what's being dragged keeps its own)
+        let off_paper = drag == Drag::None
+            && cursor_at.is_some_and(|(x, y)| !canvas::on_paper(&s, canvas_rect, x, y));
         let mut outline_quads = canvas::cursor_quads(
             &s,
             canvas_rect,
             outline_at,
             drag == Drag::Engine,
-            space || over_ui || zoom_key,
+            space || over_ui || zoom_key || off_paper,
             ui.scale,
         );
         // (a steadied stroke: where its line is heading, under the outline)
@@ -5563,7 +5596,9 @@ fn run_window_once(
         );
         // each other tool's own pointer: a crosshair and its icon, or the hand while Space
         // is held
-        if !over_ui {
+        // (the hand moves the view from anywhere: it stays a hand off the paper)
+        let hand = space || turn_key || zoom_key || s.tool == crate::state::Tool::Hand;
+        if !over_ui && (!off_paper || hand) {
             outline_quads.extend(canvas::tool_cursor_quads(
                 &s,
                 canvas_rect,

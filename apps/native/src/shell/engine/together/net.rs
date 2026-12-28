@@ -98,11 +98,14 @@ pub enum In {
     Notes(Value),
     /// about reference pictures ([`super::refs`]): who from, and what
     Refs(String, Value),
+    /// about a game being played ([`crate::shell::engine::games`]): who from, and what
+    Play(String, Value),
     /// how the others are reached now
     Way(Option<Way>),
     Joined(Member),
     Left(String),
     HostChanged {
+        host: String,
         you: bool,
         members: Vec<Member>,
         invite: String,
@@ -124,6 +127,10 @@ pub enum Cmd {
     Notes(Value),
     /// something about reference pictures ([`super::refs`]), to one member or (None) each
     Refs(Option<String>, Value),
+    /// something about a game, to one member or (None) each
+    Play(Option<String>, Value),
+    /// a game's drawing: (who to, its key, its PNG)
+    PlayPicture(Vec<String>, String, Arc<Vec<u8>>),
     /// a reference picture someone asked for: (to, its file's name, its bytes)
     RefPicture(String, String, Arc<Vec<u8>>),
     /// the canvas changed here: the timeline (first), drawings that may have changed (an
@@ -818,12 +825,18 @@ async fn run(
                             }
                         }
                     }
-                    Cmd::Refs(to, body) => {
+                    Cmd::Refs(to, body) | Cmd::Play(to, body) => {
                         for m in s.members() {
                             if m.id != s.me().id && to.as_ref().is_none_or(|t| *t == m.id) {
                                 bytes.sent.fetch_add(size(&body), Ordering::Relaxed);
                                 let _ = s.direct(&m.id, body.clone());
                             }
+                        }
+                    }
+                    Cmd::PlayPicture(to, key, png) => {
+                        let all = crate::shell::engine::games::pictures::parts(&key, &png);
+                        for m in to {
+                            parts.extend(all.iter().map(|p| (m.clone(), p.clone())));
                         }
                     }
                     Cmd::RefPicture(to, file, px) => {
@@ -928,6 +941,8 @@ async fn run(
                                 flow.came(&from, n, Instant::now());
                             }
                             send_big(&mut t, &mut pump, &s, &port, &mut flow, &mut parts);
+                        } else if crate::shell::engine::games::is_one(&body) {
+                            out.send(In::Play(from, body));
                         } else if super::refs::is_one(&body) {
                             out.send(In::Refs(from, body));
                         } else {
@@ -980,6 +995,7 @@ async fn run(
                     Event::HostChanged { host, members } => {
                         out.send(In::HostChanged {
                             you: host == s.me().id,
+                            host,
                             members,
                             invite: s.invite().encode(),
                         });

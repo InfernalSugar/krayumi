@@ -690,6 +690,43 @@ pub fn grade_with(
     })
 }
 
+/// The lines of a real picture: its edges, one pixel wide, on a grid `scale` canvas pixels a
+/// cell.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PictureLines {
+    pub width: usize,
+    pub height: usize,
+    pub scale: usize,
+    /// the edges any copy is expected to have
+    pub main: Vec<bool>,
+    /// those, and the detail a careful one may
+    pub detail: Vec<bool>,
+    /// how strong each is, 0 to 1
+    pub strength: Vec<f32>,
+    /// how light each cell is, 0 to 255
+    pub tone: Vec<f32>,
+    /// the picture's own frame on the page (neither asked for nor held against anyone)
+    pub frame: Vec<bool>,
+}
+
+/// A reference's lines, looked for at about `work` pixels across.
+pub fn picture_lines(reference: &Gray, work: u32) -> PictureLines {
+    let f = factor_for(reference.width, reference.height, work);
+    let tone = downsample_mean(reference, f);
+    let e = edges::reference_edge_maps(&tone);
+    let (_, most) = e.strength.min_max();
+    PictureLines {
+        width: tone.w,
+        height: tone.h,
+        scale: f,
+        main: e.strict.d,
+        detail: e.detail.d,
+        strength: e.strength.d.iter().map(|v| v / most.max(1e-3)).collect(),
+        tone: tone.d,
+        frame: e.frame.d,
+    }
+}
+
 /// Set pixels of `m` as `(x, y, weight)` (pixel centres; weight 1 without
 /// a weight plane).
 fn weighted(m: &img::Mask, weight: Option<&img::Plane>) -> Vec<(f32, f32, f32)> {

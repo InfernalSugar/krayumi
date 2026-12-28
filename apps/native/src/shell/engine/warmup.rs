@@ -1,7 +1,7 @@
 //! The warm-up (M6-T07, #627): a short scored routine before you draw. A few timed rounds
 //! picked from the warm-up drills (lines, curves, circles, ellipses, squares from every
 //! angle, line weight, hatching, scribbled values, a gesture), played one after another in a drill tab of their own: each round is scored
-//! when its time is up, and the next one comes by itself. At the end, a one-line summary
+//! when you press Done (or its time is up, with Timed rounds on), and Next brings the next. At the end, a one-line summary
 //! against last week, the weekly trend and the days in a row; the tab is thrown away
 //! unless you keep it.
 //!
@@ -35,8 +35,6 @@ pub const ID: &str = "warm-up";
 pub const PREFIX: &str = "warm-up:";
 /// A round's time when its drill has none of its own.
 pub const ROUND_SECS: u32 = 40;
-/// How long a scored round shows before the next one comes.
-pub const SHOW_MS: u128 = 4000;
 /// The most drills one warm-up uses.
 const MOST_DRILLS: usize = 6;
 
@@ -135,7 +133,11 @@ fn mean(v: &[f64]) -> Option<f64> {
 /// The summary for a warm-up that averaged `avg` at `now` (ms), from the results kept
 /// before it.
 pub fn summarise(before: &[DrillResult], avg: f64, now: u64) -> Summary {
-    let warmups: Vec<&DrillResult> = before.iter().filter(|r| r.id == ID).collect();
+    // (only on today's scale: an older, easier one would make this week look worse)
+    let warmups: Vec<&DrillResult> = before
+        .iter()
+        .filter(|r| r.id == ID && r.scale == super::drills::SCALE)
+        .collect();
     let in_week = |k: u64| -> Vec<f64> {
         // week k back: (now - (k+1)·7 days, now - k·7 days]
         let hi = now.saturating_sub(k * WEEK_MS);
@@ -192,6 +194,7 @@ pub fn results_of(plan: &[String], scores: &[f64], at: u64) -> Vec<DrillResult> 
                 at,
                 avg: 0.0,
                 rounds: vec![*v],
+                scale: super::drills::SCALE,
             }),
         }
     }
@@ -203,6 +206,7 @@ pub fn results_of(plan: &[String], scores: &[f64], at: u64) -> Vec<DrillResult> 
         at,
         avg: round1(mean(scores).unwrap_or(1.0)),
         rounds: scores.to_vec(),
+        scale: super::drills::SCALE,
     });
     out
 }
@@ -215,12 +219,29 @@ fn round1(v: f64) -> f64 {
 mod tests {
     use super::*;
 
+    /// Results from the first, easier scale aren't held against today's: no "a little under last
+    /// week" for the same drawing. Files kept before there were scales read as the first.
+    #[test]
+    fn an_older_scale_isnt_compared_with() {
+        let mut old = res(ID, 10 * DAY_MS, 9.6);
+        old.scale = 1;
+        let now = 17 * DAY_MS;
+        let s = summarise(&[old.clone()], 7.0, now);
+        assert!(s.line.starts_with("Your first warm-up"), "{}", s.line);
+        old.scale = super::super::drills::SCALE;
+        assert!(summarise(&[old], 7.0, now).line.contains("9.6"));
+        let read: DrillResult =
+            serde_json::from_str(r#"{"id":"a","at":1,"avg":9.0,"rounds":[9.0]}"#).unwrap();
+        assert_eq!(read.scale, 1);
+    }
+
     fn res(id: &str, at: u64, avg: f64) -> DrillResult {
         DrillResult {
             id: id.into(),
             at,
             avg,
             rounds: vec![avg],
+            scale: crate::shell::engine::drills::SCALE,
         }
     }
 

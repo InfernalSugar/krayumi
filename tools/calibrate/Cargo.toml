@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 krayumi-grader = { path = "../../crates/grader" }
+krayumi-drills = { path = "../../crates/drills" }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "bmp", "webp"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

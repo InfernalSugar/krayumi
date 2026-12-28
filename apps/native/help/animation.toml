@@ -192,6 +192,7 @@ how = [
   "Press O (or View › Onion skin) to switch it on or off.",
   "Click the onion chip at the canvas's top right to set how many drawings before and after it shows, and how faint.",
   "Or drag the red and green handles on the timeline's ruler: the band shows which frames before and after are onion-skinned (up to 5 each way).",
+  "In a live collaboration, turn on Everyone's drawings there to see the others' drawings before and after too.",
   "Draw the new drawing between the faint ones.",
 ]
 uses = [

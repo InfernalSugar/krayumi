@@ -17,6 +17,7 @@ use krayumi_ui::ui::{Frame, Rect, Response, id};
 use crate::shell::engine::frames::{self, Mark, Thumb, ops};
 use crate::shell::engine::shots;
 use crate::shell::engine::sound;
+use crate::shell::engine::together;
 use crate::state::{Action, ColourStatus, State, Workspace};
 
 // ---- the design's colours ----
@@ -235,6 +236,7 @@ pub const SHOW: [&str; 3] = ["All", "Keys and breakdowns", "Keys only"];
 /// Onion skin's ranges ("onion ▾"): (label, before, after).
 /// Onion skin's strengths: (label, the nearest drawing's opacity).
 pub const ONION_EVERY_LAYER: &str = "Every layer";
+pub const ONION_EVERYONE: &str = "Everyone’s drawings";
 pub const ONION_KEYS_ONLY: &str = "Keys and breakdowns only";
 pub const ONION_SHIFT: &str = "Shift & trace…";
 pub const PLAY_RANGES: [&str; 2] = ["This cut", "The whole scene"];
@@ -393,6 +395,8 @@ pub struct StripsState {
     pub delete_ask: Option<u32>,
     /// the onion skin's pop-up, while it's up: the button it opened from
     onion_pop: Option<Rect>,
+    /// whose menu is up on the timeline (drawing together)
+    menu_person: String,
     delete_was: bool,
     delete_dont_ask: bool,
     /// the frames picked with Shift+click on a layer (its index): the frame tools work on
@@ -466,6 +470,7 @@ impl Default for StripsState {
             menu_strip_drawing: 0,
             delete_ask: None,
             onion_pop: None,
+            menu_person: String::new(),
             delete_was: false,
             delete_dont_ask: false,
             range: None,
@@ -1147,6 +1152,16 @@ fn onion_popup(f: &mut Frame, s: &mut State) {
         if f.toggle("strips/onion-pop/on", text, &mut on).changed {
             s.onion = on;
         }
+        // (drawing together: the others' drawings before and after, not only one's own)
+        if s.together.live() {
+            let mut all = s.together.everyones;
+            if f.toggle("strips/onion-pop/everyone", ONION_EVERYONE, &mut all)
+                .changed
+            {
+                s.together.everyones = all;
+                s.onion |= all;
+            }
+        }
         let o = &mut s.settings.onion;
         label(f, "Drawings before", &o.before.to_string());
         let mut v = o.before as f32;
@@ -1551,16 +1566,25 @@ const DOUBLE_CLICK_MS: u128 = 400;
 const EYE: &str = "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z M12 9a3 3 0 1 0 0.01 0Z";
 const EYE_OFF: &str = "M3 3l18 18 M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1 M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 4.4-1";
 const RULER_H: f32 = 24.0;
+/// The row under the ruler with everyone's names, while drawing together.
+const PEOPLE_H: f32 = 24.0;
 
 fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     put(f, Quad::rect(g.x, g.y, g.w, g.h, GRID).radius(12.0));
     // (filtered by a colour label: only its rows, S23-T31)
     let shown_rows = crate::shell::engine::labels::shown_rows(s);
     let rows = shown_rows.len() + s.sound.clips.len().max(1);
-    let rh = ((g.h - RULER_H) / rows as f32).clamp(20.0, 31.0);
+    // (drawing with others: a row for where everyone is, between the ruler and the layers)
+    let head = RULER_H
+        + if s.together.people.is_empty() {
+            0.0
+        } else {
+            PEOPLE_H
+        };
+    let rh = ((g.h - head) / rows as f32).clamp(20.0, 31.0);
     // (more rows than the room shows: the names' column scrolls them, and they're clipped
     // to the grid; nothing runs past it into the bar under it)
-    let body = Rect::new(g.x, g.y + RULER_H, g.w, (g.h - RULER_H).max(0.0));
+    let body = Rect::new(g.x, g.y + head, g.w, (g.h - head).max(0.0));
     let max_y = (rows as f32 * rh + 2.0 - body.h).max(0.0);
     let mut oy = f.value("strips/rows/scroll", 0.0);
     {
@@ -1756,8 +1780,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     let bg = Rect::new(fx, body.y, fw, body.h);
     hit(s, "strips/grid", bg);
     let bres = act(f, id("strips/grid"), bg);
-    let at_pointer =
-        |p: &krayumi_ui::ui::Pointer| ((p.x - left) / cw, (p.y - (g.y + RULER_H) + oy) / rh);
+    let at_pointer = |p: &krayumi_ui::ui::Pointer| ((p.x - left) / cw, (p.y - body.y + oy) / rh);
     if bres.held && p.pressed && s.strips.cel_drag.is_none() && s.strips.box_from.is_none() {
         s.strips.box_from = Some(at_pointer(&p));
     }
@@ -1769,7 +1792,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         if moved {
             // the box, as it's drawn
             let (x0, x1) = (left + fa * cw, left + fb * cw);
-            let (y0, y1) = (g.y + RULER_H + ra * rh - oy, g.y + RULER_H + rb * rh - oy);
+            let (y0, y1) = (body.y + ra * rh - oy, body.y + rb * rh - oy);
             put(
                 f,
                 Quad::rect(
@@ -1816,7 +1839,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     let dragging_row = s.strips.layer_drag.is_some_and(|d| d.2);
     if let Some((from, y0, moving)) = s.strips.layer_drag {
         let moving = moving || (p.y - y0).abs() > 4.0;
-        let k = ((p.y - (g.y + RULER_H) + oy) / rh)
+        let k = ((p.y - body.y + oy) / rh)
             .round()
             .clamp(0.0, shown_rows.len() as f32) as usize;
         s.strips.layer_drag = Some((from, y0, moving));
@@ -1836,7 +1859,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     let all_layers = s.layers.clone();
     for (row, &li) in shown_rows.iter().enumerate() {
         let layer = &all_layers[li];
-        let y = g.y + RULER_H + row as f32 * rh - oy;
+        let y = body.y + row as f32 * rh - oy;
         put(f, Quad::rect(g.x, y, g.w, 1.0, GRID_LINE));
         let name_r = Rect::new(g.x, y + 1.0, NAMES_W, rh - 1.0);
         if li == s.active_layer {
@@ -2509,7 +2532,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
 
     // where a dragged row would go: a line between rows
     if let Some(k) = s.strips.layer_slot {
-        let ly = g.y + RULER_H + k as f32 * rh - oy;
+        let ly = body.y + k as f32 * rh - oy;
         put(
             f,
             Quad::rect(g.x + 4.0, ly - 1.5, g.w - 8.0, 3.0, CORAL)
@@ -2529,7 +2552,7 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         f,
         s,
         shown_rows.len(),
-        Rect::new(g.x, g.y - oy, g.w, g.h),
+        Rect::new(g.x, body.y - RULER_H - oy, g.w, g.h),
         rh,
         left,
         clip,
@@ -2552,6 +2575,15 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
     put(
         f,
         Quad::rect(ph, g.y, cw, bottom - g.y, alpha(CORAL, 0.28)).clip(clip),
+    );
+    // everyone else: a line down the rows at their frame, and their names
+    people_row(
+        f,
+        s,
+        Rect::new(g.x, g.y + RULER_H, g.w, PEOPLE_H),
+        bottom,
+        (left, cw),
+        strip,
     );
     // the names' column and the frames, apart
     put(f, Quad::rect(fx, g.y, 1.0, bottom - g.y, GRID_LINE));
@@ -2611,6 +2643,173 @@ fn grid_area(f: &mut Frame, g: Rect, strip: Rect, s: &mut State) {
         {
             go_to(s, *fr);
         }
+    }
+}
+
+/// A person's right-click menu on the timeline.
+const PERSON_MENU: &str = "strips/person-menu";
+
+fn person_menu(s: &State, id: &str) -> Vec<M> {
+    let Some(p) = s.together.people.iter().find(|p| p.id == id) else {
+        return Vec::new();
+    };
+    let follow = if s.together.follow.as_deref() == Some(id) {
+        STOP_FOLLOWING.to_string()
+    } else {
+        format!("Follow {}", ellipsize(&p.name, 18))
+    };
+    vec![
+        item(&format!("Go to {}", p.place(s)), ""),
+        item(&follow, ""),
+    ]
+}
+const STOP_FOLLOWING: &str = "Stop following";
+
+/// Where everyone else is (drawing together): each one's name in their colour at the frame
+/// they're on, and a line down the rows from it. Someone out of sight to a side, or in
+/// another cut, is at that edge. A click goes to their frame; a right-click follows them.
+fn people_row(
+    f: &mut Frame,
+    s: &mut State,
+    r: Rect,
+    bottom: f32,
+    (left, cw): (f32, f32),
+    strip: Rect,
+) {
+    if s.together.people.is_empty() {
+        return;
+    }
+    const H: f32 = 18.0;
+    let fx = r.x + NAMES_W;
+    let clip = [fx, r.y, r.right(), bottom];
+    put(f, Quad::rect(r.x, r.y, r.w, 1.0, GRID_LINE));
+    let people = s.together.people.clone();
+    // each name's width, where it wants to be, and its frame's middle when that's in sight
+    struct Tag {
+        i: usize,
+        l: Laid,
+        x: f32,
+        w: f32,
+        at: Option<f32>,
+    }
+    let mut tags: Vec<Tag> = Vec::new();
+    for (i, p) in people.iter().enumerate() {
+        if p.at.is_none() {
+            continue;
+        }
+        let name = ellipsize(&p.name, 14);
+        let at = p.frame_here(s).map(|n| left + (n as f32 + 0.5) * cw);
+        let (label, x) = match at {
+            Some(x) if x < fx => (format!("‹ {name}"), f32::MIN),
+            Some(x) if x > r.right() => (format!("{name} ›"), f32::MAX),
+            Some(x) => (name, x - 9.0),
+            None => {
+                let place = p.place(s);
+                let place = place.rsplit_once(", ").map_or("", |x| x.0);
+                (format!("{name} · {}", ellipsize(place, 18)), f32::MAX)
+            }
+        };
+        let l = text(f, &label, 11.0, 700, WHITE);
+        let w = l.width + 16.0;
+        tags.push(Tag {
+            i,
+            l,
+            x,
+            w,
+            at: at.filter(|x| (fx..=r.right()).contains(x)),
+        });
+    }
+    // side by side where they'd cover each other: first pushed right, then back in from the
+    // right edge
+    tags.sort_by(|a, b| a.x.total_cmp(&b.x));
+    // (more names than the row has room for: the ones past it are counted, and listed in the
+    // Live collaboration window)
+    let room = r.right() - 3.0 - (fx + 3.0);
+    let mut wide: f32 = tags.iter().map(|t| t.w + 3.0).sum::<f32>() - 3.0;
+    let mut left_out = 0;
+    while wide > room
+        && let Some(t) = tags.pop()
+    {
+        wide -= t.w + 3.0;
+        left_out += 1;
+    }
+    let title = if left_out > 0 {
+        format!("TOGETHER · {left_out} MORE")
+    } else {
+        "TOGETHER".into()
+    };
+    let l = text(f, &title, 10.0, 700, RULER);
+    text_at(f, &l, r.x + 10.0, r.y + r.h / 2.0);
+    let mut from = fx + 3.0;
+    for t in &mut tags {
+        t.x = t.x.clamp(from, f32::max(from, r.right() - 3.0 - t.w));
+        from = t.x + t.w + 3.0;
+    }
+    let mut to = r.right() - 3.0;
+    for t in tags.iter_mut().rev() {
+        t.x = t.x.min(to - t.w);
+        to = t.x - 3.0;
+    }
+    for t in &tags {
+        let c = people[t.i].colour;
+        if let Some(x) = t.at {
+            let y = r.y + 3.0 + H;
+            put(
+                f,
+                Quad::rect(x - 1.0, y, 2.0, bottom - y, alpha(c, 0.55)).clip(clip),
+            );
+        }
+    }
+    for t in &tags {
+        let p = &people[t.i];
+        let b = Rect::new(t.x, r.y + 3.0, t.w, H);
+        let name = format!("strips/person/{}", p.id);
+        hit(s, &name, b);
+        let res = act(f, id(&name), b);
+        f.describe(
+            &name,
+            krayumi_ui::a11y::Role::Button,
+            &format!("{}, {}: go there", p.name, p.place(s)),
+        );
+        let followed = s.together.follow.as_ref() == Some(&p.id);
+        let mut q = Quad::rect(b.x, b.y, b.w, b.h, p.colour).radius(H / 2.0);
+        if followed || res.hovered {
+            q = q.border(2.0, alpha(WHITE, if followed { 1.0 } else { 0.6 }));
+        }
+        put(f, q.clip(clip));
+        text_at(f, &t.l, b.x + 8.0, b.y + H / 2.0);
+        if res.hovered {
+            let tip = if followed {
+                format!("Following {}, on {}", p.name, p.place(s))
+            } else {
+                format!(
+                    "{} is on {}. Click to go there, right-click to follow them",
+                    p.name,
+                    p.place(s)
+                )
+            };
+            tooltip(f, id(&name), &tip, b);
+        }
+        if res.clicked {
+            s.actions
+                .push(Action::Other(format!("{}{}", together::ops::GO_TO, p.id)));
+        }
+        if res.context {
+            s.strips.menu_person = p.id.clone();
+            let items = person_menu(s, &p.id);
+            open_above(f, PERSON_MENU, &items, b.x, b.y, strip);
+        }
+    }
+    let who = s.strips.menu_person.clone();
+    let items = person_menu(s, &who);
+    if let Some(p) = show_menu(f, PERSON_MENU, &items) {
+        s.actions.push(Action::Other(if p == STOP_FOLLOWING {
+            together::ops::UNFOLLOW.into()
+        } else if p.starts_with("Follow ") {
+            format!("{}{who}", together::ops::FOLLOW)
+        } else {
+            format!("{}{who}", together::ops::GO_TO)
+        }));
     }
 }
 
@@ -3837,6 +4036,31 @@ fn frame_strip(f: &mut Frame, r: Rect, s: &mut State) {
                     .border(3.0, CORAL),
             );
         }
+        // (drawing together: a dot for each person on this drawing, in their colour)
+        let on: Vec<[f32; 4]> = s
+            .together
+            .people
+            .iter()
+            .filter(|p| {
+                d != 0
+                    && p.frame_here(s).is_some_and(|n| {
+                        s.sheet
+                            .tracks
+                            .get(s.active_layer)
+                            .is_some_and(|t| t.drawing_at(n) == d)
+                    })
+            })
+            .map(|p| p.colour)
+            .collect();
+        for (k, colour) in on.into_iter().take(4).enumerate() {
+            let x = c.right() - 11.0 - k as f32 * 10.0;
+            put(
+                f,
+                Quad::rect(x, c.y + 2.0, 9.0, 9.0, colour)
+                    .radius(4.5)
+                    .border(1.5, WHITE),
+            );
+        }
         let nl = text(f, &(i + 1).to_string(), 9.0, 700, INK);
         put(
             f,
@@ -4719,6 +4943,7 @@ impl OpenAny for Frame<'_> {
             "strips/frame",
             "strips/ruler-menu",
             "strips/onion-pop",
+            PERSON_MENU,
             "strips/drawing-menu",
             "strips/show-menu",
             "strips/stage-menu",
@@ -6080,6 +6305,78 @@ mod tests {
         // a click on the empty grid: nothing picked any more
         h.click_at(x0, y0);
         assert!(h.s.strips.boxed.is_empty() && h.s.strips.range.is_none());
+    }
+
+    /// Drawing together: a row with each person's name at their frame; a click goes there, a
+    /// right-click follows them; no row when no one's there.
+    #[test]
+    fn everyones_names_are_on_the_timeline_at_their_frame() {
+        let Some(mut h) = H::new(Workspace::Animate) else {
+            return;
+        };
+        let grid = h.at("strips/grid");
+        let ruler = h.at("strips/ruler");
+        let (sc, cut) = (h.s.cuts.scene, h.s.cuts.cut);
+        let person = |id: &str, name: &str, at| together::people::Person {
+            id: id.into(),
+            name: name.into(),
+            colour: together::member_colour(id),
+            at,
+            with_you: false,
+        };
+        h.s.together.people = vec![
+            person("sam", "Sam", Some((sc, cut, 6))),
+            person("rin", "Rin", Some((sc, cut, 6))),
+            person("old", "Olly", None),
+        ];
+        h.pass();
+        h.save("people");
+        assert_eq!(
+            h.at("strips/grid").y,
+            grid.y + PEOPLE_H,
+            "the layers make room"
+        );
+        let (a, b) = (h.at("strips/person/sam"), h.at("strips/person/rin"));
+        let x = ruler.x - h.s.strips.scroll_x + 6.5 * h.s.frame_width;
+        assert!((a.x..a.right()).contains(&x), "at frame 7: {a:?}, {x}");
+        assert!(a.right() <= b.x, "side by side");
+        assert!(
+            !h.has("strips/person/old"),
+            "an older version doesn't say where it is"
+        );
+        h.take();
+        h.click("strips/person/sam");
+        let want = Action::Other(format!("{}sam", together::ops::GO_TO));
+        assert!(h.take().contains(&want));
+        h.right_click("strips/person/rin");
+        let items = person_menu(&h.s, "rin");
+        h.pick(&items, 0.0, 0.0, 1);
+        let want = Action::Other(format!("{}rin", together::ops::FOLLOW));
+        assert!(h.take().contains(&want));
+        // off to a side, or more of them than fit: still inside the row
+        h.s.together.people = (0..60)
+            .map(|k| person(&format!("p{k}"), "Someone", Some((sc, cut, 0))))
+            .collect();
+        h.pass();
+        for k in 0..60 {
+            let name = format!("strips/person/p{k}");
+            if h.has(&name) {
+                let r = h.at(&name);
+                assert!(r.x >= ruler.x && r.right() <= ruler.right(), "{r:?}");
+            }
+        }
+        assert!(h.has("strips/person/p0") && !h.has("strips/person/p59"));
+        h.s.together.people.clear();
+        h.s.together
+            .people
+            .push(person("far", "Far", Some((sc, cut, 9_000))));
+        h.pass();
+        let far = h.at("strips/person/far");
+        assert!(far.right() <= ruler.right() + 0.5, "{far:?}");
+        assert!(h.settles());
+        h.s.together.people.clear();
+        h.pass();
+        assert_eq!(h.at("strips/grid").y, grid.y);
     }
 
     /// The onion skin's range on the ruler (12-21): its after handle dragged two drawings on

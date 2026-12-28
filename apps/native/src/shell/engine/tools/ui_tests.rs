@@ -3550,6 +3550,7 @@ fn the_drills_window_and_a_drills_card_draw() {
             at: 0,
             avg,
             rounds: vec![avg],
+            scale: dr::SCALE,
         });
     }
     sh.s.drills.tab = 2;

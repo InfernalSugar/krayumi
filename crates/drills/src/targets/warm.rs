@@ -268,7 +268,7 @@ pub fn scribble_values(rng: &mut Rng, w: f64, h: f64) -> Target {
     for i in 0..cells {
         let k = if dark_first { cells - 1 - i } else { i };
         // (from a light grey to near black)
-        let v = 0.82 - 0.24 * k as f64;
+        let v = 255.0 * (0.82 - 0.24 * k as f64);
         ink += &rect_svg(
             x0 + i as f64 * cw,
             y0,

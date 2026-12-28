@@ -50,8 +50,6 @@ pub const TIME_LIMITS: [u32; 6] = [0, 30, 60, 120, 300, 600];
 /// Gesture sessions: how many pictures, how long each.
 pub const GESTURE_COUNTS: [u32; 3] = [5, 10, 20];
 pub const GESTURE_TIMES: [u32; 3] = [30, 60, 120];
-/// How long a gesture round's score shows before the next picture.
-pub const GESTURE_SHOW_MS: u128 = 2500;
 
 /// What's played.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -178,7 +176,7 @@ impl Plan {
                 time_label(*secs)
             ),
             Plan::Gesture { secs, .. } => format!(
-                "Catch the pose or the big shapes in {}: the next picture comes by itself.",
+                "Catch the pose or the big shapes in {}, then on to the next picture.",
                 time_label(*secs)
             ),
         }
@@ -189,7 +187,7 @@ impl Plan {
             Plan::Gesture { .. } => &[
                 "Find the line of action first: one long curve through the whole subject.",
                 "Hang the big shapes on it with a few quick lines.",
-                "No details: when the time's up, the next picture comes.",
+                "No details: when the time's up it's scored, and Next brings the next picture.",
             ],
             _ => &[
                 "Block in the big shapes and where they sit on the page first.",
@@ -530,19 +528,28 @@ pub fn grade_category(category: &str) -> (grader::Category, &'static str) {
     }
 }
 
-/// A drawing (grey, W × H) graded against a picture: its score and the feedback's fixes
-/// and praise. None: nothing drawn.
+/// A drawing of a picture, scored.
+#[derive(Debug, Clone)]
+pub struct Graded {
+    pub score: f64,
+    pub tips: Vec<drills::tell::Tip>,
+    pub praise: Option<String>,
+    pub shown: drills::precise::Shown,
+}
+
+/// A drawing (grey, W × H) scored against a picture, by the drills' own measure
+/// (`drills::score::grade_picture`). None: nothing drawn.
 pub fn grade(
     drawing: &[u8],
     pic: &Pic,
     strokes: Vec<grader::Stroke>,
     sketch: bool,
-    seed: u32,
-) -> Option<(f64, feedback::Feedback)> {
-    if !strokes.iter().any(|s| !s.eraser) {
+) -> Option<Graded> {
+    // (ink on the paper, whatever made it: Fill leaves no strokes)
+    if drawing.iter().filter(|v| **v < 240).count() < 12 {
         return None;
     }
-    let (category, cat_name) = grade_category(&pic.found.category);
+    let (category, _) = grade_category(&pic.found.category);
     let d = grader::Gray::new(W, H, drawing.to_vec()).ok()?;
     let r = grader::Gray::new(W, H, pic.gray.to_vec()).ok()?;
     let opts = grader::GradeOptions {
@@ -555,15 +562,17 @@ pub fn grade(
         strokes,
         ..Default::default()
     };
-    let g = grader::grade_with(&d, &r, &opts).ok()?;
-    let f = feedback::feedback_for(
-        feedback::Library::builtin(),
-        &g.measurement_pairs(),
-        cat_name,
-        if sketch { "sketch" } else { "finished" },
-        seed,
-    );
-    Some((((g.score as f64) * 10.0).round() / 10.0, f))
+    let r = drills::score::grade_picture(&d, &r, &opts).ok()?;
+    let mut tips = r.tips;
+    if tips.is_empty() && r.grade.score < 3.0 {
+        tips.push(drills::tell::not_it());
+    }
+    Some(Graded {
+        score: ((r.grade.score as f64) * 10.0).round() / 10.0,
+        tips,
+        praise: r.praise,
+        shown: r.shown,
+    })
 }
 
 #[cfg(test)]
@@ -720,21 +729,24 @@ mod tests {
                 (400.0 + 150.0 * a.cos(), 300.0 + 150.0 * a.sin())
             })
             .collect();
-        let (g, _) = grade(&good, &pic, vec![stroke(pts)], false, 1).unwrap();
+        let g = grade(&good, &pic, vec![stroke(pts)], false).unwrap().score;
         // a scribble in a corner
         let mut bad = vec![255u8; (W * H) as usize];
         for x in 20..120 {
             bad[(40 * W + x) as usize] = 20;
         }
-        let (b, _) = grade(
+        let b = grade(
             &bad,
             &pic,
             vec![stroke(vec![(20.0, 40.0), (120.0, 40.0)])],
             false,
-            1,
         )
         .unwrap();
-        assert!(g > b, "{g} vs {b}");
-        assert!(grade(&bad, &pic, Vec::new(), false, 1).is_none());
+        assert!(g > 9.0 && b.score < 2.0, "{g} vs {}", b.score);
+        assert!(!b.tips.is_empty(), "and it's said why");
+        // (no strokes: Fill leaves none, and it's a drawing; blank paper is nothing)
+        assert!(grade(&bad, &pic, Vec::new(), false).is_some());
+        let paper = vec![255; bad.len()];
+        assert!(grade(&paper, &pic, Vec::new(), false).is_none());
     }
 }

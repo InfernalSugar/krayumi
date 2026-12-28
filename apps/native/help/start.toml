@@ -576,15 +576,16 @@ where = [
 ]
 about = [
   "The Drills window lists every drill by skill (line confidence, proportions, placement, outlines, big shapes, light and dark) with the anime drills under Anime, and your last score for each.",
-  "A drill opens in a new tab of its own, so your project isn't touched: an 800 × 600 canvas with the drill's guide marks on a locked layer at the top and Your drawing under it. The card beside the canvas shows the target, the steps and the round; timed drills count down.",
-  "Done scores the round out of 10 with the same grader and rules as the website: the same target for the same round, the same score. Up to three tips say what to fix, with the lesson each one links to. Blind drills hide your lines until the round ends: they're about looking, and score only how steady your lines are.",
+  "A drill opens in a new tab of its own, so your project isn't touched: an 800 × 600 canvas with the drill's guide marks on a locked layer at the top and Your drawing under it. The card beside the canvas shows the target, the steps and the round. There's no hurry: turn on Timed rounds in the Drills window if you want a clock.",
+  "Done scores the round out of 10, on one scale for every drill: how far your lines are from where they should be. About 4 px off is a 9, 8 px a 7 or 8, 16 px a 5 or 6 (on the drill's 800 × 600 page). Boxes, circles and curves also count how steady the lines are and whether the corners meet. Drills with marks on the canvas want it drawn on them; without marks, where it is and how big is free, but its proportions aren't. Light and dark drills are scored on their greys and where each one ends, however you put them there: hatching, scribbles or the Fill tool. Blind drills score only how steady your lines are.",
+  "Show me where colours your drawing after each round: green lines are in their place, orange ones a little off, red ones off, and blue shows where something's missing. Thin blue lines are where they should have been. In light and dark drills, blue is too light and red too dark. The tips under the score say the same in words: what's off, where, which way and by how much, with the lesson that helps. The same scorer is used for real pictures, courses and the Memory game.",
   "After the last round the card shows your average, kept with your results; Again plays a fresh set of targets, Other drills goes back to the list.",
 ]
 how = [
   "Help › Drills and lessons….",
   "Click Start beside a drill.",
   "Copy the target in the card onto the canvas, then click Done: score it.",
-  "Read the tips, then Next round.",
+  "Look at the colours on your drawing and read the tips, then Next round. Hide where puts the colours away.",
 ]
 uses = [
   "A ten-minute warm-up before drawing.",
@@ -596,7 +597,7 @@ notes = [
 ]
 tips = [
   "Play the same drill several days running and watch your last score.",
-  "Use the drill's own brush: the grader expects lines that weight.",
+  "Any brush will do: a light pencil counts as much as a black pen.",
 ]
 practice = "Play a round of any drill and score it."
 related = [
@@ -662,7 +663,7 @@ keywords = [
 id = "start.warmup"
 title = "Warm-up"
 area = "start"
-summary = "A short scored routine before you draw, from its own card on the start page: a few timed rounds of lines, C and S curves, circles and ellipses, squares from every angle, hatching, scribbled values or a quick gesture, one after another. At the end it says how you did against last week."
+summary = "A short scored routine before you draw, from its own card on the start page: a few rounds of lines, C and S curves, circles and ellipses, squares from every angle, hatching, scribbled values or a quick gesture, one after another. At the end it says how you did against last week."
 where = [
   "help:Drills and lessons…",
   "window:Drills",
@@ -672,7 +673,7 @@ where = [
 about = [
   "The Warm up card on the start page, right under New, has everything: the length, Weak spots first, which drills it may use, your last warm-up's score and days in a row, and Start the warm-up.",
   "The warm-up drills: Ghosted lines, C and S curves (one smooth stroke through three dots), Circles in one go (through four dots), Ellipse pages, Squares from every angle (a square turned on the page, lying flat in perspective, or a box seen from above or below: join its corner dots), Two-point boxes, Angle matching, Line weight, Quick hatching (fast parallel strokes at a set angle, one box cross-hatched), Scribble values (loose scribbles, light to dark) and 30-second gesture. Each round's card says in one line what to do, then the steps.",
-  "A warm-up picks up to six of the warm-up drills and plays their rounds in turn: 4 rounds for 3 minutes, 6 for 5 minutes, 12 for 10 minutes. Each round is timed (40 seconds, or the drill's own time), scored when the time is up or when you press Done, and the next round comes by itself a few seconds later.",
+  "A warm-up picks up to six of the warm-up drills and plays their rounds in turn: 4 rounds for 3 minutes, 6 for 5 minutes, 12 for 10 minutes. Take as long as you like: a round is scored when you press Done, and its score stays until you press Next round. Turn on Timed rounds beside the length for a time limit (40 seconds a round, or the drill's own time).",
   "Every round starts on a clear canvas: the last round's lines are gone, undo stays inside the round, and a shape you snapped in the last round can't be edited any more.",
   "It plays in a tab of its own, so your project isn't touched. At the end, Close throws the tab away and nothing is kept; Keep it saves the drawing as a project.",
   "The summary compares this warm-up with last week's average, shows the last four weeks and how many days in a row you've practised. Each drill's rounds also count as that drill's latest result, so its score and the skill radar move too.",
@@ -680,7 +681,7 @@ about = [
 ]
 how = [
   "On the start page's Warm up card, pick the length and the drills, then Start the warm-up (or Help › Drills and lessons… › Start the warm-up).",
-  "Copy each round's target before the time is up (or press Done: score it).",
+  "Copy each round's target, then press Done: score it. Read the tips, then Next round.",
   "At the end, read the summary, then Close (nothing kept) or Keep it.",
 ]
 uses = [
@@ -726,7 +727,7 @@ about = [
   "The pictures come from the app's own reference finder: photos from museums, libraries, NASA, national parks and Wikimedia Commons, and museums' public-domain paintings for Master studies. They're free to use, and each one's credit (title, author, licence, where it's from) shows under it in the card.",
   "Daily challenge: one picture a day, the same for everyone on the same day: real life, animals and environment in turn, the calmer pictures first. No time limit. Once done, the tab shows today's score and how many days in a row you've done it; a new picture comes at midnight (UTC).",
   "Timed drawing: one picture of the category you choose, with a time limit from 30 seconds to 10 minutes, or none. When the time is up the round is scored as it is.",
-  "Gesture session: 5, 10 or 20 pictures, 30 seconds, 1 minute or 2 minutes each. Each is scored as a quick sketch (proportions, big shapes and angles, not neat lines or shading) when its time is up, and the next comes by itself a moment later. The summary lists every picture's score.",
+  "Gesture session: 5, 10 or 20 pictures, 30 seconds, 1 minute or 2 minutes each. Each is scored as a quick sketch (proportions, big shapes and angles, not neat lines or shading) when its time is up; press Next round for the next picture. The summary lists every picture's score.",
   "Each opens in a tab of its own, an 800 × 600 canvas: the picture is in the card beside it. Done scores the drawing against the picture with the grader's weights for its category, with up to three tips and the lessons they link to. At the end, Close throws the tab away; Keep it saves the drawing as a project.",
   "The first picture can take a few seconds to arrive: the card says so. A gesture session starts with its first picture while the rest download. Offline, only pictures seen before (in the reference finder or earlier sessions) can be used.",
 ]

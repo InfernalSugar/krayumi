@@ -2590,7 +2590,7 @@ wait 300
 say Ellipses next, loose and confident
 stroke 1200 260,60 320,90 270,130 200,100 230,60 262,60
 wait 300
-say Then angles: the next round comes by itself
+say Then angles: press Next when you've read your score
 line 500 60,190 150,140
 line 500 200,190 320,150
 wait 700
@@ -5431,4 +5431,128 @@ act Shots: reopen
 shots
 wait 1500
 act Shots: close
+end
+
+demo frames-together
+say You draw the first key, on frame 1
+tool Brush
+colour #2E86AB
+size 9
+stroke 700 60,160 90,90 150,70 200,110
+wait 400
+act Insert blank keyframe
+say Your friend is on frame 2: they draw the next one there
+colour #E4572E
+stroke 700 150,170 190,100 250,80 300,120
+wait 500
+say Each of you sees your own frame. Click a name to go to theirs
+frame 1
+wait 900
+frame 2
+wait 900
+say Follow them, and you go along as they move
+frame 1
+wait 500
+frame 2
+wait 900
+end
+
+demo sketch-it
+say Your word is house, and only you can see it. Draw it
+tool Brush
+colour #E4572E
+size 9
+stroke 600 90,90 160,40 230,90
+stroke 500 105,90 105,165 215,165 215,90
+wait 300
+say The big shape first: the sooner they guess, the more you get
+stroke 400 145,165 145,120 175,120 175,165
+wait 300
+say A friend types house: first, for 500 points
+wait 900
+say The next person draws, on a blank page
+wait 900
+end
+
+demo games
+tool Brush
+size 8
+say One lobby, four games. Sketch It: draw your word, they guess
+colour #E4572E
+stroke 500 40,100 80,60 120,100
+stroke 400 50,96 50,150 110,150 110,96
+wait 500
+say Spy: one stroke each, and one of you doesn't know the word
+colour #2E86AB
+stroke 500 160,140 190,70 230,140
+wait 400
+colour #2A9D8F
+stroke 400 172,115 218,115
+wait 900
+end
+
+demo battle
+tool Brush
+size 8
+say The prompt is a snowman in the desert. Everyone draws it at once
+colour #2E86AB
+stroke 600 90,150 60,130 75,100 105,100 120,130 90,150
+stroke 400 90,100 72,85 82,65 100,66 108,85 90,100
+wait 200
+colour #EF8A17
+stroke 500 30,155 100,148 180,158 270,146
+stroke 400 225,60 250,50 262,72 240,86 225,60
+wait 300
+say Then everyone votes: the most votes, the most points
+wait 1000
+end
+
+demo telephone
+tool Brush
+size 8
+say The first one's word is sun
+colour #EF8A17
+stroke 500 150,70 120,85 125,120 160,125 175,95 150,70
+wait 300
+say The next one only gets the drawing: a flower, surely
+colour #2A9D8F
+stroke 500 148,125 150,160 146,180
+stroke 300 148,155 175,140 180,155 148,158
+wait 300
+say At the end, see how sun became a flower
+wait 1000
+end
+
+demo spy
+tool Brush
+size 8
+say The word is cat. One stroke each, then Submit
+colour #E4572E
+stroke 500 100,110 110,60 130,85 165,85 185,60 195,110
+wait 400
+colour #2E86AB
+stroke 500 100,110 115,150 150,160 185,150 195,110
+wait 400
+say The spy doesn't know the word, and has to draw too
+colour #7B2CBF
+stroke 400 120,170 180,172
+wait 600
+say Who was it? Vote. If you're right, the spy gets one guess
+wait 1000
+end
+
+demo memory
+say A picture shows for 5 seconds: a cup. Then it's gone
+wait 700
+say Draw it from memory
+tool Brush
+size 8
+colour #E4572E
+stroke 600 100,60 108,165 180,165 190,60 100,60
+stroke 400 188,80 225,85 222,130 184,138
+wait 300
+say The app scores how alike it is: 88
+wait 700
+say The lowest score is out, and the last one in wins
+wait 1000
 end

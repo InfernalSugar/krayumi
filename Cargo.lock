@@ -896,6 +896,7 @@ name = "calibrate"
 version = "0.1.0"
 dependencies = [
  "image",
+ "krayumi-drills",
  "krayumi-grader",
  "serde",
  "serde_json",
@@ -3256,6 +3257,9 @@ version = "0.1.0"
 name = "krayumi-drills"
 version = "0.1.0"
 dependencies = [
+ "hokusai",
+ "krayumi-brush",
+ "krayumi-brush-look",
  "krayumi-grader",
  "resvg",
  "serde",
@@ -3326,7 +3330,7 @@ dependencies = [
 
 [[package]]
 name = "krayumi-native"
-version = "0.1.1-beta.11"
+version = "0.1.1-beta.12"
 dependencies = [
  "accesskit",
  "accesskit_unix",

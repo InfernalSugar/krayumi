@@ -1,16 +1,21 @@
-//! Scoring a round (`apps/web/src/lib/drill-metrics.ts` and `drill-grade.ts`): the
-//! grader's fundamentals score, blended with plain line maths on the line drills (ADR-0002).
+//! Scoring a round: 1 to 10, on one scale for every drill ([`crate::precise`]): how many
+//! pixels off the drawing is, on an 800 × 600 page.
 //!
-//! - **straightness:** the largest distance of any point from the chord between the
-//!   stroke's ends, over the chord's length (0 = ruler-straight);
-//! - **endpoint error:** how far the stroke's ends are from the target dots (best pairing,
-//!   mean distance), over the dots' distance;
-//! - **angle error:** degrees between the stroke's least-squares direction and the target's;
-//! - **taper:** how the stroke's pressure drops from the thick end to the thin one.
+//! - **One line** (ghosted lines, angles, line weight): where it starts and ends (or how it
+//!   leans), how far it bends, and its taper: [`LineMetrics`].
+//! - **Several lines** (boxes, circles, figures, faces…): each followed on the paper
+//!   ([`crate::precise::lines`]); in the line drills, how steady they are and whether they
+//!   meet too ([`crate::edges`]).
+//! - **Light and dark**: the greys, and the edges between them ([`crate::precise::tones`]).
+//! - **Blind contour**: only how steady the hand is, once there's enough drawn.
+//! - **Real pictures**: against the picture's own lines, the same way ([`grade_picture`]).
 
 use grader::{GradeOptions, Gray, ScoreCurve, Stroke, StrokePoint, Weights};
 
+use crate::edges::{self, EdgeMetrics};
+use crate::precise::{self, Rules, Shown, worth};
 use crate::svg::Pt;
+use crate::tell::{self, Tip};
 use crate::{Drill, Target};
 
 fn clamp01(v: f64) -> f64 {
@@ -102,9 +107,8 @@ pub fn angle_error(a: f64, b: f64) -> f64 {
 fn from_tolerance(v: f64, good: f64, bad: f64) -> f64 {
     clamp01(1.0 - (v - good) / (bad - good))
 }
-const STRAIGHT: (f64, f64) = (0.01, 0.08);
-const ENDPOINT: (f64, f64) = (0.02, 0.22);
-const ANGLE: (f64, f64) = (1.0, 20.0);
+/// About how long the angle drill's lines are, px.
+const ANGLE_LONG: f64 = 280.0;
 const TAPER_DROP: (f64, f64) = (0.6, 0.05);
 /// Pressures that barely change (a mouse) can't show a taper.
 pub const MIN_PRESSURE_RANGE: f64 = 0.03;
@@ -200,7 +204,13 @@ pub fn line_metrics(strokes: &[Stroke], target: &Target) -> Option<LineMetrics> 
     let raw = main_stroke(strokes)?;
     let pts: Vec<Pt> = raw.iter().map(pt_of).collect();
     let s = straightness(&pts);
-    let s_score = from_tolerance(s, STRAIGHT.0, STRAIGHT.1);
+    // (the most it bends, in px; half that is about how far off it is along its length)
+    let long = dist(pts[0], pts[pts.len() - 1]);
+    let s_score = if long < 20.0 {
+        0.0
+    } else {
+        worth(s * long / 2.0)
+    };
     let base = LineMetrics {
         straightness: s,
         endpoint_error: None,
@@ -210,14 +220,14 @@ pub fn line_metrics(strokes: &[Stroke], target: &Target) -> Option<LineMetrics> 
     };
     if let Some((a, b)) = target.taper {
         let e = endpoint_error(&pts, a, b);
-        let e_score = from_tolerance(e, ENDPOINT.0, ENDPOINT.1);
+        let e_score = worth(e * dist(a, b));
         let taper = taper_metrics(raw, Some(a));
         return Some(LineMetrics {
             endpoint_error: Some(e),
             taper,
             score: match taper {
-                Some(t) => 0.5 * t.score + 0.25 * s_score + 0.25 * e_score,
-                None => 0.5 * s_score + 0.5 * e_score,
+                Some(t) => s_score * e_score * (0.4 + 0.6 * t.score),
+                None => s_score * e_score,
             },
             ..base
         });
@@ -226,7 +236,7 @@ pub fn line_metrics(strokes: &[Stroke], target: &Target) -> Option<LineMetrics> 
         let e = endpoint_error(&pts, a, b);
         return Some(LineMetrics {
             endpoint_error: Some(e),
-            score: 0.5 * s_score + 0.5 * from_tolerance(e, ENDPOINT.0, ENDPOINT.1),
+            score: s_score * worth(e * dist(a, b)),
             ..base
         });
     }
@@ -234,25 +244,52 @@ pub fn line_metrics(strokes: &[Stroke], target: &Target) -> Option<LineMetrics> 
         let err = angle_error(stroke_angle(&pts), angle);
         return Some(LineMetrics {
             angle_error: Some(err),
-            score: 0.65 * from_tolerance(err, ANGLE.0, ANGLE.1) + 0.35 * s_score,
+            // (as far off as the line's own ends are, on average, turned that much about its
+            // middle; a short one is judged as if it were as long as they're asked for)
+            score: s_score * worth(err.to_radians().sin() * long.max(ANGLE_LONG) / 4.0),
             ..base
         });
     }
     Some(base)
 }
 
-/// Share of the round score from the line metrics (the rest is the grader).
-pub const LINE_METRIC_SHARE: f64 = 0.6;
+/// 0 to 1 as a round's score: 1 to 10, to a tenth.
+pub fn out_of_ten(v: f64) -> f64 {
+    crate::js::round((1.0 + 9.0 * clamp01(v)) * 10.0) / 10.0
+}
 
-/// Round score 1–10: the grader's, blended with the line metrics when there are any.
-pub fn round_score(grader_score: f64, line: Option<&LineMetrics>) -> f64 {
-    let s = match line {
-        Some(l) => {
-            (1.0 - LINE_METRIC_SHARE) * grader_score + LINE_METRIC_SHARE * (1.0 + 9.0 * l.score)
-        }
-        None => grader_score,
-    };
-    crate::js::round(s.clamp(1.0, 10.0) * 10.0) / 10.0
+/// How a drill's lines are to be read.
+pub fn rules(drill: &Drill, target: &Target) -> Rules {
+    let by_eye = target.guide.is_none();
+    Rules {
+        by_eye,
+        loose: match drill.id.as_str() {
+            // (thirty seconds of movement, not a likeness; and one to push further than it is)
+            "gesture-30-second" => 2.4,
+            _ if drill.creative => 3.0,
+            _ if by_eye => 1.15,
+            _ => 1.0,
+        },
+        filled: drill.kind == "shapes" && drill.brush == "marker",
+        slack: 0.0,
+    }
+}
+
+/// Light and dark: how far out of focus it's seen (px), and how much where the shapes are
+/// counts.
+fn seen(drill: &Drill) -> (usize, f64) {
+    match drill.id.as_str() {
+        "hatching-patches" | "warm-hatching" => (13, 0.8),
+        "warm-scribble-values" | "five-step-value-scale" => (9, 0.9),
+        "soft-edge-blend" => (9, 0.9),
+        "thumbnail-composition" | "three-value-thumbnail" => (5, 1.0),
+        _ => (6, 1.0),
+    }
+}
+
+/// A real picture as the answer (a photo is mostly greys), not the target's own lines.
+fn is_picture(answer: &[u8]) -> bool {
+    answer.iter().filter(|v| (30..225).contains(*v)).count() * 5 > answer.len()
 }
 
 /// One round's result.
@@ -265,7 +302,18 @@ pub struct RoundResult {
     /// 0–1, from the strokes (None: no strokes)
     pub line_confidence: Option<f64>,
     pub line: Option<LineMetrics>,
-    /// the grade, for the tips (None: a blank drawing)
+    /// a drawing of several lines: how they came out
+    pub edges: Option<EdgeMetrics>,
+    /// how far off the lines (or the shapes' edges) are on average, px on an 800 × 600 page
+    pub off_px: Option<f64>,
+    /// light and dark: how far off the greys are, 0 to 1 of black
+    pub off_grey: Option<f64>,
+    /// what to say about it, the worst first, and what went well
+    pub tips: Vec<Tip>,
+    pub praise: Option<String>,
+    /// where it's off, in the drawing's own pixels
+    pub shown: Shown,
+    /// the grader's measures (None: a blank drawing)
     pub grade: Option<grader::Grade>,
 }
 
@@ -306,8 +354,7 @@ fn downscale(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<u8> 
     out
 }
 
-/// Scores one round: blind drills on line confidence alone; line drills the grader blended
-/// with the line maths; the rest the grader's fundamentals score with the drill's weights.
+/// Scores one round (how: this module's own notes).
 /// `drawing` and `answer` are grey pictures `w` × `h` (the answer as `to_gray` reads its
 /// SVG drawn on white).
 pub fn grade_round(
@@ -324,9 +371,18 @@ pub fn grade_round(
         grader_score: 1.0,
         line_confidence: None,
         line: None,
+        edges: None,
+        off_px: None,
+        off_grey: None,
+        tips: Vec::new(),
+        praise: None,
+        shown: Shown::default(),
         grade: None,
     };
-    if !strokes.iter().any(|s| !s.eraser) || drawing.len() != w * h || answer.len() != w * h {
+    // (ink on the paper is a drawing, whatever made it: Fill, a shape or a selection leave
+    // no strokes)
+    let inked = drawing.iter().filter(|v| **v < 240).count() >= 12;
+    if !inked || drawing.len() != w * h || answer.len() != w * h {
         return blank;
     }
     let weights = drill.weights.map(|v| Weights {
@@ -390,6 +446,7 @@ pub fn grade_round(
         relevance_gate: Some(drill.kind != "values"),
         ..GradeOptions::default()
     };
+    let (small, ideal) = (d.clone(), r.clone());
     let (Ok(d), Ok(r)) = (
         Gray::new(gw as u32, gh as u32, d),
         Gray::new(gw as u32, gh as u32, r),
@@ -404,28 +461,313 @@ pub fn grade_round(
     }
     let line_confidence = g.measurement("line_confidence").map(|v| v as f64);
     let grader_score = g.score as f64;
-    if drill.blind {
-        let score = crate::js::round((1.0 + 9.0 * line_confidence.unwrap_or(0.0)) * 10.0) / 10.0;
-        return RoundResult {
-            score,
-            grader_score,
-            line_confidence,
-            line: None,
-            grade: Some(g),
-        };
-    }
-    let line = if drill.kind == "lines" {
-        line_metrics(strokes, target)
-    } else {
-        None
-    };
-    RoundResult {
-        score: round_score(grader_score, line.as_ref()),
+    let mut out = RoundResult {
+        score: 1.0,
         grader_score,
         line_confidence,
-        line,
+        line: None,
+        edges: None,
+        off_px: None,
+        off_grey: None,
+        tips: Vec::new(),
+        praise: None,
+        shown: Shown::default(),
         grade: Some(g),
+    };
+    // (px are the page's: a bigger canvas is the same drawing)
+    let page = ((gw * gh) as f64 / ANALYSIS_PIXELS).sqrt();
+    let mut r = rules(drill, target);
+    r.loose *= page;
+    if drill.blind {
+        // (one short steady line isn't a contour: about as much line as the picture has)
+        let ink = |g: &[u8]| g.iter().filter(|v| **v < 232).count() as f64;
+        let drawn = path_total(strokes) * k / page;
+        let asked = edges::lines_of(&target.answer)
+            .iter()
+            .map(|l| path_length(l))
+            .sum::<f64>()
+            .clamp(600.0, 2000.0);
+        let enough = clamp01(drawn / (0.6 * asked)).powi(2);
+        // (the page painted over says nothing of the hand)
+        let enough = if ink(&small) > 0.4 * small.len() as f64 {
+            0.0
+        } else {
+            enough
+        };
+        let steady = line_confidence.unwrap_or(0.0);
+        out.score = out_of_ten(steady * enough);
+        (out.tips, out.praise) = tell::blind(steady, enough);
+        return out;
     }
+    if is_picture(&ideal) && drill.kind == "reference" {
+        let sketch = drill.id == "gesture-30-second";
+        let (w, h) = (gw as u32, gh as u32);
+        if let (Ok(d), Ok(p)) = (Gray::new(w, h, small), Gray::new(w, h, ideal))
+            && let Some(g) = out.grade.take()
+        {
+            let r = of_picture(g, &d, &p, sketch, true);
+            out.score = r.grade.score as f64;
+            out.off_px = r.off_px;
+            (out.tips, out.praise) = (r.tips, r.praise);
+            out.shown = r.shown.sized(1.0 / k);
+            out.grade = Some(r.grade);
+        }
+        return out;
+    }
+    if drill.kind == "values" {
+        let (focus, edges) = seen(drill);
+        let focus = ((focus as f64 * page).round() as usize).max(1);
+        let hatching = drill.id.contains("hatching");
+        let even = |g: Vec<u8>| {
+            if hatching {
+                precise::even_lines(&g, gw, gh)
+            } else {
+                g
+            }
+        };
+        if let Some(t) = precise::tones(
+            &even(small),
+            &even(ideal),
+            gw,
+            gh,
+            focus,
+            if hatching { 0.03 } else { 0.0 },
+            edges,
+        ) {
+            out.off_px = t.off_px;
+            out.off_grey = Some(t.off_grey);
+            out.score = out_of_ten(t.score);
+            let good = tell::praise(None, Some(&t), None, out.score);
+            (out.tips, out.praise) = tell::worst(tell::tones(&t, page), good);
+            out.shown = t.shown.sized(1.0 / k);
+        }
+        return out;
+    }
+    // one line with a target of its own (made with a shape or a ruler, it leaves no stroke:
+    // it's looked for on the paper, below)
+    let single = target.segment.is_some() || target.angle.is_some() || target.taper.is_some();
+    if drill.kind == "lines"
+        && single
+        && let Some(l) = line_metrics(strokes, target)
+    {
+        out.line = Some(l);
+        (out.tips, out.praise) = tell::line(&l, target.taper.is_some());
+        // (only to show: its score's above)
+        let mut r = r;
+        r.by_eye |= target.angle.is_some();
+        if let Some(l) = precise::lines(&small, &ideal, gw, gh, &r) {
+            out.shown = l.shown.sized(1.0 / k);
+        }
+        // (two or three things that are each a little out: not each at its full price)
+        out.score = out_of_ten(l.score.powf(0.85) * tidy(&small, gw, gh, strokes, k, page));
+        return out;
+    }
+    // (the angle's box is somewhere to draw it, not where it goes)
+    r.by_eye |= target.angle.is_some();
+    let Some(l) = precise::lines(&small, &ideal, gw, gh, &r) else {
+        return out;
+    };
+    out.off_px = Some(l.off_px / page);
+    let mut score = l.score;
+    let mut tips = tell::lines(&l, page, r.loose, r.by_eye);
+    if ["lines", "boxes", "ellipses"].contains(&drill.kind.as_str()) && !single {
+        // the hand, too: followed where the drawing has them
+        let own: Vec<Vec<Pt>> = edges::lines_of(&target.answer)
+            .iter()
+            .map(|p| {
+                p.iter()
+                    .map(|p| {
+                        l.fit.back(Pt {
+                            x: p.x * k,
+                            y: p.y * k,
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
+        if let Some(mut m) = edges::measure(&small, gw, gh, &own, true) {
+            let shaky = if drill.skill == "line_confidence" {
+                0.45
+            } else {
+                0.36
+            };
+            // (where lines meet, one's ink is in the other's way: the last bit isn't the hand's)
+            score *= 1.0 - shaky * clamp01((0.88 - m.steadiness) / 0.88);
+            score *= 1.0 - 0.15 * clamp01((0.9 - m.ends) / 0.9);
+            score *= 1.0 - 0.4 * clamp01((m.doubled - 0.1) / 0.8);
+            m.off_px = l.off_px / page;
+            m.score = score;
+            tips.extend(tell::hand(&m));
+            out.edges = Some(m);
+        }
+    }
+    out.score = out_of_ten(score);
+    let good = tell::praise(Some(&l), None, out.edges.as_ref(), out.score);
+    (out.tips, out.praise) = tell::worst(tips, good);
+    out.shown = l.shown.sized(1.0 / k);
+    out
+}
+
+/// A drawing of a real picture, scored.
+#[derive(Debug, Clone)]
+pub struct PictureResult {
+    /// the grader's measures, with this score
+    pub grade: grader::Grade,
+    pub off_px: Option<f64>,
+    pub tips: Vec<Tip>,
+    pub praise: Option<String>,
+    pub shown: Shown,
+}
+
+/// Scores a drawing of a real picture (a photo, a painting), both grey and the same size, by
+/// eye: by the same measure as everything else ([`precise::picture`]), with how the light
+/// and dark compare for as much as it's shaded. What isn't a drawing of it at all (the
+/// grader's relevance) gets next to nothing.
+pub fn grade_picture(
+    drawing: &Gray,
+    reference: &Gray,
+    opts: &GradeOptions,
+) -> Result<PictureResult, grader::GradeError> {
+    let g = grader::grade_with(drawing, reference, opts)?;
+    let sketch = opts.mode == grader::Mode::Sketch;
+    Ok(of_picture(
+        g,
+        drawing,
+        reference,
+        sketch,
+        opts.relevance_gate.unwrap_or(true),
+    ))
+}
+
+fn of_picture(mut g: grader::Grade, d: &Gray, p: &Gray, sketch: bool, gate: bool) -> PictureResult {
+    let none = |g: grader::Grade| PictureResult {
+        grade: g,
+        off_px: None,
+        tips: Vec::new(),
+        praise: None,
+        shown: Shown::default(),
+    };
+    if g.flags
+        .iter()
+        .any(|f| f == "blank" || f == "reference_blank")
+    {
+        return none(g);
+    }
+    let (w, h) = (d.width as usize, d.height as usize);
+    let page = ((w * h) as f64 / ANALYSIS_PIXELS).sqrt();
+    let of = grader::picture_lines(p, PICTURE_WORK);
+    let r = Rules {
+        by_eye: true,
+        // (a photo's edges aren't drawn lines: which side of one it's drawn on is anyone's)
+        loose: if sketch { 1.8 } else { 1.15 } * page,
+        filled: false,
+        slack: 2.5 * page,
+    };
+    // (painted from edge to edge, or nearly: its own edges are its lines)
+    let ink = d.pixels.iter().filter(|v| **v < 232).count();
+    let own = (ink * 5 > d.pixels.len() * 2).then(|| grader::picture_lines(d, PICTURE_WORK));
+    let Some(l) = precise::picture(&d.pixels, w, h, &of, own.as_ref(), &r) else {
+        return none(g);
+    };
+    let of = |name: &str| g.measurement(name).map(|v| v as f64);
+    // (shaded all over: the greys are a third of it)
+    let shaded = if sketch {
+        0.0
+    } else {
+        0.35 * clamp01((of("shading").unwrap_or(0.0) - 0.35) / 0.4)
+    };
+    // (nobody draws every edge of a photo, nor should: that much of it is all of it)
+    let like = (l.score / 0.9).min(1.0);
+    let mut v = (1.0 - shaded) * like + shaded * of("tone").unwrap_or(0.0);
+    // (the person's own check of the proportions)
+    if let Some(k) = of("keypoints") {
+        v = 0.8 * v + 0.2 * k;
+    }
+    let mut tips = tell::lines(&l, page, r.loose, true);
+    // (halfway sure it's the picture isn't half a drawing of it)
+    let relevance = of("relevance").unwrap_or(1.0).powi(3);
+    if gate {
+        v = relevance * v + (1.0 - relevance) * v.min(0.07);
+        if relevance < 0.5 {
+            tips.clear();
+        }
+    }
+    g.score = out_of_ten(v) as f32;
+    g.similarity = v as f32;
+    g.passed = g.score >= 9.0;
+    let good = tell::praise(Some(&l), None, None, g.score as f64)
+        .filter(|_| !tips.is_empty() || relevance >= 0.5);
+    let (tips, praise) = tell::worst(tips, good);
+    PictureResult {
+        grade: g,
+        off_px: Some(l.off_px / page),
+        tips,
+        praise,
+        shown: l.shown,
+    }
+}
+
+/// A real picture's lines are looked for at about so many pixels across.
+const PICTURE_WORK: u32 = 400;
+
+/// All the visible strokes' length.
+fn path_total(strokes: &[Stroke]) -> f64 {
+    strokes
+        .iter()
+        .filter(|s| !s.eraser)
+        .map(|s| path_length(&s.points.iter().map(pt_of).collect::<Vec<_>>()))
+        .sum()
+}
+
+/// One line asked for: how much of the ink is it, 0.4 to 1 (searching for it with several,
+/// or a page of scribbles with a good one in it, isn't one line).
+fn tidy(g: &[u8], w: usize, h: usize, strokes: &[Stroke], k: f64, page: f64) -> f64 {
+    let Some(main) = main_stroke(strokes) else {
+        return 1.0;
+    };
+    let near = 14.0 * page;
+    let pts: Vec<Pt> = main
+        .iter()
+        .map(|p| Pt {
+            x: p.x as f64 * k,
+            y: p.y as f64 * k,
+        })
+        .collect();
+    let cells = |p: Pt| ((p.x / near).floor() as i64, (p.y / near).floor() as i64);
+    let mut on = std::collections::HashSet::new();
+    for s in pts.windows(2) {
+        let n = (dist(s[0], s[1]) / 4.0).ceil().max(1.0) as usize;
+        for i in 0..=n {
+            let t = i as f64 / n as f64;
+            let (x, y) = cells(Pt {
+                x: s[0].x + (s[1].x - s[0].x) * t,
+                y: s[0].y + (s[1].y - s[0].y) * t,
+            });
+            for v in y - 1..=y + 1 {
+                for u in x - 1..=x + 1 {
+                    on.insert((u, v));
+                }
+            }
+        }
+    }
+    let (mut all, mut mine) = (0.0, 0.0);
+    for y in 0..h {
+        for x in 0..w {
+            if g[y * w + x] < 232 {
+                all += 1.0;
+                if on.contains(&cells(Pt {
+                    x: x as f64,
+                    y: y as f64,
+                })) {
+                    mine += 1.0;
+                }
+            }
+        }
+    }
+    // (and the same line gone over again and again)
+    let again = path_total(strokes) * k / path_length(&pts).max(1.0);
+    let own = from_tolerance(1.0 - mine / f64::max(all, 1.0), 0.05, 0.7);
+    (0.3 + 0.7 * own) * (0.6 + 0.4 * from_tolerance(again, 1.6, 4.0))
 }
 
 #[cfg(test)]
@@ -476,15 +818,6 @@ mod tests {
         assert!(t.score > 0.9, "{t:?}");
         let flat: Vec<(f32, f32, f32)> = (0..20).map(|i| (i as f32 * 10.0, 0.0, 0.5)).collect();
         assert!(taper_metrics(&stroke(&flat).points, Some(a)).is_none());
-        assert_eq!(round_score(5.0, None), 5.0);
-        let perfect = LineMetrics {
-            straightness: 0.0,
-            endpoint_error: Some(0.0),
-            angle_error: None,
-            taper: None,
-            score: 1.0,
-        };
-        assert_eq!(round_score(5.0, Some(&perfect)), 8.0);
     }
 
     #[test]

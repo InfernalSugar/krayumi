@@ -6,6 +6,8 @@
 //!   timeline, masks, line strokes, sound, the join, coming back after a break).
 //! - [`port`] / [`serve`]: the canvas as `Together` sees it, asked from that thread and
 //!   answered here between frames (only quick work here).
+//! - [`people`]: which frame everyone is on: strokes and cursors only where they belong,
+//!   going to someone, following them.
 //! - [`live`]: strokes as they're drawn, both ways (fast and lossy, beside the session).
 //! - this file: hosting, joining, leaving, rejoining; this app's changes told to the
 //!   session's thread; members, cursors, chat; what `--stats` records.
@@ -16,6 +18,7 @@ mod flow;
 pub mod keep;
 pub mod live;
 pub mod net;
+pub mod people;
 pub mod port;
 pub mod refs;
 pub mod serve;
@@ -55,6 +58,11 @@ pub mod ops {
     pub const REJOIN: &str = "Together: rejoin";
     /// every layer others draw on asked for again from them (whatever differs is put right)
     pub const RESYNC: &str = "Together: resync";
+    /// + a member's id: to the frame they're on
+    pub const GO_TO: &str = "Together: go to ";
+    /// + a member's id: along with them as they move
+    pub const FOLLOW: &str = "Together: follow ";
+    pub const UNFOLLOW: &str = "Together: stop following";
     /// + a room's code, a space, its session's invite (from the website): into it
     pub const ROOM: &str = "Together: room ";
     /// + the same: the session hosted here goes on in the room
@@ -153,6 +161,8 @@ pub struct Row {
 #[derive(Debug, Clone, Default)]
 pub struct TogetherUi {
     pub open: bool,
+    /// the start page's window: Host or Join
+    pub start: crate::shell::together_start::Start,
     /// the dialog was up at the last pass (a click elsewhere puts it away)
     was_open: bool,
     /// this person's name, as others see it
@@ -178,6 +188,12 @@ pub struct TogetherUi {
     pub unread: u32,
     /// others' cursors
     pub cursors: Vec<CursorView>,
+    /// everyone else here, and where they are
+    pub people: Vec<people::Person>,
+    /// the member followed from frame to frame (their id)
+    pub follow: Option<String>,
+    /// the onion skin shows the others' drawings too (while drawing together)
+    pub everyones: bool,
     /// per layer as [`State::layers`] has them (top first): its sharing, if shared
     pub access: Vec<Option<Access>>,
     /// the shared layers, top first (the dialog's list)
@@ -293,12 +309,17 @@ pub struct Together {
     /// this computer's key, when not the one kept on disk (tests)
     pub identity: Option<krayumi_share::Identity>,
     pub(crate) me: String,
+    /// the host's id
+    pub(crate) host_id: Option<String>,
+    /// a game keeps this canvas to itself: nothing drawn here is shared meanwhile
+    pub(crate) private: bool,
     /// the shared state as the session's thread last told it
     pub(crate) view: net::SharedView,
     /// the canvas the session's thread sees ([`serve`])
     pub(crate) win: serve::Window,
     pub live_in: live::LiveIn,
     pub live_out: live::LiveOut,
+    pub(crate) people: people::People,
     live_sent_at: Option<Instant>,
     begin_at: Option<Instant>,
     /// a stroke's start said again so many times
@@ -315,7 +336,7 @@ pub struct Together {
     reconnected: bool,
     /// took over as host with others still in the session: since when, waiting for them
     /// to come over (a hand-over: they do within moments; if not, this app lost them)
-    alone_since: Option<Instant>,
+    pub(crate) alone_since: Option<Instant>,
     /// this app keeps a room on a server ([`keep`]): alone is how it waits, not lost
     pub keeper: bool,
     /// the project as last asked for ([`net::Cmd::Keep`])
@@ -548,6 +569,18 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             }
         }
         ops::LEAVE => leave(e, s, None),
+        ops::UNFOLLOW => people::stop_following(e, s),
+        n if n.starts_with(ops::GO_TO) => {
+            // (by hand: whoever was followed isn't any more, unless it's to them)
+            let id = n[ops::GO_TO.len()..].to_string();
+            if s.together.follow.as_ref() != Some(&id) {
+                people::stop_following(e, s);
+            }
+            people::go_to(e, s, &id);
+        }
+        n if n.starts_with(ops::FOLLOW) => {
+            people::start_following(e, s, &n[ops::FOLLOW.len()..]);
+        }
         ops::RESYNC => {
             e.together.send(net::Cmd::Resync);
             s.together.note = Some((
@@ -710,6 +743,8 @@ pub fn leave(e: &mut Engine, s: &mut State, why: Option<String>) {
     ui.unread = 0;
     ui.chat_open = false;
     ui.cursors.clear();
+    ui.people.clear();
+    ui.follow = None;
     ui.access.clear();
     ui.rows.clear();
     ui.can_rejoin = e.together.saved.is_some();
@@ -727,6 +762,21 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         && let Some(how) = e.together.auto.take()
     {
         start(e, s, how);
+    }
+    // (hosting or joining asked for on the start page: its canvas is there now)
+    if !s.home.shown
+        && s.project.asking.is_none()
+        && let Some(next) = s.together.start.next.take()
+    {
+        use crate::shell::together_start::Next;
+        // (a game has a card of its own, with the code in it)
+        s.together.open = next != Next::Game;
+        e.games.wanted = next == Next::Game;
+        let op = match next {
+            Next::Host | Next::Game => ops::HOST,
+            Next::Join => ops::JOIN,
+        };
+        apply(e, s, &Action::Other(op.into()));
     }
     if !e.together.live() {
         e.together.notes_sent = None;
@@ -865,6 +915,7 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         }
     }
     if let Some(p) = s.together.pointer
+        && !e.together.private
         && e.together
             .cursor_sent
             .is_none_or(|(q, t)| q != p && t.elapsed() >= CURSOR_GAP)
@@ -881,6 +932,7 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         e.together.ui_dirty = true;
     }
     changed |= e.together.live_in.prune(&mut e.painter);
+    changed |= people::tick(e, s);
     // quiet here: everyone checks their copy of this app's layers against it
     if check_due(e, now) {
         e.together.check_at = Some(now);
@@ -925,6 +977,7 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
         at.push(d);
     }
     if let Some(p) = s.together.pointer
+        && !t.private
         && let Some((q, sent)) = t.cursor_sent
         && q != p
     {
@@ -942,7 +995,10 @@ pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
     if let Some(a) = t.alone_since {
         at.push(a + ALONE_GRACE);
     }
-    if t.synced() {
+    if t.synced() && !t.keeper {
+        at.push(t.people.next_at(s));
+    }
+    if t.synced() && !t.private {
         at.push(check_next(e, now));
     }
     at.into_iter().min()
@@ -957,7 +1013,7 @@ fn check_next(e: &Engine, now: Instant) -> Instant {
 }
 
 fn check_due(e: &Engine, now: Instant) -> bool {
-    e.together.synced() && !e.is_stroking() && check_next(e, now) <= now
+    e.together.synced() && !e.together.private && !e.is_stroking() && check_next(e, now) <= now
 }
 
 /// Shows the frame the others last drew on (a room's recording follows them).
@@ -983,6 +1039,12 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
         }
         In::Started(info) => {
             e.together.me = info.me.id.clone();
+            // (the host first, when joining; hosting: this app)
+            e.together.host_id = if info.host {
+                Some(info.me.id.clone())
+            } else {
+                info.members.first().map(|m| m.id.clone())
+            };
             e.together.stats.joined_ns = Some(now_ns());
             e.painter.track_edits(true);
             let _ = e.painter.take_edited();
@@ -991,6 +1053,9 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             s.together.busy = false;
             s.together.error.clear();
             s.together.can_rejoin = false;
+            // (joined from the start page: the shared canvas in its place)
+            s.together.start.open = false;
+            s.home.hide();
             if e.together.print_invite && info.host {
                 use std::io::Write;
                 let mut o = std::io::stdout();
@@ -1061,6 +1126,7 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             }
             refs::take(e, s, &from, &v)
         }
+        In::Play(from, v) => super::games::take(e, s, &from, &v),
         In::Way(w) => {
             if let Some(w) = w
                 && s.together.way.map(|x| x.relay) != Some(w.relay)
@@ -1093,6 +1159,7 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
         In::Joined(m) => {
             // (the newcomer gets everyone's notes)
             e.together.notes_sent = None;
+            e.together.people.tell_again();
             e.together.refs.again();
             if let Some(info) = &mut s.together.info
                 && !info.members.iter().any(|x| x.id == m.id)
@@ -1130,6 +1197,7 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             });
             e.together.cursors.remove(&id);
             e.together.refs.left(&id);
+            e.together.people.left(&id);
             if let Some(l) = e.together.live_in.layers.get(&id).copied() {
                 e.frames.previews.remove(&l);
             }
@@ -1138,6 +1206,7 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             true
         }
         In::HostChanged {
+            host,
             you,
             members,
             invite,
@@ -1146,6 +1215,7 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             // may have dropped it, not the session)
             let was_host = s.together.info.as_ref().is_some_and(|i| i.host);
             let alone = you && !was_host && members.len() == 1;
+            e.together.host_id = Some(host);
             // (the others this app knew, the old host gone: on a hand-over they come to it)
             let others = s.together.info.as_ref().map_or(0, |i| {
                 i.members.iter().filter(|m| m.id != e.together.me).count()
@@ -1255,6 +1325,9 @@ fn presence(e: &mut Engine, s: &mut State, from: String, body: Value, at_ns: u64
         if !e.together.synced() {
             return false;
         }
+        if ev.get("type").and_then(Value::as_str) == Some("begin") {
+            people::stroke_starts(e, &from, people::Shows::read(ev.get("on")));
+        }
         let name = format!("{} (drawing now)", s.together.member_name(&from));
         let t = &mut e.together;
         let mut made = None;
@@ -1291,6 +1364,7 @@ fn presence(e: &mut Engine, s: &mut State, from: String, body: Value, at_ns: u64
         }
         return false;
     }
+    people::heard(e, &from, &body);
     if let Some((x, y)) = krayumi_together::chat::cursor(&body) {
         e.together
             .cursors
@@ -1349,7 +1423,7 @@ fn local_changes(e: &mut Engine, s: &mut State) {
     // a stroke in progress, or a shape or lines being dragged: the changes go when it ends
     // (a dragged shape is painted whole with every move: the others would see each one
     // drawn, one after another, long after)
-    if e.is_stroking() || super::tools::lines_tool::dragging(e) {
+    if e.together.private || e.is_stroking() || super::tools::lines_tool::dragging(e) {
         return;
     }
     // (a GPU stroke that just ended: its last tiles in first. Read before they land, the
@@ -1398,10 +1472,16 @@ pub fn stroke_begins(e: &mut Engine, s: &State) {
         .iter()
         .find(|l| l.id == active)
         .is_some_and(|l| l.props.visible && !l.props.locked);
-    let on = t.live() && t.synced() && paints && t.lid_of(active).is_some() && t.may_draw(active);
+    let on = t.live()
+        && !t.private
+        && t.synced()
+        && paints
+        && t.lid_of(active).is_some()
+        && t.may_draw(active);
     t.live_out.on = on;
     t.live_out.stamp = t.stats_on;
     if on {
+        t.live_out.on_frames = Some(people::Shows::now(s).json());
         t.live_out.begin(live::style(s));
         t.begin_at = Some(Instant::now());
         t.begins = 0;

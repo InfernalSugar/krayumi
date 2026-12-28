@@ -90,6 +90,55 @@ fn screens() -> Vec<(String, State)> {
             s.dialogs.new_project.show(&s.settings.clone());
             s.dialogs.new_project.custom = true;
         }),
+        ("live collaboration: host", |s| {
+            s.home.shown = true;
+            crate::shell::together_start::show(s);
+            s.together.start.step = crate::shell::together_start::Step::Host;
+            s.together.start.canvas = usize::MAX;
+        }),
+        ("live collaboration: join", |s| {
+            s.home.shown = true;
+            crate::shell::together_start::show(s);
+            s.together.start.step = crate::shell::together_start::Step::Join;
+        }),
+        ("live collaboration: games", |s| {
+            s.home.shown = true;
+            crate::shell::together_start::show(s);
+            s.together.start.step = crate::shell::together_start::Step::Game;
+        }),
+        ("game: lobby", |s| {
+            crate::shell::games_ui::pretend(s, "lobby")
+        }),
+        ("game: sketch-guess", |s| {
+            crate::shell::games_ui::pretend(s, "sketch-guess")
+        }),
+        ("game: sketch-pick", |s| {
+            crate::shell::games_ui::pretend(s, "sketch-pick")
+        }),
+        ("game: sketch-over", |s| {
+            crate::shell::games_ui::pretend(s, "sketch-over")
+        }),
+        ("game: battle-vote", |s| {
+            crate::shell::games_ui::pretend(s, "battle-vote")
+        }),
+        ("game: telephone-reveal", |s| {
+            crate::shell::games_ui::pretend(s, "telephone-reveal")
+        }),
+        ("game: telephone-over", |s| {
+            crate::shell::games_ui::pretend(s, "telephone-over")
+        }),
+        ("game: memory-shown", |s| {
+            crate::shell::games_ui::pretend(s, "memory-shown")
+        }),
+        ("game: memory-bet", |s| {
+            crate::shell::games_ui::pretend(s, "memory-bet")
+        }),
+        ("game: spy-vote", |s| {
+            crate::shell::games_ui::pretend(s, "spy-vote")
+        }),
+        ("game: spy-over", |s| {
+            crate::shell::games_ui::pretend(s, "spy-over")
+        }),
         ("about", |s| s.dialogs.about.open = true),
         (
             "project settings",
