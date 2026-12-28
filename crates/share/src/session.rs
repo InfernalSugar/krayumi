@@ -9,6 +9,8 @@
 //!   came). The others reconnect to it, it sends them the edits they missed, they send it the
 //!   edits it missed (their own not yet numbered, and others' it hadn't seen), and the session
 //!   carries on, numbering from where it was.
+//! - **Short codes:** whoever hosts also answers at the session's short code
+//!   ([`crate::doorbell`]), the same one after a hand-over.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -21,10 +23,11 @@ use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode, RelayUrl, Se
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::watch;
 
 use crate::invite::{self, Invite};
 use crate::wire::{self, Frame, Ordered, Presence, Resume, Signed};
-use crate::{ALPN, Error, Identity, Result, err};
+use crate::{ALPN, Error, Identity, Result, doorbell, err};
 
 /// How long a joiner has to say hello, and a member to answer.
 const HANDSHAKE: Duration = Duration::from_secs(15);
@@ -38,6 +41,8 @@ const HANDOVER_DIAL: Duration = Duration::from_secs(4);
 /// and at most this many bytes (edits can carry pictures).
 const LOG: usize = 1024;
 const LOG_BYTES: usize = 32 << 20;
+/// How long the short code may take before the long one is shown instead.
+const BELL_ONLINE: Duration = Duration::from_secs(12);
 
 /// Which relays introduce members and carry traffic they can't send directly.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +53,36 @@ pub enum Relays {
     Custom(Vec<String>),
     /// No relay: only members that can reach each other directly (same network, tests).
     Off,
+    /// tests: a relay and an address lookup of their own (the relay, the lookup, and where
+    /// addresses are published)
+    #[cfg(test)]
+    Local(RelayUrl, LocalDns, String),
+}
+
+#[cfg(test)]
+#[derive(Debug, Clone)]
+pub struct LocalDns(iroh::dns::DnsResolver);
+
+#[cfg(test)]
+impl PartialEq for LocalDns {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+#[cfg(test)]
+impl Eq for LocalDns {}
+
+/// What to send someone so they can join (see [`Session::code`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Code {
+    /// the short one is on its way (a second or two)
+    Coming,
+    /// `7M4P-K2QX`
+    Short(String),
+    /// there's no short one (no internet, or the host's app is from before there were any):
+    /// the whole invite, [`Session::invite`]
+    Long,
 }
 
 /// Someone in the session.
@@ -120,6 +155,8 @@ struct Core {
     key: [u8; 32],
     project: String,
     events: UnboundedSender<Event>,
+    relays: Relays,
+    code: watch::Sender<Code>,
     st: Mutex<St>,
 }
 
@@ -145,6 +182,10 @@ struct St {
     closed: bool,
     /// how many others may be in it (None: any number)
     guests: Option<usize>,
+    /// where those with the short code ring, while hosting
+    bell: Option<Endpoint>,
+    /// no short code for this session
+    no_short: bool,
 }
 
 struct Peer {
@@ -234,6 +275,7 @@ impl Session {
             st.hosting = true;
             st.members = vec![core.me.clone()];
         }
+        core.hang_bell();
         Ok(Self { core, events })
     }
 
@@ -252,6 +294,7 @@ impl Session {
             st.hosting = true;
             st.members = vec![core.me.clone()];
         }
+        core.hang_bell();
         Ok(Self { core, events })
     }
 
@@ -269,14 +312,33 @@ impl Session {
         Err(last)
     }
 
-    /// The code others can join with: this app, then the host.
+    /// Join by a short code (`7M4P-K2QX`): whoever hosts is asked for the invite first.
+    pub async fn join_short(id: &Identity, code: &str, name: &str, relays: Relays) -> Result<Self> {
+        let invite = doorbell::ring(code, &relays).await?;
+        Self::join(id, &invite, name, relays).await
+    }
+
+    /// The whole invite: this app, then the host.
     pub fn invite(&self) -> Invite {
-        let st = self.core.st.lock().unwrap();
-        let mut addrs = vec![self.core.me.addr.clone()];
-        if let Some(h) = st.host.as_ref().filter(|h| h.id != self.core.me.addr.id) {
-            addrs.push(h.clone());
+        self.core.invite()
+    }
+
+    /// What to send someone so they can join, as it is now and as it changes.
+    pub fn code(&self) -> watch::Receiver<Code> {
+        self.core.code.subscribe()
+    }
+
+    /// No short code for this session (a room has a code of its own).
+    pub fn no_short_code(&self) {
+        let bell = {
+            let mut st = self.core.st.lock().unwrap();
+            st.no_short = true;
+            st.bell.take()
+        };
+        self.core.set_code(Code::Long);
+        if let Some(b) = bell {
+            tokio::spawn(async move { b.close().await });
         }
-        Invite::new(self.core.key, addrs)
     }
 
     pub fn me(&self) -> &Member {
@@ -424,8 +486,16 @@ impl Session {
 
     /// Leave (closes every connection of this app's session).
     pub async fn close(self) {
-        self.core.st.lock().unwrap().closed = true;
-        self.core.endpoint.close().await;
+        let bell = {
+            let mut st = self.core.st.lock().unwrap();
+            st.closed = true;
+            st.bell.take()
+        };
+        tokio::join!(self.core.endpoint.close(), async {
+            if let Some(b) = bell {
+                b.close().await;
+            }
+        });
     }
 }
 
@@ -436,7 +506,7 @@ impl Core {
         relays: &Relays,
         key: [u8; 32],
     ) -> Result<(Arc<Self>, UnboundedReceiver<Event>)> {
-        let endpoint = bind(id, relays).await?;
+        let endpoint = bind(id.secret(), relays, ALPN, false).await?;
         if *relays != Relays::Off {
             // reachable through the relay before handing out an address
             let _ = tokio::time::timeout(Duration::from_secs(10), endpoint.online()).await;
@@ -465,10 +535,80 @@ impl Core {
             key,
             project: invite::project_of(&key),
             events,
+            relays: relays.clone(),
+            code: watch::Sender::new(Code::Long),
             st: Mutex::new(St::default()),
         });
         tokio::spawn(accept_loop(core.clone()));
         Ok((core, rx))
+    }
+
+    fn invite(&self) -> Invite {
+        let st = self.st.lock().unwrap();
+        let mut addrs = vec![self.me.addr.clone()];
+        if let Some(h) = st.host.as_ref().filter(|h| h.id != self.me.addr.id) {
+            addrs.push(h.clone());
+        }
+        Invite::new(self.key, addrs)
+    }
+
+    fn set_code(&self, code: Code) {
+        self.code.send_if_modified(|c| {
+            let new = *c != code;
+            *c = code;
+            new
+        });
+    }
+
+    fn short(&self) -> Code {
+        Code::Short(doorbell::code_of(&self.key))
+    }
+
+    /// As the new host: answer at the short code, until this app leaves.
+    fn hang_bell(self: &Arc<Self>) {
+        if self.relays == Relays::Off || self.st.lock().unwrap().no_short {
+            self.set_code(Code::Long);
+            return;
+        }
+        // (after a hand-over the code is out already, and stays the same)
+        if *self.code.borrow() != self.short() {
+            self.set_code(Code::Coming);
+        }
+        let core = self.clone();
+        tokio::spawn(async move {
+            let Ok(bell) = doorbell::hang(&core.key, &core.relays).await else {
+                core.set_code(Code::Long);
+                return;
+            };
+            let gone = {
+                let mut st = core.st.lock().unwrap();
+                let gone = st.closed || st.no_short;
+                if !gone {
+                    st.bell = Some(bell.clone());
+                }
+                gone
+            };
+            if gone {
+                bell.close().await;
+                return;
+            }
+            tokio::spawn(doorbell::answer(bell.clone(), core.invite()));
+            // no internet: the long code meanwhile (it may work on one network)
+            if tokio::time::timeout(BELL_ONLINE, bell.online())
+                .await
+                .is_err()
+            {
+                core.set_code(Code::Long);
+                tokio::select! {
+                    _ = bell.online() => {}
+                    _ = bell.closed() => return,
+                }
+            }
+            let st = core.st.lock().unwrap();
+            if !st.closed && !st.no_short {
+                core.set_code(core.short());
+            }
+        });
     }
 
     fn emit(&self, e: Event) {
@@ -527,7 +667,7 @@ impl Core {
     }
 
     /// Become the host (the old one left and this app is next).
-    fn take_over(&self) {
+    fn take_over(self: &Arc<Self>) {
         let members = {
             let mut st = self.st.lock().unwrap();
             if st.hosting || st.closed {
@@ -543,6 +683,7 @@ impl Core {
             host: self.me.id.clone(),
             members,
         });
+        self.hang_bell();
         // edits this app made that the old host never numbered
         let pending = std::mem::take(&mut self.st.lock().unwrap().unacked);
         for e in pending {
@@ -597,13 +738,14 @@ impl Core {
         let answer = tokio::time::timeout(HANDSHAKE, wire::read(&mut recv))
             .await
             .map_err(|_| Error("The session didn't answer.".into()))??;
-        let (members, seq, host_seen, missed) = match answer {
+        let (members, seq, host_seen, missed, short) = match answer {
             Some(Frame::Welcome {
                 members,
                 seq,
                 seen,
                 missed,
-            }) => (members, seq, seen, missed),
+                short,
+            }) => (members, seq, seen, missed, short),
             Some(Frame::Redirect { host }) => return Ok(Answer::Redirect(host)),
             Some(Frame::Refused { reason }) => return Ok(Answer::Refused(reason)),
             _ => return Err(Error("The session answered something unexpected.".into())),
@@ -647,6 +789,7 @@ impl Core {
             }
             n
         };
+        self.set_code(if short { self.short() } else { Code::Long });
         tokio::spawn(writer(send, out_rx, out.waiting.clone()));
         let reader: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> =
             Box::pin(self.clone().guest_reader(recv, n));
@@ -749,7 +892,13 @@ impl Core {
     }
 }
 
-async fn bind(id: &Identity, relays: &Relays) -> Result<Endpoint> {
+/// `find`: be found, and find others, by id alone (short codes; an invite says where).
+pub(crate) async fn bind(
+    secret: SecretKey,
+    relays: &Relays,
+    alpn: &[u8],
+    find: bool,
+) -> Result<Endpoint> {
     let builder = match relays {
         // (iroh picks among them: of the four, only some answer the address lookup a direct
         // connection needs, from some networks, and those may not be the nearest. Keeping
@@ -760,14 +909,36 @@ async fn bind(id: &Identity, relays: &Relays) -> Result<Endpoint> {
                 .iter()
                 .map(|u| u.parse::<RelayUrl>().map_err(|e| err(format!("{u}: {e}"))))
                 .collect::<Result<Vec<_>>>()?;
-            let b = Endpoint::builder(presets::Minimal)
-                .relay_mode(RelayMode::Custom(urls.into_iter().collect::<RelayMap>()));
+            let b = if find {
+                Endpoint::builder(presets::N0)
+            } else {
+                Endpoint::builder(presets::Minimal)
+            };
+            let b = b.relay_mode(RelayMode::Custom(urls.into_iter().collect::<RelayMap>()));
             // tests run their own relay, with a self-signed certificate
             #[cfg(test)]
             let b = b.ca_tls_config(iroh::tls::CaTlsConfig::insecure_skip_verify());
             b
         }
         Relays::Off => Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled),
+        #[cfg(test)]
+        Relays::Local(relay, _, published) => {
+            use iroh::address_lookup::{DnsAddressLookup, PkarrPublisher};
+            let b = Endpoint::builder(presets::Minimal)
+                .relay_mode(RelayMode::Custom(RelayMap::from(relay.clone())))
+                .ca_tls_config(iroh::tls::CaTlsConfig::insecure_skip_verify());
+            if find {
+                b.address_lookup(DnsAddressLookup::builder("dns.iroh.test".into()))
+                    .address_lookup(PkarrPublisher::builder(published.parse().map_err(err)?))
+            } else {
+                b
+            }
+        }
+    };
+    let dns = match relays {
+        #[cfg(test)]
+        Relays::Local(_, dns, _) => dns.0.clone(),
+        _ => resolver(),
     };
     // (checks: as between networks that don't let each other in, everything by relay)
     let builder = if std::env::var_os("KRAYUMI_RELAY_ONLY").is_some() {
@@ -786,9 +957,9 @@ async fn bind(id: &Identity, relays: &Relays) -> Result<Endpoint> {
         .build();
     builder
         .transport_config(quic)
-        .dns_resolver(resolver())
-        .secret_key(id.secret())
-        .alpns(vec![ALPN.to_vec()])
+        .dns_resolver(dns)
+        .secret_key(secret)
+        .alpns(vec![alpn.to_vec()])
         .bind()
         .await
         .map_err(|e| err(format!("Couldn't start the connection: {e}")))
@@ -973,6 +1144,8 @@ async fn serve(conn: Connection, core: Arc<Core>) -> Result<()> {
             seq: st.seq,
             seen: st.seen.clone(),
             missed,
+            // (on its way is as good: it's there by the time anyone sends it on)
+            short: *core.code.borrow() != Code::Long,
         });
         st.peers.insert(
             remote,
@@ -1106,6 +1279,83 @@ mod tests {
         Session::join(&Identity::generate(), &invite, name, Relays::Off)
             .await
             .unwrap()
+    }
+
+    /// A relay and an address lookup of the test's own.
+    async fn local() -> (Relays, (iroh::test_utils::DnsPkarrServer, impl Sized)) {
+        let (_, url, relay) = iroh::test_utils::run_relay_server().await.unwrap();
+        let find = iroh::test_utils::DnsPkarrServer::run().await.unwrap();
+        let dns = LocalDns(find.dns_resolver());
+        let relays = Relays::Local(url, dns, find.pkarr_url().to_string());
+        (relays, (find, relay))
+    }
+
+    async fn short(s: &Session) -> String {
+        let mut c = s.code();
+        let is = |c: &Code| matches!(c, Code::Short(_));
+        let got = tokio::time::timeout(Duration::from_secs(20), c.wait_for(is))
+            .await
+            .expect("a short code in time")
+            .unwrap()
+            .clone();
+        let Code::Short(c) = got else { unreachable!() };
+        c
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_short_code_lets_people_in_and_outlives_its_host() {
+        let (relays, _servers) = local().await;
+        let host = Session::host(&Identity::generate(), "Host", relays.clone())
+            .await
+            .unwrap();
+        assert_eq!(*host.code().borrow(), Code::Coming);
+        let code = short(&host).await;
+        assert_eq!(code.len(), 9, "{code}");
+        // typed carelessly
+        let typed = code.to_lowercase().replace('-', " ");
+        let mut a = Session::join_short(&Identity::generate(), &typed, "Ana", relays.clone())
+            .await
+            .unwrap();
+        assert_eq!(a.members().len(), 2);
+        assert_eq!(
+            short(&a).await,
+            code,
+            "a guest has the same code to pass on"
+        );
+        // the host leaves: Ana hosts, and the code still works
+        host.close().await;
+        loop {
+            if let Event::HostChanged { .. } = next(&mut a).await {
+                break;
+            }
+        }
+        assert!(a.is_host());
+        assert_eq!(short(&a).await, code);
+        let b = Session::join_short(&Identity::generate(), &code, "Bo", relays)
+            .await
+            .unwrap();
+        assert_eq!(b.members().len(), 2);
+        assert_eq!(b.invite().project(), a.invite().project());
+        a.close().await;
+        b.close().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_code_no_one_answers_says_so() {
+        let (relays, _servers) = local().await;
+        let e = Session::join_short(&Identity::generate(), "7M4P-K2QX", "Ana", relays)
+            .await
+            .err()
+            .expect("no one there");
+        assert!(e.0.starts_with("No one answers at that code"), "{e}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn without_the_internet_there_is_only_the_long_code() {
+        let h = host().await;
+        assert_eq!(*h.code().borrow(), Code::Long);
+        let a = join(&h.invite().encode(), "Ana").await;
+        assert_eq!(*a.code().borrow(), Code::Long);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

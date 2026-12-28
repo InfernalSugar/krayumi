@@ -554,8 +554,7 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
         }
         ops::JOIN => {
             let Some(code) = net::clean_invite(&s.together.code) else {
-                s.together.error =
-                    "That isn't an invite code (they start with pp1-, a room's with kr-).".into();
+                s.together.error = "That isn't an invite code. One looks like 7M4P-K2QX.".into();
                 return true;
             };
             if s.together.name.trim().is_empty() {
@@ -589,12 +588,14 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
             ));
         }
         ops::COPY => {
-            if let Some(i) = &s.together.info {
-                // (a room's own code: it works when the room's asleep too)
-                s.together.copy_out = Some(match (&s.together.room, &e.together.room) {
-                    (Some(c), Some(_)) => c.clone(),
-                    _ => i.invite.clone(),
-                });
+            // (a room's own code: it works when the room's asleep too)
+            let code = match (&s.together.info, &s.together.room, &e.together.room) {
+                (Some(_), Some(c), Some(_)) => Some(c.clone()),
+                (Some(i), ..) => i.to_send().map(String::from),
+                _ => None,
+            };
+            if code.is_some() {
+                s.together.copy_out = code;
                 s.together.copied = true;
             }
         }
@@ -1203,6 +1204,13 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             }
             e.together.live_in.forget(&mut e.painter, &id);
             note_members(e, s);
+            true
+        }
+        In::Code(code) => {
+            if let Some(i) = &mut s.together.info {
+                i.code = code;
+                s.together.copied = false;
+            }
             true
         }
         In::HostChanged {

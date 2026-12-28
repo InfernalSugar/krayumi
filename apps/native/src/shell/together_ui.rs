@@ -289,13 +289,8 @@ fn start(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
             actions.push(Action::Other(ops::JOIN.into()));
         }
         let fw = f.remaining().w;
-        if f.text_field(
-            "together/code",
-            &mut code,
-            "Paste a code: pp1-… or kr-…",
-            fw,
-        )
-        .changed
+        if f.text_field("together/code", &mut code, "Like 7M4P-K2QX", fw)
+            .changed
         {
             s.together.code = code.clone();
         }
@@ -372,7 +367,7 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         .together
         .room
         .clone()
-        .unwrap_or_else(|| info.invite.clone());
+        .or_else(|| info.to_send().map(String::from));
     let here = people(s, &info);
     f.row(44.0, |f| {
         f.then_right();
@@ -390,20 +385,27 @@ fn live(f: &mut Frame, s: &mut State, actions: &mut Vec<Action>) {
         {
             s.together.qr = !qr_on;
         }
-        // the code itself, in a box (long: it runs off the end, clipped)
+        // the code itself, in a box: big when it's a short one (a long one runs off the end,
+        // clipped)
         let r = f.alloc(f.remaining().w, 0.0);
         f.put(
             Quad::rect(r.x, r.y, r.w, r.h, t.card)
                 .radius(t.control_radius)
                 .border(1.5, t.line),
         );
-        let l = f.lay_out(&code, &Style::body(13.0, t.ink), None);
+        let look = match &code {
+            Some(c) if c.len() < 12 => Style::body(22.0, t.ink).weight(800),
+            Some(_) => Style::body(13.0, t.ink),
+            None => Style::body(13.0, subtle()),
+        };
+        let text = code.as_deref().unwrap_or("Making a code…");
+        let l = f.lay_out(text, &look, None);
         let start = f.here();
         f.put_text(&l, r.x + 12.0, r.y + (r.h - l.height) / 2.0);
         f.clip_from(start, Rect::new(r.x + 6.0, r.y, r.w - 12.0, r.h));
     });
     // the code as a QR code, for a phone or another screen's camera
-    if s.together.qr {
+    if let Some(code) = code.filter(|_| s.together.qr) {
         let r = f.alloc(0.0, QR_SIZE);
         qr(
             f,
@@ -831,7 +833,7 @@ mod tests {
         let mut s = base();
         s.together.open = true;
         s.together.name = "Mina".into();
-        s.together.code = "pp1-AbCdEf".into();
+        s.together.code = "7M4P-K2QX".into();
         shots.push(("start", s));
         let mut s = base();
         s.together.open = true;
@@ -845,6 +847,7 @@ mod tests {
             s.together.open = open;
             s.together.info = Some(Info {
                 invite: format!("pp1-{}", "Q".repeat(140)),
+                code: krayumi_share::Code::Short("7M4P-K2QX".into()),
                 me: me.clone(),
                 members: vec![me.clone(), sam.clone(), rin.clone()],
                 host: true,

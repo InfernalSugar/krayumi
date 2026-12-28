@@ -98,6 +98,8 @@ pub async fn enter(
         (Session::join(id, &invite, name, relays).await?, None)
     };
     s.limit_guests(o.limit);
+    // (people come in by the room's own code)
+    s.no_short_code();
     Ok((s, kept))
 }
 

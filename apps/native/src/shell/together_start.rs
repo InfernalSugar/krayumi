@@ -401,13 +401,8 @@ fn join(f: &mut Frame, s: &mut State) {
     kit::text(f, "The code you were sent", 13.0, t.subtle, 600);
     let w = f.remaining().w;
     let mut code = s.together.code.clone();
-    if f.text_field(
-        "together/start/code",
-        &mut code,
-        "Paste a code: pp1-… or kr-…",
-        w,
-    )
-    .changed
+    if f.text_field("together/start/code", &mut code, "Like 7M4P-K2QX", w)
+        .changed
     {
         s.together.code = code;
         s.together.error.clear();

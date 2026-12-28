@@ -935,7 +935,7 @@ fn lobby(f: &mut Frame, win: Rect, s: &mut State, v: &View) {
             .together
             .info
             .as_ref()
-            .map_or_else(String::new, |i| i.invite.clone());
+            .and_then(|i| i.to_send().map(String::from));
         let label = if s.together.copied {
             "Copied"
         } else {
@@ -945,8 +945,18 @@ fn lobby(f: &mut Frame, win: Rect, s: &mut State, v: &View) {
         let b = Rect::new(r.x, y, r.w - bw - 10.0, 44.0);
         f.put(Quad::rect(b.x, b.y, b.w, b.h, kit::well()).radius(12.0));
         let start = f.here();
-        let text = format!("Send this to your friends: {code}");
-        kit::put_line(f, &text, b.x + 14.0, y + 13.0, 13.0, t.ink, 600, None);
+        let l = f.lay_out(
+            "Send this to your friends:",
+            &Style::body(13.0, t.subtle).weight(600),
+            None,
+        );
+        f.put_text(&l, b.x + 14.0, y + (44.0 - l.height) / 2.0);
+        let look = match &code {
+            Some(c) if c.len() < 12 => Style::body(22.0, t.ink).weight(800),
+            _ => Style::body(13.0, t.ink).weight(600),
+        };
+        let c = f.lay_out(code.as_deref().unwrap_or("Making a code…"), &look, None);
+        f.put_text(&c, b.x + 14.0 + l.width + 10.0, y + (44.0 - c.height) / 2.0);
         f.clip_from(start, Rect::new(b.x + 14.0, y, b.w - 28.0, 44.0));
         let b = Rect::new(r.right() - bw, y, bw, 44.0);
         if kit::pill(f, "games/copy", b, label, Look::Secondary, true) {
@@ -1284,6 +1294,7 @@ pub fn pretend(s: &mut State, what: &str) {
         .collect();
     s.together.info = Some(crate::shell::engine::together::net::Info {
         invite: "pp1-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhIjKl".into(),
+        code: krayumi_share::Code::Short("7M4P-K2QX".into()),
         me: members[0].clone(),
         members,
         host: true,

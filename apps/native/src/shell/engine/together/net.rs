@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use krayumi_share::{EndpointAddr, Event, Identity, Invite, Member, Relays, Session, Way};
+use krayumi_share::{Code, EndpointAddr, Event, Identity, Invite, Member, Relays, Session, Way};
 use krayumi_together::{Notice, Out as TogetherOut, SavedMember, SavedShare, Together};
 use serde_json::{Value, json};
 
@@ -47,12 +47,25 @@ pub struct Saved {
 /// The session as the window knows it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Info {
-    /// the code to share (pp1-…)
+    /// the whole invite (pp1-…)
     pub invite: String,
+    /// what people send each other: a short code, or the whole invite where there's none
+    pub code: Code,
     pub me: Member,
     /// in the order they came (the host first)
     pub members: Vec<Member>,
     pub host: bool,
+}
+
+impl Info {
+    /// The code to show and send (None: it's still on its way).
+    pub fn to_send(&self) -> Option<&str> {
+        match &self.code {
+            Code::Coming => None,
+            Code::Short(c) => Some(c),
+            Code::Long => Some(&self.invite),
+        }
+    }
 }
 
 /// The shared state the interface shows (layers, who may draw, asks).
@@ -102,6 +115,8 @@ pub enum In {
     Play(String, Value),
     /// how the others are reached now
     Way(Option<Way>),
+    /// the code to send others changed
+    Code(Code),
     Joined(Member),
     Left(String),
     HostChanged {
@@ -270,9 +285,12 @@ pub fn clean_relay(text: &str) -> Option<String> {
     })
 }
 
-/// The invite code in pasted text (one unbroken token; anything around it is dropped).
+/// The invite code in pasted text, short (`7M4P-K2QX`) or whole (`pp1-…`); anything around
+/// it is dropped.
 pub fn clean_invite(text: &str) -> Option<String> {
-    let i = text.find("pp1-")?;
+    let Some(i) = text.find("pp1-") else {
+        return krayumi_share::clean_short(text);
+    };
     let code: String = text[i..]
         .chars()
         .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
@@ -420,6 +438,7 @@ impl Clone for Out {
 fn info_of(s: &Session) -> Info {
     Info {
         invite: s.invite().encode(),
+        code: s.code().borrow().clone(),
         me: s.me().clone(),
         members: s.members(),
         host: s.is_host(),
@@ -677,6 +696,9 @@ async fn run(
     let mut kept = None;
     let s = match &start {
         Start::Host => Session::host(&id, &name, relays).await,
+        Start::Join(code) if !code.starts_with("pp1-") => {
+            Session::join_short(&id, code, &name, relays).await
+        }
         Start::Join(code) => match Invite::decode(code) {
             Ok(inv) => Session::join(&id, &inv, &name, relays).await,
             Err(e) => Err(e),
@@ -696,6 +718,8 @@ async fn run(
             return;
         }
     };
+    let mut code = s.code();
+    code.mark_unchanged();
     let info = info_of(&s);
     *bytes.presencer.lock().unwrap_or_else(|p| p.into_inner()) = Some(s.presencer());
     if !out.send(In::Started(info.clone())) {
@@ -902,6 +926,9 @@ async fn run(
                 }
                 send_big(&mut t, &mut pump, &s, &port, &mut flow, &mut parts);
             }
+            Ok(()) = code.changed() => {
+                out.send(In::Code(code.borrow_and_update().clone()));
+            }
             Some(r) = readying.join_next() => {
                 parts.extend(r.into_iter().flatten());
                 send_big(&mut t, &mut pump, &s, &port, &mut flow, &mut parts);
@@ -1058,10 +1085,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_short_code_is_what_people_send() {
+        let id = Identity::generate();
+        let me = Member {
+            id: id.id(),
+            name: "Ana".into(),
+            addr: EndpointAddr::new(id.id().parse().unwrap()),
+            badge: false,
+        };
+        let mut i = Info {
+            invite: "pp1-whole".into(),
+            code: Code::Coming,
+            members: vec![me.clone()],
+            me,
+            host: true,
+        };
+        assert_eq!(i.to_send(), None, "nothing to send yet");
+        i.code = Code::Short("7M4P-K2QX".into());
+        assert_eq!(i.to_send(), Some("7M4P-K2QX"));
+        i.code = Code::Long;
+        assert_eq!(i.to_send(), Some("pp1-whole"));
+    }
+
+    #[test]
     fn invites_are_found_in_pasted_text() {
         assert_eq!(
             clean_invite("join me: pp1-AbC_d-9 thanks").as_deref(),
             Some("pp1-AbC_d-9")
+        );
+        assert_eq!(
+            clean_invite("join me: 7m4p-k2qx!").as_deref(),
+            Some("7M4P-K2QX")
         );
         assert_eq!(clean_invite("nothing here"), None);
     }
