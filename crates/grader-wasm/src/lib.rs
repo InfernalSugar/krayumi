@@ -130,8 +130,9 @@ pub fn drill_target(id: &str, seed: u32, w: f64, h: f64) -> Result<JsValue, JsEr
 
 /// Scores one drill round. `drawing` and `answer` are grey, `width * height` bytes (the
 /// answer: the target's `answer` SVG, or a real picture, drawn on white); `strokes` the
-/// round's strokes; `target` the round's `DrillTarget` (its `segment`, `angle` and `taper`
-/// are read). Returns `{ score, graderScore, lineConfidence, line }`.
+/// round's strokes; `target` the round's `DrillTarget`, whole (without its answer's lines and
+/// its marks the score would be another than the app's). Returns `{ score, graderScore,
+/// lineConfidence, line, offPx, offGrey }`.
 #[wasm_bindgen(js_name = drillRound)]
 pub fn drill_round(
     id: &str,
@@ -156,6 +157,8 @@ pub fn drill_round(
             .map_err(|e| JsError::new(&format!("bad target: {e}")))?
     };
     let target = drills::Target {
+        answer: t["answer"].as_str().unwrap_or("").into(),
+        guide: t["guide"].as_str().map(String::from),
         segment: pair_of(&t["segment"]),
         angle: t["angle"].as_f64(),
         taper: pair_of(&t["taper"]),
@@ -195,5 +198,7 @@ pub fn drill_round(
         "graderScore": r.grader_score,
         "lineConfidence": r.line_confidence,
         "line": line,
+        "offPx": r.off_px,
+        "offGrey": r.off_grey,
     }))
 }

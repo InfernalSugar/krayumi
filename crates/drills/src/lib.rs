@@ -11,6 +11,7 @@
 pub mod edges;
 pub mod js;
 pub mod lessons;
+pub mod precise;
 pub mod recall;
 #[cfg(feature = "render")]
 pub mod render;

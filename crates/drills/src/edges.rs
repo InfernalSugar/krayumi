@@ -12,6 +12,8 @@ use crate::svg::{Pt, pt};
 const INK: u8 = 232;
 /// A turn sharper than this between two pieces of an outline is a corner: two edges.
 const CORNER_DEG: f64 = 28.0;
+/// A gap in a line's ink no wider than this is the paper's grain, px.
+const HOLE: f64 = 2.5;
 
 fn dist(a: Pt, b: Pt) -> f64 {
     (b.x - a.x).hypot(b.y - a.y)
@@ -295,32 +297,42 @@ pub fn measure(
         let mut twice: Vec<bool> = Vec::with_capacity(pts.len());
         for &(p, d) in &pts {
             let n = pt(-d.y, d.x);
-            let mut best: Option<f64> = None;
-            let mut runs = 0;
-            let mut run: Option<f64> = None;
+            // the ink met straight across, as runs: (from, to, its weight, weight × place). A
+            // pencil's grain leaves holes in a line: a run goes on over a small one, and its
+            // middle is where most of the ink is, not halfway between its edges
+            let mut runs: Vec<[f64; 4]> = Vec::new();
             let mut s = -reach;
-            while s <= reach + 0.5 {
-                let on = s <= reach && ink(p.x + n.x * s, p.y + n.y * s);
-                match (on, run) {
-                    (true, None) => run = Some(s),
-                    (false, Some(from)) => {
-                        let mid = (from + s - 0.5) / 2.0;
-                        let (x, y) = (p.x + n.x * mid, p.y + n.y * mid);
-                        let i = y.round().max(0.0) as usize * w + x.round().max(0.0) as usize;
-                        if owner.get(i).is_none_or(|o| o & !mine == 0) {
-                            runs += 1;
+            while s <= reach {
+                let (x, y) = (p.x + n.x * s, p.y + n.y * s);
+                if ink(x, y) {
+                    let v = drawing[y.round() as usize * w + x.round() as usize] as f64;
+                    let dark = (255.0 - v).max(1.0);
+                    match runs.last_mut() {
+                        Some(r) if s - r[1] <= HOLE => {
+                            r[1] = s;
+                            r[2] += dark;
+                            r[3] += dark * s;
                         }
-                        if best.is_none_or(|b| mid.abs() < b.abs()) {
-                            best = Some(mid);
-                        }
-                        run = None;
+                        _ => runs.push([s, s, dark, dark * s]),
                     }
-                    _ => {}
                 }
                 s += 0.5;
             }
+            let mut best: Option<f64> = None;
+            let mut others = 0;
+            for r in &runs {
+                let mid = r[3] / r[2];
+                let (x, y) = (p.x + n.x * mid, p.y + n.y * mid);
+                let i = y.round().max(0.0) as usize * w + x.round().max(0.0) as usize;
+                if owner.get(i).is_none_or(|o| o & !mine == 0) {
+                    others += 1;
+                }
+                if best.is_none_or(|b| mid.abs() < b.abs()) {
+                    best = Some(mid);
+                }
+            }
             off.push(best);
-            twice.push(runs > 1);
+            twice.push(others > 1);
             let r = reach.min(18.0 * loose) as i64;
             let (cx, cy) = (p.x.round() as i64, p.y.round() as i64);
             for y in (cy - r).max(0)..=(cy + r).min(h as i64 - 1) {
@@ -331,6 +343,19 @@ pub fn measure(
                 }
             }
         }
+        // (the grain again: each point's middle with its neighbours', about 9 px of line, so
+        // what's left is the hand's)
+        let off: Vec<Option<f64>> = (0..off.len())
+            .map(|i| {
+                off[i]?;
+                let near: Vec<f64> = off[i.saturating_sub(1)..(i + 2).min(off.len())]
+                    .iter()
+                    .flatten()
+                    .copied()
+                    .collect();
+                Some(near.iter().sum::<f64>() / near.len() as f64)
+            })
+            .collect();
         // (near an open line's ends, the lines it meets are in the way)
         let skip = if closed {
             0

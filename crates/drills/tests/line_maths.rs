@@ -110,7 +110,7 @@ fn ghosted_lines_straight_on_the_dots_beats_wobbly() {
     .unwrap();
     assert!(close(good.score, 1.0, 2));
     assert!(bad.score < good.score);
-    assert!(round_score(6.0, Some(&good)) > round_score(6.0, Some(&bad)));
+    assert!(good.score > bad.score + 0.2);
 }
 
 #[test]
@@ -152,17 +152,11 @@ fn uses_the_longest_stroke_and_ignores_eraser_strokes() {
 }
 
 #[test]
-fn round_score_stays_in_1_to_10() {
-    assert_eq!(round_score(7.34, None), 7.3);
-    let m = |straightness: f64, score: f64| LineMetrics {
-        straightness,
-        endpoint_error: None,
-        angle_error: None,
-        taper: None,
-        score,
-    };
-    assert_eq!(round_score(10.0, Some(&m(0.0, 1.0))), 10.0);
-    assert_eq!(round_score(1.0, Some(&m(1.0, 0.0))), 1.0);
+fn a_round_is_scored_1_to_10() {
+    assert_eq!(out_of_ten(0.0), 1.0);
+    assert_eq!(out_of_ten(1.0), 10.0);
+    assert_eq!(out_of_ten(7.0), 10.0);
+    assert_eq!(out_of_ten(0.704), 7.3);
 }
 
 fn path() -> Vec<(f64, f64)> {
@@ -229,5 +223,5 @@ fn line_weight_taper_straightness_and_ends_a_mouse_falls_back() {
     assert!(even.taper.is_some());
     assert!(even.score < 0.6);
     assert!(bent.score < good.score);
-    assert!(round_score(6.0, Some(&good)) > round_score(6.0, Some(&even)));
+    assert!(good.score > even.score + 0.2);
 }

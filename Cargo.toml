@@ -13,6 +13,13 @@ version = "0.1.0"
 opt-level = "s"
 lto = true
 
+# scoring is a lot of arithmetic over whole pictures: its tests, and pressing Done in a debug
+# build, take ten times as long without this
+[profile.dev.package.krayumi-drills]
+opt-level = 2
+[profile.dev.package.krayumi-grader]
+opt-level = 2
+
 # hokusai-core with Krayumi's speed-ups (third_party/hokusai-core/KRAYUMI.md):
 # same output, pixel for pixel
 [patch.crates-io]

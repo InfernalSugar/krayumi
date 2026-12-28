@@ -3256,6 +3256,9 @@ version = "0.1.0"
 name = "krayumi-drills"
 version = "0.1.0"
 dependencies = [
+ "hokusai",
+ "krayumi-brush",
+ "krayumi-brush-look",
  "krayumi-grader",
  "resvg",
  "serde",

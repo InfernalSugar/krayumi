@@ -18,3 +18,13 @@ resvg = { version = "0.50", default-features = false, features = ["text", "syste
 [features]
 # draws the targets' SVG into pixels (the native app; the website's browser does its own)
 render = ["dep:resvg"]
+
+[dev-dependencies]
+# the drills drawn with their own brushes, to check the scores (`tests/hand`)
+krayumi-brush = { path = "../brush" }
+krayumi-brush-look = { path = "../brush-look" }
+hokusai = { version = "0.3", default-features = false, features = ["myb-json"] }
+
+[[example]]
+name = "score_audit"
+required-features = ["render"]

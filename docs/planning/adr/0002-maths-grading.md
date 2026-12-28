@@ -24,5 +24,8 @@ Drawings are auto-aligned before comparison, a passing threshold keeps tiny erro
 ## How feedback works
 Measurement → diagnosis rule (TOML) → tip (templated with real numbers) → lesson + drill. Show the top 2–3 problems plus one strength, draw them on the drawing, and track recurring mistakes over time.
 
+## Drills (2026-12-28)
+A drill has an exact answer, so its score is no longer the blended one above: it's how many pixels off the drawing is, through one curve for every drill (`crates/drills/src/precise.rs`; what each kind counts: `score.rs`). The blended grade still picks the tips, and scores real pictures. `crates/drills/tests/fair.rs` draws every drill with its own brush, as well or as badly as is known, and holds the scores to it; `examples/score_audit.rs` prints them all. Results say which scale they're on (`DrillResult::scale`), and the two aren't compared.
+
 ## Why
 Free to run, consistent and explainable scores, and every piece of advice is written and checked by people.

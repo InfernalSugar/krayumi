@@ -88,6 +88,17 @@ pub struct DrillResult {
     /// mean round score, 1–10
     pub avg: f64,
     pub rounds: Vec<f64>,
+    /// the scale it's scored on ([`SCALE`]); kept without one: the first
+    #[serde(default = "first_scale")]
+    pub scale: u8,
+}
+
+/// The scale drills are scored on now: 2, how many px off (2026-12-28). On the first, most
+/// drills gave nearly everything a 9 or more, so the two aren't compared or averaged.
+pub const SCALE: u8 = 2;
+
+fn first_scale() -> u8 {
+    1
 }
 
 /// A tip after a round: title, text, the lesson it links to.
@@ -371,14 +382,27 @@ pub fn diagram(d: &mut DrillsUi, svg: &str, w: u32) -> Option<(u32, u32, Arc<Vec
 /// Each skill's score, 0–10: the mean of its drills' latest averages (None: none played).
 pub fn skill_scores(d: &mut DrillsUi) -> Vec<(&'static str, &'static str, Option<f64>)> {
     let res = results(d).clone();
+    // (on today's scale, once there's any for the skill)
+    let last = |id: &str, scale: u8| {
+        res.iter()
+            .rev()
+            .find(|r| r.id == id && r.scale == scale)
+            .map(|r| r.avg)
+    };
     drills::SKILL_NAMES
         .iter()
         .map(|&(id, name)| {
-            let lasts: Vec<f64> = drills::drills()
-                .iter()
-                .filter(|dr| dr.skill == id)
-                .filter_map(|dr| res.iter().rev().find(|r| r.id == dr.id).map(|r| r.avg))
-                .collect();
+            let on = |scale: u8| -> Vec<f64> {
+                drills::drills()
+                    .iter()
+                    .filter(|dr| dr.skill == id)
+                    .filter_map(|dr| last(&dr.id, scale))
+                    .collect()
+            };
+            let mut lasts = on(SCALE);
+            if lasts.is_empty() {
+                lasts = on(1);
+            }
             let v = (!lasts.is_empty()).then(|| lasts.iter().sum::<f64>() / lasts.len() as f64);
             (id, name, v)
         })
@@ -1107,6 +1131,7 @@ pub fn next(e: &mut Engine, s: &mut State) {
             at: now_ms(),
             avg: (avg * 10.0).round() / 10.0,
             rounds: ss.scores.clone(),
+            scale: SCALE,
         };
         save_result(&mut s.drills, r);
         return;
@@ -1750,6 +1775,7 @@ mod tests {
                 at: 0,
                 avg,
                 rounds: vec![],
+                scale: SCALE,
             });
         }
         let sk = skill_scores(&mut s.drills);
