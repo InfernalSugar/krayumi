@@ -121,3 +121,49 @@ keywords = [
   "annotations",
   "feedback",
 ]
+
+[[feature]]
+id = "review.approve"
+title = "Approve a cut, or ask for changes"
+area = "review"
+summary = "In Review, Approve cut marks the open cut done, with who approved it and when; Ask for changes opens it again and lets you leave a note saying what to change."
+where = [
+  "workspace:Review",
+]
+demo = "review-approve"
+about = [
+  "When a cut is right, press Approve cut at the right end of Review's player. The cut's status on the Shot board becomes Done, with your name and the time, and the line above the drawing says so. Take back approval puts it back to the step it was at.",
+  "When something needs changing, press Ask for changes, click where on the drawing it is, and write the note. If the cut was approved, it's open again. The line above the drawing counts the notes still open.",
+  "In live collaboration everyone sees the approval and the notes. The name is the one you use for drawing together.",
+]
+how = [
+  "Switch to the Review workspace and play the cut.",
+  "Press Approve cut if it's right.",
+  "Or press Ask for changes, click the spot, and write what to change.",
+]
+uses = [
+  "A director or teacher signing off cuts one by one.",
+  "Knowing which cuts are finished and who said so.",
+]
+notes = [
+  "Approving a cut doesn't lock it: anyone can still draw on it.",
+  "An approval is one undo step, and it's saved in the project.",
+]
+tips = [
+  "Filter the Shot board to Done to see every approved cut.",
+]
+practice = "Approve a cut in the Review workspace."
+related = [
+  "review.workspace",
+  "review.notes",
+  "anim.shot-board",
+]
+keywords = [
+  "approve",
+  "approval",
+  "sign off",
+  "ask for changes",
+  "review",
+  "done",
+  "retake",
+]
