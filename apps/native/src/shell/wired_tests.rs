@@ -418,12 +418,6 @@ const QUIET: &[(&str, &[&str])] = &[
             "xp/challenges",
         ],
     ),
-    // (the Review bar's, from the first design: nothing keeps a cut's approval. To be
-    // built, or taken away)
-    (
-        "nothing is built behind it",
-        &["strips/approve", "strips/ask"],
-    ),
     (
         "the system's file manager, which no check opens",
         &["dialog/settings/scripts-folder"],

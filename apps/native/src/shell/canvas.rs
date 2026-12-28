@@ -812,8 +812,8 @@ fn pill(s: &State) -> (String, String, &'static str) {
             "Fill settings",
         ),
         Workspace::Review => (
-            format!("{} · take 3", s.cut_name),
-            "sent for review today".into(),
+            s.cut_name.clone(),
+            crate::shell::engine::shots::verdict(s),
             // (Review has no settings of its own: no button)
             "",
         ),

@@ -15,6 +15,7 @@ use krayumi_ui::theme::{alpha, hex};
 use krayumi_ui::ui::{Frame, Rect, Response, id};
 
 use crate::shell::engine::frames::{self, Mark, Thumb, ops};
+use crate::shell::engine::shots;
 use crate::shell::engine::sound;
 use crate::shell::engine::together;
 use crate::state::{Action, ColourStatus, State, Workspace};
@@ -4866,7 +4867,14 @@ fn review_player(f: &mut Frame, r: Rect, s: &mut State) {
     text_at(f, &rest, x + 8.0 + now.width, cy);
     let info_end = x + 8.0 + now.width + rest.width + 8.0;
 
-    let approve_l = text(f, "Approve cut", 13.0, 700, INK);
+    // (approved: the same button takes it back)
+    let approved = shots::approved(s);
+    let (word, ink) = if approved {
+        ("Take back approval", ON_DARK)
+    } else {
+        ("Approve cut", INK)
+    };
+    let approve_l = text(f, word, 13.0, 700, ink);
     let ask_l = text(f, "Ask for changes", 13.0, 600, ON_DARK);
     let aw = approve_l.width + 28.0;
     let kw = ask_l.width + 28.0;
@@ -4875,16 +4883,24 @@ fn review_player(f: &mut Frame, r: Rect, s: &mut State) {
     hit(s, "strips/approve", ar);
     hit(s, "strips/ask", kr);
     if pad(f, "strips/ask", kr, RAISED, 10.0).clicked {
-        s.actions.push(Action::Other("Ask for changes".into()));
+        s.actions.push(Action::Other(shots::ASK.into()));
     }
     text_at(f, &ask_l, kr.x + 14.0, cy);
-    if pad(f, "strips/approve", ar, LEAF, 10.0).clicked {
-        s.actions.push(Action::Other("Approve cut".into()));
+    let fill = if approved { RAISED } else { LEAF };
+    if pad(f, "strips/approve", ar, fill, 10.0).clicked {
+        s.actions.push(Action::Other(
+            if approved {
+                shots::REOPEN
+            } else {
+                shots::APPROVE
+            }
+            .into(),
+        ));
     }
     text_at(f, &approve_l, ar.x + 14.0, cy);
     let hint = text(
         f,
-        "Right-click the player for speed, loop and side-by-side",
+        "Right-click the player to play once, loop or ping-pong",
         11.0,
         500,
         MUTED,
@@ -4892,23 +4908,27 @@ fn review_player(f: &mut Frame, r: Rect, s: &mut State) {
     if info_end + 16.0 + hint.width <= kr.x - 8.0 {
         text_at(f, &hint, kr.x - 8.0 - hint.width, cy);
     }
-    // a right-click anywhere on the player: speed, loop, side by side
+    // a right-click anywhere on the player: once, loop or ping-pong
     let p = f.pointer();
     if !drawing() && p.context && p.inside && r.contains(p.x, p.y) && !f.is_open_any() {
-        open_above(f, "strips/player-menu", &player_menu(), p.x, p.y, r);
+        open_above(f, "strips/player-menu", &player_menu(s), p.x, p.y, r);
     }
-    if let Some(p) = show_menu(f, "strips/player-menu", &player_menu()) {
-        s.actions.push(Action::Other(p));
+    if let Some(p) = show_menu(f, "strips/player-menu", &player_menu(s))
+        && let Some(i) = PLAY_MODES.iter().position(|t| *t == p)
+    {
+        s.strips.play_mode = i;
     }
 }
 
-fn player_menu() -> Vec<M> {
-    vec![
-        M::Head("Player".into()),
-        item("Speed", "1×"),
-        item("Loop", ""),
-        item("Side by side", ""),
-    ]
+fn player_menu(s: &State) -> Vec<M> {
+    let mut v = vec![M::Head("Play".into())];
+    v.extend(
+        PLAY_MODES
+            .iter()
+            .enumerate()
+            .map(|(i, t)| item(t, check(s.strips.play_mode == i))),
+    );
+    v
 }
 
 /// Whether any of the strips' menus is open (the pointer is theirs then).
@@ -5970,10 +5990,16 @@ mod tests {
         assert_eq!(
             h.take(),
             vec![
-                Action::Other("Ask for changes".into()),
-                Action::Other("Approve cut".into())
+                Action::Other(shots::ASK.into()),
+                Action::Other(shots::APPROVE.into())
             ]
         );
+        // an approved cut: the button takes it back
+        let (si, ci) = (h.s.cuts.scene, h.s.cuts.cut);
+        h.s.cuts.edit()[si].cuts[ci].status = Some("done".into());
+        h.pass();
+        h.click("strips/approve");
+        assert_eq!(h.take(), vec![Action::Other(shots::REOPEN.into())]);
         assert!(h.settles());
     }
 

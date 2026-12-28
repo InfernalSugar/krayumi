@@ -2970,6 +2970,13 @@ fn practice_review() -> Vec<Step> {
             "Right-click a note in the Review panel.",
         ),
         task(
+            "Approve a cut",
+            "In Review, press Approve cut.",
+            Wait::Did(&["act:Shots: approve"]),
+            "review.approve",
+            "At the right end of the player, below the drawing.",
+        ),
+        task(
             "Live collaboration",
             "Open Live collaboration to see how to invite someone.",
             Wait::Together,
