@@ -896,6 +896,7 @@ name = "calibrate"
 version = "0.1.0"
 dependencies = [
  "image",
+ "krayumi-drills",
  "krayumi-grader",
  "serde",
  "serde_json",
