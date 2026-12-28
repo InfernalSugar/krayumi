@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use grader::{GradeOptions, Mode, grade_with};
+use crate::grade_with;
+use grader::{GradeOptions, Mode};
 use image::{GrayImage, Luma};
 use serde_json::Value;
 

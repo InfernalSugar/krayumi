@@ -21,10 +21,15 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use grader::{Category, GradeOptions, Gray, ScoreCurve, grade_with};
+use grader::{Category, Grade, GradeError, GradeOptions, Gray, ScoreCurve};
 use image::{GrayImage, Luma};
 use serde::Deserialize;
 use serde_json::Value;
+
+/// A drawing of a real picture, scored as the app and the website score it.
+pub(crate) fn grade_with(d: &Gray, r: &Gray, o: &GradeOptions) -> Result<Grade, GradeError> {
+    drills::score::grade_picture(d, r, o).map(|r| r.grade)
+}
 
 const W: u32 = 800;
 const H: u32 = 600;
@@ -283,25 +288,30 @@ fn synthetic(per: usize, out: &Path, no_gate: bool) {
             };
             let art = line_art(&reference);
             let refg = to_gray(&reference);
-            for fam in FAMILIES {
-                for level in 0..4 {
-                    let d = perturb(&art, fam, level, i as u64 * 31 + level as u64);
-                    let g = grade_with(&to_gray(&d), &refg, &opts).expect("grade");
-                    if level == 0 && *fam == "scale" && std::env::var("CAL_DEBUG").is_ok() {
-                        let m: Vec<String> = g
-                            .measurements
-                            .iter()
-                            .map(|m| format!("{}={:.2}", m.name, m.value))
-                            .collect();
-                        eprintln!(
-                            "DEBUG {name}/{id} score={:.1} sim={:.2} {}",
-                            g.score,
-                            g.similarity,
-                            m.join(" ")
-                        );
-                    }
-                    by.entry((name.clone(), fam)).or_default()[level].push(g.score);
-                }
+            // (a thread a kind: scoring's most of the time)
+            let rows: Vec<(&str, usize, f32)> = std::thread::scope(|s| {
+                let (art, refg, opts) = (&art, &refg, &opts);
+                let all: Vec<_> = FAMILIES
+                    .iter()
+                    .map(|fam| {
+                        s.spawn(move || {
+                            (0..4)
+                                .map(|level| {
+                                    let seed = i as u64 * 31 + level as u64;
+                                    let d = perturb(art, fam, level, seed);
+                                    let g = grade_with(&to_gray(&d), refg, opts).expect("grade");
+                                    (*fam, level, g.score)
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                    })
+                    .collect();
+                all.into_iter()
+                    .flat_map(|t| t.join().expect("a thread"))
+                    .collect()
+            });
+            for (fam, level, score) in rows {
+                by.entry((name.clone(), fam)).or_default()[level].push(score);
             }
             eprintln!("  graded {name}/{id}");
         }

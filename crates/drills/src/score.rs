@@ -8,15 +8,14 @@
 //!   meet too ([`crate::edges`]).
 //! - **Light and dark**: the greys, and the edges between them ([`crate::precise::tones`]).
 //! - **Blind contour**: only how steady the hand is, once there's enough drawn.
-//! - **Real pictures**: the grader's own score (a photo has no lines to be followed).
-//!
-//! The grader still measures every drawing: its measures choose the tips.
+//! - **Real pictures**: against the picture's own lines, the same way ([`grade_picture`]).
 
 use grader::{GradeOptions, Gray, ScoreCurve, Stroke, StrokePoint, Weights};
 
 use crate::edges::{self, EdgeMetrics};
-use crate::precise::{self, Rules, worth};
+use crate::precise::{self, Rules, Shown, worth};
 use crate::svg::Pt;
+use crate::tell::{self, Tip};
 use crate::{Drill, Target};
 
 fn clamp01(v: f64) -> f64 {
@@ -272,6 +271,7 @@ pub fn rules(drill: &Drill, target: &Target) -> Rules {
             _ => 1.0,
         },
         filled: drill.kind == "shapes" && drill.brush == "marker",
+        slack: 0.0,
     }
 }
 
@@ -308,7 +308,12 @@ pub struct RoundResult {
     pub off_px: Option<f64>,
     /// light and dark: how far off the greys are, 0 to 1 of black
     pub off_grey: Option<f64>,
-    /// the grade, for the tips (None: a blank drawing)
+    /// what to say about it, the worst first, and what went well
+    pub tips: Vec<Tip>,
+    pub praise: Option<String>,
+    /// where it's off, in the drawing's own pixels
+    pub shown: Shown,
+    /// the grader's measures (None: a blank drawing)
     pub grade: Option<grader::Grade>,
 }
 
@@ -369,6 +374,9 @@ pub fn grade_round(
         edges: None,
         off_px: None,
         off_grey: None,
+        tips: Vec::new(),
+        praise: None,
+        shown: Shown::default(),
         grade: None,
     };
     // (ink on the paper is a drawing, whatever made it: Fill, a shape or a selection leave
@@ -461,6 +469,9 @@ pub fn grade_round(
         edges: None,
         off_px: None,
         off_grey: None,
+        tips: Vec::new(),
+        praise: None,
+        shown: Shown::default(),
         grade: Some(g),
     };
     // (px are the page's: a bigger canvas is the same drawing)
@@ -487,7 +498,18 @@ pub fn grade_round(
         return out;
     }
     if is_picture(&ideal) && drill.kind == "reference" {
-        out.score = crate::js::round(grader_score.clamp(1.0, 10.0) * 10.0) / 10.0;
+        let sketch = drill.id == "gesture-30-second";
+        let (w, h) = (gw as u32, gh as u32);
+        if let (Ok(d), Ok(p)) = (Gray::new(w, h, small), Gray::new(w, h, ideal))
+            && let Some(g) = out.grade.take()
+        {
+            let r = of_picture(g, &d, &p, sketch, true);
+            out.score = r.grade.score as f64;
+            out.off_px = r.off_px;
+            (out.tips, out.praise) = (r.tips, r.praise);
+            out.shown = r.shown.sized(1.0 / k);
+            out.grade = Some(r.grade);
+        }
         return out;
     }
     if drill.kind == "values" {
@@ -513,6 +535,9 @@ pub fn grade_round(
             out.off_px = t.off_px;
             out.off_grey = Some(t.off_grey);
             out.score = out_of_ten(t.score);
+            let good = tell::praise(None, Some(&t), None, out.score);
+            (out.tips, out.praise) = tell::worst(tell::tones(&t, page), good);
+            out.shown = t.shown.sized(1.0 / k);
         }
         return out;
     }
@@ -524,6 +549,13 @@ pub fn grade_round(
         && let Some(l) = line_metrics(strokes, target)
     {
         out.line = Some(l);
+        (out.tips, out.praise) = tell::line(&l, target.taper.is_some());
+        // (only to show: its score's above)
+        let mut r = r;
+        r.by_eye |= target.angle.is_some();
+        if let Some(l) = precise::lines(&small, &ideal, gw, gh, &r) {
+            out.shown = l.shown.sized(1.0 / k);
+        }
         // (two or three things that are each a little out: not each at its full price)
         out.score = out_of_ten(l.score.powf(0.85) * tidy(&small, gw, gh, strokes, k, page));
         return out;
@@ -535,6 +567,7 @@ pub fn grade_round(
     };
     out.off_px = Some(l.off_px / page);
     let mut score = l.score;
+    let mut tips = tell::lines(&l, page, r.loose, r.by_eye);
     if ["lines", "boxes", "ellipses"].contains(&drill.kind.as_str()) && !single {
         // the hand, too: followed where the drawing has them
         let own: Vec<Vec<Pt>> = edges::lines_of(&target.answer)
@@ -562,12 +595,118 @@ pub fn grade_round(
             score *= 1.0 - 0.4 * clamp01((m.doubled - 0.1) / 0.8);
             m.off_px = l.off_px / page;
             m.score = score;
+            tips.extend(tell::hand(&m));
             out.edges = Some(m);
         }
     }
     out.score = out_of_ten(score);
+    let good = tell::praise(Some(&l), None, out.edges.as_ref(), out.score);
+    (out.tips, out.praise) = tell::worst(tips, good);
+    out.shown = l.shown.sized(1.0 / k);
     out
 }
+
+/// A drawing of a real picture, scored.
+#[derive(Debug, Clone)]
+pub struct PictureResult {
+    /// the grader's measures, with this score
+    pub grade: grader::Grade,
+    pub off_px: Option<f64>,
+    pub tips: Vec<Tip>,
+    pub praise: Option<String>,
+    pub shown: Shown,
+}
+
+/// Scores a drawing of a real picture (a photo, a painting), both grey and the same size, by
+/// eye: by the same measure as everything else ([`precise::picture`]), with how the light
+/// and dark compare for as much as it's shaded. What isn't a drawing of it at all (the
+/// grader's relevance) gets next to nothing.
+pub fn grade_picture(
+    drawing: &Gray,
+    reference: &Gray,
+    opts: &GradeOptions,
+) -> Result<PictureResult, grader::GradeError> {
+    let g = grader::grade_with(drawing, reference, opts)?;
+    let sketch = opts.mode == grader::Mode::Sketch;
+    Ok(of_picture(
+        g,
+        drawing,
+        reference,
+        sketch,
+        opts.relevance_gate.unwrap_or(true),
+    ))
+}
+
+fn of_picture(mut g: grader::Grade, d: &Gray, p: &Gray, sketch: bool, gate: bool) -> PictureResult {
+    let none = |g: grader::Grade| PictureResult {
+        grade: g,
+        off_px: None,
+        tips: Vec::new(),
+        praise: None,
+        shown: Shown::default(),
+    };
+    if g.flags
+        .iter()
+        .any(|f| f == "blank" || f == "reference_blank")
+    {
+        return none(g);
+    }
+    let (w, h) = (d.width as usize, d.height as usize);
+    let page = ((w * h) as f64 / ANALYSIS_PIXELS).sqrt();
+    let of = grader::picture_lines(p, PICTURE_WORK);
+    let r = Rules {
+        by_eye: true,
+        // (a photo's edges aren't drawn lines: which side of one it's drawn on is anyone's)
+        loose: if sketch { 1.8 } else { 1.15 } * page,
+        filled: false,
+        slack: 2.5 * page,
+    };
+    // (painted from edge to edge, or nearly: its own edges are its lines)
+    let ink = d.pixels.iter().filter(|v| **v < 232).count();
+    let own = (ink * 5 > d.pixels.len() * 2).then(|| grader::picture_lines(d, PICTURE_WORK));
+    let Some(l) = precise::picture(&d.pixels, w, h, &of, own.as_ref(), &r) else {
+        return none(g);
+    };
+    let of = |name: &str| g.measurement(name).map(|v| v as f64);
+    // (shaded all over: the greys are a third of it)
+    let shaded = if sketch {
+        0.0
+    } else {
+        0.35 * clamp01((of("shading").unwrap_or(0.0) - 0.35) / 0.4)
+    };
+    // (nobody draws every edge of a photo, nor should: that much of it is all of it)
+    let like = (l.score / 0.9).min(1.0);
+    let mut v = (1.0 - shaded) * like + shaded * of("tone").unwrap_or(0.0);
+    // (the person's own check of the proportions)
+    if let Some(k) = of("keypoints") {
+        v = 0.8 * v + 0.2 * k;
+    }
+    let mut tips = tell::lines(&l, page, r.loose, true);
+    // (halfway sure it's the picture isn't half a drawing of it)
+    let relevance = of("relevance").unwrap_or(1.0).powi(3);
+    if gate {
+        v = relevance * v + (1.0 - relevance) * v.min(0.07);
+        if relevance < 0.5 {
+            tips.clear();
+        }
+    }
+    g.score = out_of_ten(v) as f32;
+    g.similarity = v as f32;
+    g.passed = g.score >= 9.0;
+    let good = tell::praise(Some(&l), None, None, g.score as f64)
+        .filter(|_| !tips.is_empty() || relevance >= 0.5);
+    let (tips, praise) = tell::worst(tips, good);
+    PictureResult {
+        grade: g,
+        off_px: Some(l.off_px / page),
+        tips,
+        praise,
+        shown: l.shown,
+    }
+}
+
+/// A real picture's lines are looked for at about so many pixels across.
+const PICTURE_WORK: u32 = 400;
 
 /// All the visible strokes' length.
 fn path_total(strokes: &[Stroke]) -> f64 {

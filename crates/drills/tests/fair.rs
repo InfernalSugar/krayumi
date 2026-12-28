@@ -24,7 +24,7 @@ const ROUNDS: u32 = if cfg!(debug_assertions) { 1 } else { 3 };
 fn the_same_mistake_costs_the_same_in_every_drill() {
     // (px off, the least and the most a drill may give for it)
     const LEVELS: [(f64, f64, f64); 5] = [
-        (1.0, 9.0, 10.0),
+        (1.0, 8.8, 10.0),
         (4.0, 6.9, 9.6),
         (8.0, 5.0, 8.7),
         (16.0, 3.0, 7.0),

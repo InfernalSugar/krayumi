@@ -1,6 +1,6 @@
 //! Memory: a line picture shows for a few seconds, then everyone still in draws it from
 //! memory, out of the others' sight. The app scores how alike they are
-//! ([`drills::recall`]); the lowest loses a life, and is out with none left. Those tied for
+//! ([`drills::precise`], the drills' own scorer); the lowest loses a life, and is out with none left. Those tied for
 //! the lowest draw again, only them. It gets harder every round. Whoever's out bets on who
 //! goes next. The last one in wins.
 
@@ -157,7 +157,16 @@ pub fn times(level: u32, secs: u32) -> (Duration, Duration) {
 /// How alike a drawing (a PNG's grey pixels, `w` × `h`) and the round's picture are, 0–100.
 pub fn mark(gray: &[u8], w: usize, h: usize, level: u32, seed: u32) -> u32 {
     let lines = picture(level, seed, w as f64, h as f64);
-    drills::recall::recall(gray, w, h, &lines).score.round() as u32
+    // (by eye, and from memory: a little more room than the drills give)
+    let page = ((w * h) as f64 / drills::score::ANALYSIS_PIXELS).sqrt();
+    let rules = drills::precise::Rules {
+        by_eye: true,
+        loose: 1.4 * page,
+        filled: false,
+        slack: 0.0,
+    };
+    drills::precise::from_lines(gray, w, h, &lines, &rules)
+        .map_or(0, |l| (l.score * 100.0).round() as u32)
 }
 
 /// Still in, and drawing this round.
