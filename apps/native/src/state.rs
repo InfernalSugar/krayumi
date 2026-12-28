@@ -713,6 +713,8 @@ pub struct State {
     pub sound: crate::shell::engine::sound::SoundUi,
     /// drawing together: the session, its members, chat (`shell/engine/together`)
     pub together: crate::shell::engine::together::TogetherUi,
+    /// the game of Sketch It being played, as it shows (`shell/engine/sketch_it`)
+    pub sketch_it: crate::shell::engine::sketch_it::SketchItUi,
     /// the settings (`crate::settings`): the shell keeps them when they change
     pub settings: crate::settings::Settings,
     /// the start page (`shell/home.rs`): showing, its lists
@@ -1203,6 +1205,7 @@ impl State {
             cuts: crate::shell::engine::frames::cuts::Cuts::demo(),
             sound: crate::shell::engine::sound::SoundUi::demo(),
             together: Default::default(),
+            sketch_it: Default::default(),
             settings: Default::default(),
             home: Default::default(),
             hub: Default::default(),

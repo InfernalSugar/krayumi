@@ -309,6 +309,8 @@ pub struct Together {
     /// this computer's key, when not the one kept on disk (tests)
     pub identity: Option<krayumi_share::Identity>,
     pub(crate) me: String,
+    /// the host's id
+    pub(crate) host_id: Option<String>,
     /// the shared state as the session's thread last told it
     pub(crate) view: net::SharedView,
     /// the canvas the session's thread sees ([`serve`])
@@ -332,7 +334,7 @@ pub struct Together {
     reconnected: bool,
     /// took over as host with others still in the session: since when, waiting for them
     /// to come over (a hand-over: they do within moments; if not, this app lost them)
-    alone_since: Option<Instant>,
+    pub(crate) alone_since: Option<Instant>,
     /// this app keeps a room on a server ([`keep`]): alone is how it waits, not lost
     pub keeper: bool,
     /// the project as last asked for ([`net::Cmd::Keep`])
@@ -765,9 +767,11 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         && let Some(next) = s.together.start.next.take()
     {
         use crate::shell::together_start::Next;
-        s.together.open = true;
+        // (a game has a card of its own, with the code in it)
+        s.together.open = next != Next::SketchIt;
+        e.sketch_it.wanted = next == Next::SketchIt;
         let op = match next {
-            Next::Host => ops::HOST,
+            Next::Host | Next::SketchIt => ops::HOST,
             Next::Join => ops::JOIN,
         };
         apply(e, s, &Action::Other(op.into()));
@@ -1031,6 +1035,12 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
         }
         In::Started(info) => {
             e.together.me = info.me.id.clone();
+            // (the host first, when joining; hosting: this app)
+            e.together.host_id = if info.host {
+                Some(info.me.id.clone())
+            } else {
+                info.members.first().map(|m| m.id.clone())
+            };
             e.together.stats.joined_ns = Some(now_ns());
             e.painter.track_edits(true);
             let _ = e.painter.take_edited();
@@ -1112,6 +1122,7 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             }
             refs::take(e, s, &from, &v)
         }
+        In::Play(from, v) => super::sketch_it::take(e, s, &from, &v),
         In::Way(w) => {
             if let Some(w) = w
                 && s.together.way.map(|x| x.relay) != Some(w.relay)
@@ -1191,6 +1202,7 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             true
         }
         In::HostChanged {
+            host,
             you,
             members,
             invite,
@@ -1199,6 +1211,7 @@ fn take(e: &mut Engine, s: &mut State, msg: net::In) -> bool {
             // may have dropped it, not the session)
             let was_host = s.together.info.as_ref().is_some_and(|i| i.host);
             let alone = you && !was_host && members.len() == 1;
+            e.together.host_id = Some(host);
             // (the others this app knew, the old host gone: on a hand-over they come to it)
             let others = s.together.info.as_ref().map_or(0, |i| {
                 i.members.iter().filter(|m| m.id != e.together.me).count()

@@ -117,6 +117,7 @@ pub mod shapes;
 pub mod share;
 pub mod shots;
 pub mod sketch;
+pub mod sketch_it;
 #[cfg(test)]
 mod sketch_tests;
 pub mod smear;
@@ -759,6 +760,8 @@ pub struct Engine {
     pub titles: titles::Titles,
     /// drawing together ([`together`]): nothing runs until Host or Join
     pub together: together::Together,
+    /// the game of Sketch It being played in the session
+    pub sketch_it: sketch_it::SketchIt,
     /// linked pictures being read, and when their files were last looked at
     pub links: link::Links,
     lifts: u64,
@@ -1068,6 +1071,7 @@ impl Engine {
             heal_inline: false,
             titles: titles::Titles::default(),
             together: together::Together::default(),
+            sketch_it: Default::default(),
             links: Default::default(),
             stab: Default::default(),
             stab_preview: false,
@@ -1185,6 +1189,10 @@ impl Engine {
     /// A pointer on the canvas (pen or mouse, pressed). The Brush and the Eraser paint;
     /// the other tools are [`tools`]'.
     pub fn pointer(&mut self, s: &mut State, phase: Phase, p: Sample) {
+        // (Sketch It: only whoever's turn it is draws)
+        if sketch_it::looking(s) {
+            return;
+        }
         // (local builds with devtools: a drawing tool's stroke, point by point, and what each
         // point cost; any press timed)
         if krayumi_probe::active() {
@@ -1548,6 +1556,14 @@ impl Engine {
         // (a greyscale project: the colours painted with are greys, whatever set them)
         greyscale::enforce(s);
         self.greyscale = s.grey.on;
+        if sketch_it::refuses(s, a) {
+            return false;
+        }
+        if let Action::Other(n) = a
+            && n.starts_with("Sketch It: ")
+        {
+            return sketch_it::apply(self, s, n);
+        }
         // (the side panel's tabs floated, docked, folded)
         if let Action::Other(n) = a
             && crate::shell::panel::act(s, n)
@@ -2031,6 +2047,7 @@ impl Engine {
         let checked = krayumi_probe::measure("tick.check.tick", || check::tick(self, s));
         // (first: layers and drawings from the session join before the frames part syncs)
         let t = krayumi_probe::measure("tick.together.tick", || together::tick(self, s, now));
+        let t = sketch_it::tick(self, s, now) || t;
         let f = krayumi_probe::measure("tick.files.tick", || files::tick(self, s, now));
         let x = krayumi_probe::measure("tick.export.tick", || export::tick(self, s, now));
         // (a post's frames, once the export wrote them)
@@ -2230,6 +2247,7 @@ impl Engine {
             pencil_test::next_tick_at(self, s),
             recording::next_tick_at(s),
             together::next_tick_at(self, s),
+            sketch_it::next_tick_at(self, s),
             crate::shell::refs::mirror_due(s, self.is_stroking()),
             tools::liquify_hold_at(self, s),
             colorize::next_tick_at(self, s),
@@ -3478,6 +3496,18 @@ impl Engine {
         self.together.live_out.on = false;
         self.grabbed = tools::lines_tool::grab(self, s, h.layer, id, h.at);
         true
+    }
+
+    /// A snapped shape kept editable is let go: changed later, it would draw its stroke
+    /// again on a page that has been cleared since.
+    pub(crate) fn forget_shape(&mut self, s: &mut State) {
+        self.shape_edit = None;
+        self.shape_due = None;
+        s.tooling.shape_handles.clear();
+        s.tooling.shape_now = None;
+        s.tooling.shape_kept = None;
+        s.tooling.shape_alts.clear();
+        s.tooling.shape_moving = false;
     }
 
     /// A stroke under way dropped (nothing painted, no step): a second finger made it a

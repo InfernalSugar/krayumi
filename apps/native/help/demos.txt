@@ -5436,3 +5436,20 @@ wait 500
 frame 2
 wait 900
 end
+
+demo sketch-it
+say Your word is house, and only you can see it. Draw it
+tool Brush
+colour #E4572E
+size 9
+stroke 600 90,90 160,40 230,90
+stroke 500 105,90 105,165 215,165 215,90
+wait 300
+say The big shape first: the sooner they guess, the more you get
+stroke 400 145,165 145,120 175,120 175,165
+wait 300
+say A friend types house: first, for 500 points
+wait 900
+say The next person draws, on a blank page
+wait 900
+end

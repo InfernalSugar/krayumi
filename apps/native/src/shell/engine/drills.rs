@@ -647,13 +647,7 @@ fn setup_round(e: &mut Engine, s: &mut State) {
     if e.is_stroking() {
         e.abandon_stroke();
     }
-    e.shape_edit = None;
-    e.shape_due = None;
-    s.tooling.shape_handles.clear();
-    s.tooling.shape_now = None;
-    s.tooling.shape_kept = None;
-    s.tooling.shape_alts.clear();
-    s.tooling.shape_moving = false;
+    e.forget_shape(s);
     e.painter.flush();
     // (the guide too on a layer of its own each round: its last marks' pixels, replaced on the
     // same layer, could stay on the screen, dots of another drill among this one's)

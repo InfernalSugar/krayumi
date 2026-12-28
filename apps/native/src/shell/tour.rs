@@ -2984,6 +2984,13 @@ fn practice_review() -> Vec<Step> {
             "Their names are on the timeline too, at the frame each is on.",
         ),
         task(
+            "Sketch It",
+            "Your word is house. Draw it so a friend would guess it: the biggest shape first.",
+            Wait::Drew,
+            "together.sketch-it",
+            "To play for real: the start page › Live collaboration › Play Sketch It.",
+        ),
+        task(
             "A room that stays online",
             "Open Live collaboration, where a session you host can be kept online.",
             Wait::Together,

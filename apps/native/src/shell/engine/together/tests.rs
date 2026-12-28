@@ -2351,3 +2351,200 @@ fn the_onion_skin_shows_everyones_drawings() {
     guest.tick();
     assert_eq!(entries(&guest), 0);
 }
+
+// ---- Sketch It (`shell/engine/sketch_it`) ----
+
+use crate::shell::engine::sketch_it::{self, Said, rules::Phase as Turn};
+
+/// `names` in a game: the first hosts, everyone's a player, nothing started.
+fn sketching(names: &[&str]) -> Vec<App> {
+    let mut apps = vec![App::new(names[0])];
+    apps[0].e.sketch_it.wanted = true;
+    apps[0].e.together.auto = Some(Start::Host);
+    all_until(&mut apps, "the game", |a| a[0].s.sketch_it.view.is_some());
+    let code = apps[0].s.together.info.as_ref().unwrap().invite.clone();
+    for n in &names[1..] {
+        let mut g = App::new(n);
+        g.e.together.auto = Some(Start::Join(code.clone()));
+        apps.push(g);
+        let want = apps.len();
+        all_until(&mut apps, "everyone in", move |a| {
+            a.iter().all(|x| {
+                x.e.together.synced()
+                    && x.s
+                        .sketch_it
+                        .view
+                        .as_ref()
+                        .is_some_and(|v| v.players.len() == want)
+            })
+        });
+    }
+    apps
+}
+
+fn all_until(apps: &mut [App], what: &str, done: impl Fn(&[App]) -> bool) {
+    let t = Instant::now();
+    while !done(apps) {
+        assert!(
+            t.elapsed() < Duration::from_secs(20 * SLOW),
+            "{what}: {:?}",
+            apps.iter()
+                .map(|a| (&a.s.sketch_it.view, &a.s.sketch_it.lines))
+                .collect::<Vec<_>>()
+        );
+        for a in apps.iter_mut() {
+            a.tick();
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn turn(a: &App) -> (Turn, u32) {
+    let v = a.s.sketch_it.view.as_ref().unwrap();
+    (v.phase, v.turn)
+}
+
+fn points(a: &App, name: &str) -> u32 {
+    let v = a.s.sketch_it.view.as_ref().unwrap();
+    v.players.iter().find(|p| p.name == name).unwrap().score
+}
+
+fn guess(a: &mut App, text: &str) {
+    a.s.sketch_it.guess = text.into();
+    a.s.actions
+        .push(Action::Other(sketch_it::ops::GUESS.into()));
+}
+
+/// A whole turn and the start of the next: only the drawer knows the word and can draw,
+/// everyone sees the drawing, a right guess pays both, and the next page is blank.
+#[test]
+fn sketch_it_is_played() {
+    let _one = one_at_a_time();
+    let mut apps = sketching(&["Ana", "Ben"]);
+    let start = Action::Other(sketch_it::ops::START.into());
+    apps[1].s.actions.push(start.clone());
+    apps[1].tick();
+    assert_eq!(turn(&apps[1]).0, Turn::Lobby, "only the host starts it");
+    apps[0].s.actions.push(start);
+    all_until(&mut apps, "the first turn", |a| {
+        a.iter().all(|x| turn(x) == (Turn::Drawing, 1))
+    });
+    let word = apps[0].s.sketch_it.word.clone().expect("the drawer's word");
+    assert!(
+        apps[1].s.sketch_it.word.is_none(),
+        "not told to who guesses"
+    );
+    assert!(
+        !apps[1]
+            .s
+            .sketch_it
+            .view
+            .as_ref()
+            .unwrap()
+            .word
+            .contains(&word)
+    );
+    settle(&mut apps.iter_mut().collect::<Vec<_>>(), 300);
+    let blank = apps[1].picture();
+
+    // the guesser's pen does nothing; the drawer's shows for both
+    apps[1].stroke(500.0);
+    assert_eq!(apps[1].picture(), blank, "only the drawer draws");
+    apps[0].stroke(500.0);
+    let (a, b) = apps.split_at_mut(1);
+    same(&mut a[0], &mut b[0], "the drawing's on both");
+    assert_ne!(apps[1].picture(), blank, "it's there to guess from");
+
+    guess(&mut apps[1], "zzz");
+    all_until(&mut apps, "a wrong guess shows for everyone", |a| {
+        a.iter().all(|x| {
+            x.s.sketch_it
+                .lines
+                .iter()
+                .any(|l| l.what == Said::Guess && l.text == "zzz" && l.who == "Ben")
+        })
+    });
+    // (the drawer can't guess their own)
+    guess(&mut apps[0], &word);
+    apps[0].tick();
+    assert_eq!(points(&apps[0], "Ana"), 0);
+    guess(&mut apps[1], &word);
+    all_until(&mut apps, "the turn's end", |a| {
+        a.iter().all(|x| turn(x) == (Turn::Shown, 1))
+    });
+    for a in &apps {
+        assert_eq!(points(a, "Ben"), 500, "first");
+        assert!((100..=500).contains(&points(a, "Ana")), "for drawing it");
+        assert_eq!(a.s.sketch_it.view.as_ref().unwrap().word, word);
+        assert!(
+            !a.s.sketch_it
+                .lines
+                .iter()
+                .any(|l| l.what == Said::Right && !l.text.is_empty()),
+            "the word isn't said"
+        );
+    }
+
+    all_until(&mut apps, "the second turn", |a| {
+        a.iter().all(|x| turn(x) == (Turn::Drawing, 2))
+    });
+    all_until(&mut apps, "the other one's word", |a| {
+        a[1].s.sketch_it.word.is_some() && a[0].s.sketch_it.word.is_none()
+    });
+    let (a, b) = apps.split_at_mut(1);
+    same(&mut a[0], &mut b[0], "a blank page for both");
+    assert_eq!(apps[0].picture(), blank, "the last drawing's gone");
+    all_until(&mut apps, "nothing to save", |a| {
+        a.iter().all(|x| !x.s.project.unsaved)
+    });
+
+    apps[1]
+        .s
+        .actions
+        .push(Action::Other(sketch_it::ops::LEAVE.into()));
+    all_until(&mut apps, "over, with one left", |a| {
+        turn(&a[0]).0 == Turn::Over && a[1].s.sketch_it.view.is_none()
+    });
+    assert!(apps[1].s.home.shown && !apps[1].e.together.live());
+    settle(&mut apps.iter_mut().collect::<Vec<_>>(), 100);
+    assert!(
+        !apps[1].s.project.unsaved,
+        "it doesn't ask to save the game"
+    );
+}
+
+/// The host leaves in the middle of a turn: the next host carries on, with the points.
+#[test]
+fn sketch_it_goes_on_without_its_host() {
+    let _one = one_at_a_time();
+    let mut apps = sketching(&["Ana", "Ben", "Cat"]);
+    apps[0]
+        .s
+        .actions
+        .push(Action::Other(sketch_it::ops::START.into()));
+    all_until(&mut apps, "the first turn", |a| {
+        a.iter().all(|x| turn(x) == (Turn::Drawing, 1))
+    });
+    apps[0]
+        .s
+        .actions
+        .push(Action::Other(sketch_it::ops::LEAVE.into()));
+    apps[0].tick();
+    let _gone = apps.remove(0);
+    all_until(&mut apps, "the next turn, from a new host", |a| {
+        a.iter().all(|x| turn(x) == (Turn::Drawing, 2))
+            && a.iter().filter(|x| x.e.sketch_it.game.is_some()).count() == 1
+            && a.iter().filter(|x| x.s.sketch_it.word.is_some()).count() == 1
+    });
+    // (and it's played on: whoever guesses gets their points on both)
+    let i = apps
+        .iter()
+        .position(|x| x.s.sketch_it.word.is_some())
+        .unwrap();
+    let word = apps[i].s.sketch_it.word.clone().unwrap();
+    guess(&mut apps[1 - i], &word);
+    let name = ["Ben", "Cat"][1 - i];
+    all_until(&mut apps, "the points", |a| {
+        a.iter().all(|x| points(x, name) == 500)
+    });
+}

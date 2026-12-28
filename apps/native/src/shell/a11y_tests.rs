@@ -101,6 +101,20 @@ fn screens() -> Vec<(String, State)> {
             crate::shell::together_start::show(s);
             s.together.start.step = crate::shell::together_start::Step::Join;
         }),
+        ("live collaboration: sketch it", |s| {
+            s.home.shown = true;
+            crate::shell::together_start::show(s);
+            s.together.start.step = crate::shell::together_start::Step::SketchIt;
+        }),
+        ("sketch it: lobby", |s| {
+            crate::shell::sketch_it_ui::pretend(s, "lobby")
+        }),
+        ("sketch it: guessing", |s| {
+            crate::shell::sketch_it_ui::pretend(s, "guess")
+        }),
+        ("sketch it: over", |s| {
+            crate::shell::sketch_it_ui::pretend(s, "over")
+        }),
         ("about", |s| s.dialogs.about.open = true),
         (
             "project settings",
