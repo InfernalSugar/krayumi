@@ -494,7 +494,9 @@ pub fn grade_round(
         } else {
             enough
         };
-        out.score = out_of_ten(line_confidence.unwrap_or(0.0) * enough);
+        let steady = line_confidence.unwrap_or(0.0);
+        out.score = out_of_ten(steady * enough);
+        (out.tips, out.praise) = tell::blind(steady, enough);
         return out;
     }
     if is_picture(&ideal) && drill.kind == "reference" {

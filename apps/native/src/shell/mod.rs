@@ -761,6 +761,21 @@ pub fn screen_state(name: &str) -> Option<State> {
             }
             s
         }
+        // a drill's round scored, with Show me where: drill-two-point-boxes…
+        n if n.starts_with("drill-") => {
+            let mut s = State::demo();
+            s.settings = settings;
+            s.sheet.demo = false;
+            (s.frame, s.onion) = (0, false);
+            (s.view.doc_w, s.view.doc_h) = (engine::drills::W, engine::drills::H);
+            s.workspace = crate::state::Workspace::Draw;
+            s.actions.push(crate::state::Action::Other(format!(
+                "{}{}",
+                engine::drills::SAMPLE,
+                &n[6..]
+            )));
+            s
+        }
         // a game's moments: game-lobby, game-battle-vote, game-spy-over…
         n if n.starts_with("game-") => {
             let mut s = State::demo();
@@ -2238,7 +2253,8 @@ pub fn render_png(
                 if n.starts_with("Normal map") || n.starts_with("Record")
                     || n.starts_with("Particles")
                     || n.starts_with("Webtoon")
-                    || n.starts_with("Print"))
+                    || n.starts_with("Print")
+                    || n.starts_with(engine::drills::SAMPLE))
         })
         .cloned()
         .collect();

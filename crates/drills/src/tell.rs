@@ -30,16 +30,17 @@ fn tip(cost: f64, title: &str, text: String, lesson: &str) -> Tip {
     }
 }
 
-const PLACES: [&str; 9] = [
-    "top left",
-    "top",
-    "top right",
-    "left side",
-    "middle",
-    "right side",
-    "bottom left",
-    "bottom",
-    "bottom right",
+/// Where, as in "most of it …"; and as in "the … is out".
+const PLACES: [(&str, &str); 9] = [
+    ("at the top left", "top left"),
+    ("at the top", "top"),
+    ("at the top right", "top right"),
+    ("on the left", "left side"),
+    ("in the middle", "middle"),
+    ("on the right", "right side"),
+    ("at the bottom left", "bottom left"),
+    ("at the bottom", "bottom"),
+    ("at the bottom right", "bottom right"),
 ];
 
 /// "too far right", "too low", "too far left and too high".
@@ -97,10 +98,9 @@ pub fn lines(l: &Lines, page: f64, loose: f64, by_eye: bool) -> Vec<Tip> {
             a.missing * 2.2,
             "Some of it isn't there",
             format!(
-                "About {} of the lines are missing or too far off to tell, most of them at the \
-                 {}. Check your drawing against the target part by part before you finish.",
+                "About {} of the lines are missing or too far off to tell, most of them {}. Check your drawing against the target part by part before you finish.",
                 percent(a.missing),
-                PLACES[z]
+                PLACES[z].0
             ),
             "checking-as-you-go",
         ));
@@ -110,10 +110,9 @@ pub fn lines(l: &Lines, page: f64, loose: f64, by_eye: bool) -> Vec<Tip> {
             a.extra * 1.3,
             "Lines that don't belong",
             format!(
-                "About {} of what you drew is nowhere near anything in the target, most of it at \
-                 the {}. Ghost each line first, then draw it once.",
+                "About {} of what you drew is nowhere near anything in the target, most of it {}. Ghost each line first, then draw it once.",
                 percent(a.extra),
-                PLACES[a.extra_at]
+                PLACES[a.extra_at].0
             ),
             "one-confident-stroke",
         ));
@@ -176,11 +175,11 @@ pub fn lines(l: &Lines, page: f64, loose: f64, by_eye: bool) -> Vec<Tip> {
     {
         out.push(tip(
             cost(by) * 0.8,
-            &format!("The {} is out", PLACES[i]),
+            &format!("The {} is out", PLACES[i].1),
             format!(
-                "At the {}, your lines are about {} {}. Look at the gaps round that part, not \
+                "Your lines {} are about {} {}. Look at the gaps round that part, not \
                  only at the part itself.",
-                PLACES[i],
+                PLACES[i].0,
                 px(by / page),
                 which_way(a.zones[i].by)
             ),
@@ -405,6 +404,45 @@ pub fn line(l: &LineMetrics, tapered: bool) -> Told {
     worst(out, praise)
 }
 
+/// It isn't a drawing of what was asked for at all.
+pub fn not_it() -> Tip {
+    tip(
+        1.0,
+        "This doesn't look like the picture",
+        "The lines don't follow the picture's. Find its biggest shape, draw only that, and hold \
+         the two side by side before you add anything."
+            .into(),
+        "seeing-the-whole-subject",
+    )
+}
+
+/// A blind contour: only how steady the hand is, and whether there's a contour at all.
+pub fn blind(steady: f64, enough: f64) -> Told {
+    let mut out = Vec::new();
+    if enough < 0.9 {
+        out.push(tip(
+            1.0 - enough,
+            "Keep going round",
+            "That's only part of the edge. Don't lift until you've been all the way round, \
+             however odd it feels: nobody expects it to look like the picture."
+                .into(),
+            "draw-what-you-see",
+        ));
+    }
+    if steady < 0.75 {
+        out.push(tip(
+            1.0 - steady,
+            "A nervous line",
+            "The line jumps about. Let the pen move as slowly as your eyes do along the edge, \
+             at one even speed."
+                .into(),
+            "overlap-and-contour",
+        ));
+    }
+    let praise = (steady >= 0.85).then(|| "A calm, steady line.".into());
+    worst(out, praise)
+}
+
 /// The two that cost the most, and the praise.
 pub fn worst(mut tips: Vec<Tip>, praise: Option<String>) -> Told {
     tips.sort_by(|a, b| b.cost.total_cmp(&a.cost));
@@ -606,6 +644,62 @@ mod tests {
         let (two, _) = told(false, |k, p| (k != 3).then(|| pt(p.x + 7.0, p.y)));
         assert_eq!(two[0].title, "Some of it isn't there", "{two:?}");
         assert_eq!(two[1].title, "All of it is out of place", "{two:?}");
+    }
+
+    /// A line drill's tips are about the line (straight, on the dots, the taper), never the
+    /// picture-matching ones about proportions; a mouse's flat pressure is said so.
+    #[test]
+    fn a_line_rounds_tips_are_about_the_line() {
+        use crate::score::{LineMetrics, Taper};
+        let wobbly = LineMetrics {
+            straightness: 0.07,
+            endpoint_error: Some(0.15),
+            angle_error: None,
+            taper: None,
+            score: 0.3,
+        };
+        let (tips, praise) = line(&wobbly, true);
+        let titles: Vec<&str> = tips.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(tips.len(), 2, "{titles:?}");
+        assert!(titles.contains(&"Not quite straight"), "{titles:?}");
+        assert!(praise.is_none());
+        // a mouse on a line-weight round: told why the taper can't count
+        let mouse = LineMetrics {
+            straightness: 0.005,
+            endpoint_error: Some(0.01),
+            angle_error: None,
+            taper: None,
+            score: 0.9,
+        };
+        let (tips, _) = line(&mouse, true);
+        assert_eq!(tips[0].title, "No pen pressure read");
+        // a clean tapered line: praise, no tips
+        let clean = LineMetrics {
+            taper: Some(Taper {
+                drop: 0.7,
+                steadiness: 0.95,
+                score: 0.95,
+            }),
+            ..mouse
+        };
+        let (tips, praise) = line(&clean, true);
+        assert!(
+            tips.is_empty(),
+            "{:?}",
+            tips.iter().map(|t| &t.title).collect::<Vec<_>>()
+        );
+        assert!(praise.is_some_and(|p| p.contains("tapering")));
+        // an angle round off by 12°
+        let angled = LineMetrics {
+            straightness: 0.005,
+            endpoint_error: None,
+            angle_error: Some(12.0),
+            taper: None,
+            score: 0.5,
+        };
+        let (tips, _) = line(&angled, false);
+        assert_eq!(tips[0].title, "The angle is off");
+        assert!(tips[0].text.contains("12°"));
     }
 
     #[test]

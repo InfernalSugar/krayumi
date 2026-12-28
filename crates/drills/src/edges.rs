@@ -54,12 +54,51 @@ fn num(tag: &str, name: &str) -> Option<f64> {
     attr(tag, name)?.parse().ok()
 }
 
-/// An SVG path's points: M, L, C (as pieces) and Z, absolute, as the targets write them.
+/// A circle's arc from `a` to `b` (SVG's `A`), as points after `a`.
+fn arc(a: Pt, b: Pt, r: f64, large: bool, sweep: bool) -> Vec<Pt> {
+    let half = dist(a, b) / 2.0;
+    let r = r.max(half).max(1e-6);
+    let up = (r * r - half * half).max(0.0).sqrt() * if large == sweep { -1.0 } else { 1.0 };
+    let d = dist(a, b).max(1e-9);
+    let c = pt(
+        (a.x + b.x) / 2.0 - (b.y - a.y) / d * up,
+        (a.y + b.y) / 2.0 + (b.x - a.x) / d * up,
+    );
+    let from = (a.y - c.y).atan2(a.x - c.x);
+    let mut turn = (b.y - c.y).atan2(b.x - c.x) - from;
+    let whole = std::f64::consts::TAU;
+    if sweep && turn < 0.0 {
+        turn += whole;
+    } else if !sweep && turn > 0.0 {
+        turn -= whole;
+    }
+    (1..=32)
+        .map(|k| {
+            let t = from + turn * k as f64 / 32.0;
+            pt(c.x + r * t.cos(), c.y + r * t.sin())
+        })
+        .collect()
+}
+
+/// An SVG path's points: M, L, C, Q and A (as pieces) and Z, absolute, as the targets write
+/// them.
 fn path_points(d: &str) -> Vec<Vec<Pt>> {
     let mut out: Vec<Vec<Pt>> = Vec::new();
     let mut nums: Vec<f64> = Vec::new();
     let mut cmd = ' ';
     let flush = |cmd: char, nums: &mut Vec<f64>, out: &mut Vec<Vec<Pt>>| {
+        if cmd == 'A' {
+            // (rx ry turn large sweep x y; circles', the only ones there are)
+            for c in nums.as_chunks::<7>().0 {
+                if let Some(l) = out.last_mut()
+                    && let Some(&from) = l.last()
+                {
+                    l.extend(arc(from, pt(c[5], c[6]), c[0], c[3] != 0.0, c[4] != 0.0));
+                }
+            }
+            nums.clear();
+            return;
+        }
         let p: Vec<Pt> = nums
             .as_chunks::<2>()
             .0
@@ -85,6 +124,22 @@ fn path_points(d: &str) -> Vec<Vec<Pt>> {
                             l.push(pt(
                                 w[0] * a.x + w[1] * c[0].x + w[2] * c[1].x + w[3] * c[2].x,
                                 w[0] * a.y + w[1] * c[0].y + w[2] * c[1].y + w[3] * c[2].y,
+                            ));
+                        }
+                    }
+                }
+            }
+            'Q' => {
+                if let Some(l) = out.last_mut() {
+                    for c in p.as_chunks::<2>().0 {
+                        let a = *l.last().unwrap_or(&c[0]);
+                        for k in 1..=16 {
+                            let t = k as f64 / 16.0;
+                            let u = 1.0 - t;
+                            let w = [u * u, 2.0 * u * t, t * t];
+                            l.push(pt(
+                                w[0] * a.x + w[1] * c[0].x + w[2] * c[1].x,
+                                w[0] * a.y + w[1] * c[0].y + w[2] * c[1].y,
                             ));
                         }
                     }
@@ -452,4 +507,30 @@ pub fn measure(
         // (a little stray ink is a slip; half the drawing somewhere else isn't the drawing)
         score: sum.score / weight * fade(extra, 0.05, 0.6),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every curve the targets use is followed, not skipped.
+    #[test]
+    fn paths_are_read_with_their_curves() {
+        let on = |d: &str| {
+            let svg = format!(r##"<path d="{d}" fill="none" stroke="#111"/>"##);
+            let l = lines_of(&svg);
+            let all: Vec<Pt> = l.into_iter().flatten().collect();
+            move |x: f64, y: f64| all.iter().map(|p| dist(*p, pt(x, y))).fold(1e9, f64::min)
+        };
+        let q = on("M0 0 Q50 100 100 0 L200 0");
+        assert!(q(50.0, 50.0) < 3.0 && q(200.0, 0.0) < 1.0);
+        // half a circle, each way round
+        let a = on("M0 0 A50 50 0 0 1 100 0");
+        assert!(a(50.0, -50.0) < 3.0, "{}", a(50.0, -50.0));
+        let a = on("M0 0 A50 50 0 0 0 100 0");
+        assert!(a(50.0, 50.0) < 3.0, "{}", a(50.0, 50.0));
+        // three quarters of one
+        let a = on("M0 0 A50 50 0 1 1 50 50");
+        assert!(a(50.0, -50.0) < 3.0 && a(100.0, 0.0) < 3.0);
+    }
 }

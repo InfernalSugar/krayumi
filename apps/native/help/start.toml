@@ -577,14 +577,15 @@ where = [
 about = [
   "The Drills window lists every drill by skill (line confidence, proportions, placement, outlines, big shapes, light and dark) with the anime drills under Anime, and your last score for each.",
   "A drill opens in a new tab of its own, so your project isn't touched: an 800 × 600 canvas with the drill's guide marks on a locked layer at the top and Your drawing under it. The card beside the canvas shows the target, the steps and the round. There's no hurry: turn on Timed rounds in the Drills window if you want a clock.",
-  "Done scores the round out of 10. Squares, boxes, circles and curves are scored on their lines: how near they are to where they should be, how steady, whether the corners meet, and whether they're all there. Light and dark drills are scored on their greys, however you put them there: hatching, scribbles or the Fill tool. Up to three tips say what to fix, with the lesson each one links to. Blind drills hide your lines until the round ends: they're about looking, and score only how steady your lines are.",
+  "Done scores the round out of 10, on one scale for every drill: how far your lines are from where they should be. About 4 px off is a 9, 8 px a 7 or 8, 16 px a 5 or 6 (on the drill's 800 × 600 page). Boxes, circles and curves also count how steady the lines are and whether the corners meet. Drills with marks on the canvas want it drawn on them; without marks, where it is and how big is free, but its proportions aren't. Light and dark drills are scored on their greys and where each one ends, however you put them there: hatching, scribbles or the Fill tool. Blind drills score only how steady your lines are.",
+  "Show me where colours your drawing after each round: green lines are in their place, orange ones a little off, red ones off, and blue shows where something's missing. Thin blue lines are where they should have been. In light and dark drills, blue is too light and red too dark. The tips under the score say the same in words: what's off, where, which way and by how much, with the lesson that helps. The same scorer is used for real pictures, courses and the Memory game.",
   "After the last round the card shows your average, kept with your results; Again plays a fresh set of targets, Other drills goes back to the list.",
 ]
 how = [
   "Help › Drills and lessons….",
   "Click Start beside a drill.",
   "Copy the target in the card onto the canvas, then click Done: score it.",
-  "Read the tips, then Next round.",
+  "Look at the colours on your drawing and read the tips, then Next round. Hide where puts the colours away.",
 ]
 uses = [
   "A ten-minute warm-up before drawing.",
@@ -596,7 +597,7 @@ notes = [
 ]
 tips = [
   "Play the same drill several days running and watch your last score.",
-  "Use the drill's own brush: the grader expects lines that weight.",
+  "Any brush will do: a light pencil counts as much as a black pen.",
 ]
 practice = "Play a round of any drill and score it."
 related = [

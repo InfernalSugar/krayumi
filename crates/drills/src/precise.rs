@@ -495,6 +495,28 @@ fn matched(a: &[Bit], b: &[Bit], r: &Rules) -> Vec<(f64, Option<Pt>)> {
         .collect()
 }
 
+/// A line drawn is one of the lines asked for, not two: where the nearest one to something
+/// asked for is plainly another's (much nearer that), this one isn't there. (A leg left out
+/// isn't there because the other leg is close by.)
+fn borrowed(asked: &[Bit], m: &mut [(f64, Option<Pt>)], drawn: &[Bit], back: &[(f64, Option<Pt>)]) {
+    let key = |p: Pt| ((p.x * 16.0).round() as i64, (p.y * 16.0).round() as i64);
+    let own: std::collections::HashMap<(i64, i64), Pt> = drawn
+        .iter()
+        .zip(back)
+        .filter_map(|(b, (_, to))| Some((key(b.p), (*to)?)))
+        .collect();
+    for (x, m) in asked.iter().zip(m) {
+        let Some(at) = m.1 else { continue };
+        let Some(its) = own.get(&key(at)) else {
+            continue;
+        };
+        let (here, there) = (dist(x.p, at), dist(*its, at));
+        if here > 7.0 && there < 0.5 * here && dist(x.p, *its) > 7.0 {
+            m.0 *= 0.25;
+        }
+    }
+}
+
 /// What `a`'s bits are worth together, 0 to 1: by how much line, and as much by where on the
 /// page (an eye's as much of a face as a stretch of jaw); with `parts`, a little by each part
 /// of its own too (a fish without its eye has lost hardly any line).
@@ -633,7 +655,24 @@ fn about(
     for (i, row) in ms.iter_mut().enumerate() {
         row[i] += 0.02 * all;
     }
-    let [bx, by, sx, sy] = solve(ms, vs);
+    let [mut bx, mut by, mut sx, mut sy] = solve(ms, vs);
+    // (only if that's what's wrong: one part far out pulls the whole with it, and it's that
+    // part that wants telling)
+    let (mut before, mut after) = (0.0, 0.0);
+    for (b, (v, to)) in theirs.iter().zip(m) {
+        let (Some(to), true) = (to, *v >= GONE) else {
+            continue;
+        };
+        let n = across(b);
+        let d = n.0 * (to.x - b.p.x) + n.1 * (to.y - b.p.y);
+        let whole = n.0 * (bx + sx * (b.p.x - c.x) / (w / 2.0))
+            + n.1 * (by + sy * (b.p.y - c.y) / (h / 2.0));
+        before += b.weight * d * d;
+        after += b.weight * (d - whole).powi(2);
+    }
+    if after > 0.45 * before {
+        (bx, by, sx, sy) = (0.0, 0.0, 0.0, 0.0);
+    }
     out.by = (bx, by);
     (out.wide, out.tall) = (sx / (w / 2.0), sy / (h / 2.0));
     // each part, with that put right
@@ -755,7 +794,10 @@ fn compare(mine: &[Bit], asked: &Asked, r: &Rules) -> Option<Lines> {
             }
         }
     }
-    let there_m = matched(&b, &a, r);
+    let mut there_m = matched(&b, &a, r);
+    if asked.allowed.is_none() {
+        borrowed(&b, &mut there_m, &a, &back);
+    }
     let (right, there) = (together(&a, &back, false), together(&b, &there_m, true));
     let (mut off, mut n) = (0.0, 0.0);
     for (x, (v, to)) in b.iter().zip(&there_m) {

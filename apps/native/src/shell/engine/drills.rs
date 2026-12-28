@@ -26,6 +26,8 @@ pub const OPEN: &str = "Drills and lessons…";
 /// stop, close the list.
 pub const START: &str = "Drills: start ";
 pub const DONE: &str = "Drills: done";
+/// a scored round's mistakes on the drawing, shown or not
+pub const WHERE: &str = "Drills: show me where";
 pub const NEXT: &str = "Drills: next";
 pub const AGAIN: &str = "Drills: again";
 pub const STOP: &str = "Drills: stop";
@@ -140,6 +142,8 @@ pub struct Session {
     /// the last round's tips, and praise
     pub tips: Vec<Tip>,
     pub praise: Option<String>,
+    /// where the last round's drawing is off (Show me where)
+    pub shown: Option<Arc<drills::precise::Shown>>,
     /// the canvas to be fitted beside the card (a new round)
     pub fit: bool,
     /// its rounds have a time limit (Settings; a picture session's own time always counts)
@@ -235,6 +239,8 @@ pub struct DrillsUi {
     pub pending: Option<String>,
     pub asked_new: bool,
     pub session: Option<Session>,
+    /// Show me where is off (it's on unless turned off)
+    pub hide_where: bool,
     /// your results, read once
     pub results: Option<Vec<DrillResult>>,
     /// rounds scored (for practice)
@@ -551,6 +557,7 @@ pub fn begin(e: &mut Engine, s: &mut State, id: &str, seed: u32) {
         started: Instant::now(),
         tips: Vec::new(),
         praise: None,
+        shown: None,
         fit: true,
         timer: s.settings.drill_timer,
         warmup: plan.map(|plan| WarmRun {
@@ -662,6 +669,7 @@ fn setup_round(e: &mut Engine, s: &mut State) {
     ss.phase = Phase::Drawing;
     ss.tips.clear();
     ss.praise = None;
+    ss.shown = None;
     ss.fit = true;
     ss.started = Instant::now();
     ss.log_from = e.strokelog.strokes().count();
@@ -747,6 +755,70 @@ fn round_strokes(e: &Engine, ss: &Session) -> Vec<grader::Stroke> {
         .collect()
 }
 
+/// For screenshots and checks: a round of a drill drawn, not too well, and scored
+/// ([`SAMPLE`] + its id).
+pub const SAMPLE: &str = "Drills: sample ";
+pub fn sample(e: &mut Engine, s: &mut State, id: &str) {
+    begin(e, s, id, 42);
+    e.tick(s, Instant::now());
+    let Some(ss) = &s.drills.session else { return };
+    let (answer, layer) = (ss.target.answer.clone(), ss.draw_layer);
+    let lines = drills::edges::lines_of(&answer);
+    if lines.is_empty() || drills::drill(id).is_some_and(|d| d.kind == "values") {
+        // (shapes: a little to the side, and paler)
+        let Some(px) = drills::render::rasterize(&answer, W, H) else {
+            return;
+        };
+        let mut out = px.clone();
+        for (i, p) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let (x, y) = (i % W as usize, i / W as usize);
+            let from = (y * W as usize + x.saturating_sub(9)) * 4;
+            for (c, v) in p[..3].iter_mut().zip(&px[from..from + 3]) {
+                *c = if x > 420 { v.saturating_add(45) } else { *v };
+            }
+        }
+        put(e, layer, &out);
+    }
+    for (k, l) in lines
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| lines.len() < 4 || k % 6 != 4)
+    {
+        let mut pts = Vec::new();
+        for w in l.windows(2) {
+            let n = ((w[1].x - w[0].x).hypot(w[1].y - w[0].y) / 5.0)
+                .ceil()
+                .max(1.0) as usize;
+            for i in 0..=n {
+                let t = i as f64 / n as f64;
+                let (x, y) = (
+                    w[0].x + (w[1].x - w[0].x) * t,
+                    w[0].y + (w[1].y - w[0].y) * t,
+                );
+                let off = if x > 420.0 { 11.0 } else { 2.0 };
+                pts.push((
+                    x + off * (0.6 + 0.6 * (y / 70.0 + k as f64).sin()),
+                    y + off * (0.5 * (x / 60.0).cos()),
+                ));
+            }
+        }
+        let at = |i: usize| super::Sample {
+            x: pts[i].0 as f32,
+            y: pts[i].1 as f32,
+            pressure: 0.6,
+            tilt: (0.0, 0.0),
+            ms: i as u32 * 8,
+        };
+        e.pointer(s, super::Phase::Down, at(0));
+        for i in 1..pts.len() {
+            e.pointer(s, super::Phase::Move, at(i));
+        }
+        e.pointer(s, super::Phase::Up, at(pts.len() - 1));
+        e.tick(s, Instant::now());
+    }
+    done(e, s);
+}
+
 /// Scores the round: the drawing layer on white against the target's answer.
 pub fn done(e: &mut Engine, s: &mut State) {
     super::frames::catch_up(e, s);
@@ -761,19 +833,15 @@ pub fn done(e: &mut Engine, s: &mut State) {
         let rgba = e.painter.layer_rgba(ss.draw_layer);
         let drawing = drills::score::to_gray(&rgba);
         let strokes = round_strokes(e, ss);
-        let graded = pictures::grade(
-            &drawing,
-            pic,
-            strokes,
-            p.sketch(),
-            ss.seed.wrapping_add(ss.round),
-        );
-        let (score, tips, praise) = match graded {
-            Some((score, f)) => {
-                let (tips, praise) = tips_of(f);
-                (score, tips, praise)
-            }
-            None => (1.0, nothing_drawn(), None),
+        let graded = pictures::grade(&drawing, pic, strokes, p.sketch());
+        let (score, tips, praise, shown) = match graded {
+            Some(g) => (
+                g.score,
+                g.tips.into_iter().map(Tip::from).collect(),
+                g.praise,
+                Some(Arc::new(g.shown)),
+            ),
+            None => (1.0, nothing_drawn(), None, None),
         };
         let Some(ss) = s.drills.session.as_mut() else {
             return;
@@ -781,6 +849,7 @@ pub fn done(e: &mut Engine, s: &mut State) {
         ss.scores.push(score);
         ss.tips = tips;
         ss.praise = praise;
+        ss.shown = shown;
         ss.phase = Phase::Scored;
         s.drills.rounds_done += 1;
         s.drills.picture_rounds += 1;
@@ -802,33 +871,12 @@ pub fn done(e: &mut Engine, s: &mut State) {
     let r = drills::score::grade_round(
         d, W as usize, H as usize, &drawing, &answer, &strokes, &ss.target,
     );
-    // (a line drill: tips about the line itself, never the picture-matching ones about
-    // proportions or missing parts, which mean nothing for one stroke)
-    let line_tips = r
-        .line
-        .as_ref()
-        .filter(|_| r.grade.is_some())
-        .map(|l| line_feedback(l, ss.target.taper.is_some()));
-    let line_tips = line_tips.or_else(|| r.edges.as_ref().map(edge_feedback));
-    let (tips, praise) = match (&r.grade, line_tips) {
-        (_, Some(t)) => t,
-        (Some(g), None) => {
-            let pairs: Vec<(String, f32)> = g
-                .measurements
-                .iter()
-                .map(|m| (m.name.clone(), m.value))
-                .collect();
-            let f = feedback::feedback_for(
-                feedback::Library::builtin(),
-                &pairs,
-                "fundamentals",
-                "finished",
-                ss.seed.wrapping_add(ss.round),
-            );
-            tips_of(f)
-        }
-        (None, None) => (nothing_drawn(), None),
+    let tips = if r.grade.is_none() {
+        nothing_drawn()
+    } else {
+        r.tips.into_iter().map(Tip::from).collect()
     };
+    let (praise, shown) = (r.praise, Some(Arc::new(r.shown)));
     let dl = ss.draw_layer;
     let blind = d.blind;
     let Some(ss) = s.drills.session.as_mut() else {
@@ -837,6 +885,7 @@ pub fn done(e: &mut Engine, s: &mut State) {
     ss.scores.push(r.score);
     ss.tips = tips;
     ss.praise = praise;
+    ss.shown = shown;
     ss.phase = Phase::Scored;
     s.drills.rounds_done += 1;
     if on_picture {
@@ -848,19 +897,14 @@ pub fn done(e: &mut Engine, s: &mut State) {
     }
 }
 
-/// The feedback's fixes as tips, and its praise.
-fn tips_of(f: feedback::Feedback) -> (Vec<Tip>, Option<String>) {
-    (
-        f.fixes
-            .into_iter()
-            .map(|i| Tip {
-                title: i.title,
-                text: i.text,
-                lesson: i.lesson,
-            })
-            .collect(),
-        f.praise.map(|p| p.text),
-    )
+impl From<drills::tell::Tip> for Tip {
+    fn from(t: drills::tell::Tip) -> Tip {
+        Tip {
+            title: t.title,
+            text: t.text,
+            lesson: Some(t.lesson),
+        }
+    }
 }
 
 fn nothing_drawn() -> Vec<Tip> {
@@ -869,231 +913,6 @@ fn nothing_drawn() -> Vec<Tip> {
         text: "Draw on the canvas, then press Done.".into(),
         lesson: None,
     }]
-}
-
-/// A line drill's tips, from its line's measures: how straight, whether it landed on the
-/// dots, its angle, its taper (`tapered`: a line-weight round). The two that matter most,
-/// and praise when it's clean.
-pub(crate) fn line_feedback(
-    l: &drills::score::LineMetrics,
-    tapered: bool,
-) -> (Vec<Tip>, Option<String>) {
-    let mut tips: Vec<(f64, Tip)> = Vec::new();
-    let tip = |title: &str, text: String, lesson: &str| Tip {
-        title: title.into(),
-        text,
-        lesson: Some(lesson.into()),
-    };
-    // (how far off each is, 0 good to 1 bad: the worst first)
-    let bad = |v: f64, good: f64, worst: f64| ((v - good) / (worst - good)).clamp(0.0, 1.0);
-    let wobble = bad(l.straightness, 0.015, 0.08);
-    if wobble > 0.0 {
-        tips.push((
-            wobble,
-            tip(
-                "Not quite straight",
-                format!(
-                    "The line bends away from straight by about {}% of its length. Ghost the \
-                     motion a few times over the paper, then draw in one quick stroke from \
-                     the shoulder: slow lines wobble.",
-                    (l.straightness * 100.0).round().max(1.0)
-                ),
-                "one-confident-stroke",
-            ),
-        ));
-    }
-    if let Some(e) = l.endpoint_error {
-        let off = bad(e, 0.03, 0.22);
-        if off > 0.0 {
-            tips.push((
-                off,
-                tip(
-                    "Missed the dots",
-                    format!(
-                        "Your ends landed about {}% of the line's length from the dots. Start \
-                         with the pen right on the first dot and keep your eye on the second \
-                         while you draw, not on the pen.",
-                        (e * 100.0).round().max(1.0)
-                    ),
-                    "one-confident-stroke",
-                ),
-            ));
-        }
-    }
-    if let Some(a) = l.angle_error {
-        let off = bad(a, 2.0, 20.0);
-        if off > 0.0 {
-            tips.push((
-                off,
-                tip(
-                    "The angle is off",
-                    format!(
-                        "About {}° away from the reference's angle. Compare the line with a \
-                         true vertical or horizontal first, say how far it leans, then copy \
-                         that lean.",
-                        a.round().max(1.0)
-                    ),
-                    "measuring-with-units",
-                ),
-            ));
-        }
-    }
-    if tapered {
-        match l.taper {
-            None => tips.push((
-                0.5,
-                tip(
-                    "No pen pressure read",
-                    "Line weight comes from pressing harder and lighter, which only a pen \
-                     with pressure can do. With a mouse only how straight the line is and \
-                     where it lands count."
-                        .into(),
-                    "line-weight",
-                ),
-            )),
-            Some(t) => {
-                let flat = bad(-t.drop, -0.6, -0.05);
-                if flat > 0.0 {
-                    tips.push((
-                        flat,
-                        tip(
-                            "Not much taper",
-                            "The line is nearly as thick at the end as at the start. Press \
-                             firmly on the big dot, then lift off steadily as you travel so \
-                             it ends thin at the small ring."
-                                .into(),
-                            "line-weight",
-                        ),
-                    ));
-                }
-                let shaky = (1.0 - t.steadiness).clamp(0.0, 1.0);
-                if shaky > 0.35 {
-                    tips.push((
-                        shaky * 0.8,
-                        tip(
-                            "The thickness jumps",
-                            "The weight goes thick and thin again along the way. Ease off \
-                             in one smooth movement instead of in steps."
-                                .into(),
-                            "line-weight",
-                        ),
-                    ));
-                }
-            }
-        }
-    }
-    tips.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let praise = if tips.is_empty() {
-        Some(if tapered {
-            "Clean line: straight, on the dots, and tapering nicely.".to_string()
-        } else {
-            "Clean line: straight and on target.".to_string()
-        })
-    } else if wobble == 0.0 {
-        Some("Lovely straight line.".to_string())
-    } else {
-        None
-    };
-    (tips.into_iter().take(2).map(|t| t.1).collect(), praise)
-}
-
-/// The tips for a drawing of several lines (squares, boxes, circles, curves): what cost it
-/// the most, the two worst; praise when they're clean.
-pub(crate) fn edge_feedback(m: &drills::edges::EdgeMetrics) -> (Vec<Tip>, Option<String>) {
-    let tip = |title: &str, text: String, lesson: &str| Tip {
-        title: title.into(),
-        text,
-        lesson: Some(lesson.into()),
-    };
-    let mut tips: Vec<(f64, Tip)> = Vec::new();
-    let missing = 1.0 - m.coverage;
-    if missing > 0.12 {
-        tips.push((
-            missing * 1.5,
-            tip(
-                "Some of it isn't there",
-                format!(
-                    "About {}% of the lines are missing, or too far off to tell. Check your \
-                     drawing against the target line by line before you press Done.",
-                    (missing * 100.0).round()
-                ),
-                "measuring-with-units",
-            ),
-        ));
-    }
-    if m.extra > 0.12 {
-        tips.push((
-            m.extra,
-            tip(
-                "Lines that don't belong",
-                "Some of what you drew is nowhere near the target. Ghost each line first, \
-                 then draw it once, instead of searching for it on the paper."
-                    .into(),
-                "one-confident-stroke",
-            ),
-        ));
-    }
-    if m.doubled > 0.2 {
-        tips.push((
-            m.doubled,
-            tip(
-                "Drawn more than once",
-                "You went over some lines again. One line, even a wrong one, teaches your arm \
-                 more than three beside each other: ghost it, draw it once, leave it."
-                    .into(),
-                "one-confident-stroke",
-            ),
-        ));
-    }
-    if m.steadiness < 0.75 {
-        tips.push((
-            1.0 - m.steadiness,
-            tip(
-                "Shaky lines",
-                "The lines wobble along the way. Ghost each one a few times over the paper, \
-                 then draw it in one quick stroke from the shoulder: slow lines shake."
-                    .into(),
-                "one-confident-stroke",
-            ),
-        ));
-    }
-    if m.accuracy < 0.75 {
-        tips.push((
-            1.0 - m.accuracy,
-            tip(
-                "Off the mark",
-                format!(
-                    "Your lines are about {} px from where they should be, on average. Aim \
-                     for the next corner with your eyes, not at the tip of the pen.",
-                    m.off_px.round().max(1.0)
-                ),
-                "measuring-with-units",
-            ),
-        ));
-    }
-    if m.ends < 0.75 {
-        tips.push((
-            (1.0 - m.ends) * 0.8,
-            tip(
-                "Open corners",
-                "Some lines stop short of their corners, or miss them. Start right on one dot \
-                 and don't lift until you're on the next."
-                    .into(),
-                "one-confident-stroke",
-            ),
-        ));
-    }
-    tips.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let praise = if tips.is_empty() {
-        Some("Clean, steady lines, right where they should be.".to_string())
-    } else if m.steadiness >= 0.85 {
-        Some("Steady, confident lines.".to_string())
-    } else if m.accuracy >= 0.85 {
-        Some("Everything's in the right place.".to_string())
-    } else {
-        None
-    };
-    (tips.into_iter().take(2).map(|t| t.1).collect(), praise)
 }
 
 /// The next round, or the summary after the last.
@@ -1226,6 +1045,8 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
             }
         }
         DONE => done(e, s),
+        n if n.starts_with(SAMPLE) => sample(e, s, n[SAMPLE.len()..].trim()),
+        WHERE => s.drills.hide_where = !s.drills.hide_where,
         NEXT => next(e, s),
         AGAIN => {
             if let Some(ss) = s.drills.session.as_mut() {
@@ -1360,61 +1181,6 @@ pub fn act(e: &mut Engine, s: &mut State, name: &str) -> bool {
 mod tests {
     use super::*;
 
-    /// A line drill's tips are about the line (straight, on the dots, the taper), never the
-    /// picture-matching ones about proportions; a mouse's flat pressure is said so.
-    #[test]
-    fn a_line_rounds_tips_are_about_the_line() {
-        use drills::score::{LineMetrics, Taper};
-        let wobbly = LineMetrics {
-            straightness: 0.07,
-            endpoint_error: Some(0.15),
-            angle_error: None,
-            taper: None,
-            score: 0.3,
-        };
-        let (tips, praise) = line_feedback(&wobbly, true);
-        let titles: Vec<&str> = tips.iter().map(|t| t.title.as_str()).collect();
-        assert_eq!(tips.len(), 2, "{titles:?}");
-        assert!(titles.contains(&"Not quite straight"), "{titles:?}");
-        assert!(praise.is_none());
-        // a mouse on a line-weight round: told why the taper can't count
-        let mouse = LineMetrics {
-            straightness: 0.005,
-            endpoint_error: Some(0.01),
-            angle_error: None,
-            taper: None,
-            score: 0.9,
-        };
-        let (tips, _) = line_feedback(&mouse, true);
-        assert_eq!(tips[0].title, "No pen pressure read");
-        // a clean tapered line: praise, no tips
-        let clean = LineMetrics {
-            taper: Some(Taper {
-                drop: 0.7,
-                steadiness: 0.95,
-                score: 0.95,
-            }),
-            ..mouse
-        };
-        let (tips, praise) = line_feedback(&clean, true);
-        assert!(
-            tips.is_empty(),
-            "{:?}",
-            tips.iter().map(|t| &t.title).collect::<Vec<_>>()
-        );
-        assert!(praise.is_some_and(|p| p.contains("tapering")));
-        // an angle round off by 12°
-        let angled = LineMetrics {
-            straightness: 0.005,
-            endpoint_error: None,
-            angle_error: Some(12.0),
-            taper: None,
-            score: 0.5,
-        };
-        let (tips, _) = line_feedback(&angled, false);
-        assert_eq!(tips[0].title, "The angle is off");
-        assert!(tips[0].text.contains("12°"));
-    }
     use crate::shell::engine::{Phase as Pen, Sample};
 
     /// An 800 × 600 tab with a drill begun.
@@ -1454,6 +1220,49 @@ mod tests {
                 (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
             })
             .collect()
+    }
+
+    /// A scored round shows where it's off, on the drawing itself; the button puts that away
+    /// and brings it back; the next round starts without it. Its tips say what was measured.
+    #[test]
+    fn a_scored_round_shows_where_its_off() {
+        let (mut e, mut s) = drill("head-units", 42);
+        sample(&mut e, &mut s, "head-units");
+        let ss = s.drills.session.as_ref().unwrap();
+        assert_eq!(ss.phase, Phase::Scored);
+        let w = ss.shown.clone().expect("where");
+        let share = |lo: f64, hi: f64| {
+            let n = w.drawn.iter().filter(|d| d.1 >= lo && d.1 < hi).count();
+            n as f64 / w.drawn.len() as f64
+        };
+        assert!(
+            share(0.8, 2.0) > 0.3 && share(0.0, 0.8) > 0.05,
+            "good and off"
+        );
+        assert!(w.asked.iter().any(|a| a.1), "a line left out");
+        assert!(!ss.tips.is_empty());
+        // (each is where there's ink)
+        let px = e.painter.layer_rgba(ss.draw_layer);
+        let ink = |x: f64, y: f64| {
+            (-3..=3).any(|v| {
+                (-3..=3).any(|u| {
+                    let (x, y) = (x as i64 + u, y as i64 + v);
+                    x >= 0
+                        && y >= 0
+                        && px
+                            .get((y as usize * W as usize + x as usize) * 4 + 3)
+                            .is_some_and(|a| *a > 0)
+                })
+            })
+        };
+        assert!(
+            w.drawn.iter().all(|(p, _)| ink(p.x, p.y)),
+            "on the lines drawn"
+        );
+        assert!(act(&mut e, &mut s, WHERE) && s.drills.hide_where);
+        assert!(act(&mut e, &mut s, WHERE) && !s.drills.hide_where);
+        act(&mut e, &mut s, NEXT);
+        assert!(s.drills.session.as_ref().unwrap().shown.is_none());
     }
 
     /// Stopped (×) with something drawn: thrown away, and New doesn't ask to save it.
