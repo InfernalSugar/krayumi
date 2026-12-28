@@ -10,7 +10,7 @@ use krayumi_ui::text::Style;
 use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind, Rect};
 
-use crate::shell::engine::sketch_it::rules::{FEWEST, Phase, Player, View, ranked};
+use crate::shell::engine::sketch_it::rules::{FEWEST, PICK, Phase, Player, SHOW, View, ranked};
 use crate::shell::engine::sketch_it::{Said, my_turn, ops};
 use crate::shell::engine::together::{member_colour, ops as together};
 use crate::shell::kit;
@@ -25,7 +25,7 @@ const FIELD: &str = "sketch-it/guess";
 /// The page keeps clear of the word above it and the players beside it.
 pub fn fit_inset(sides: [f32; 4], s: &State) -> [f32; 4] {
     match &s.sketch_it.view {
-        Some(v) if matches!(v.phase, Phase::Drawing | Phase::Shown) => [
+        Some(v) if matches!(v.phase, Phase::Picking | Phase::Drawing | Phase::Shown) => [
             sides[0],
             sides[1] + BAR_H + 12.0,
             sides[2] + SIDE_W + 12.0,
@@ -42,10 +42,48 @@ pub fn build(f: &mut Frame, win: Rect, room: Rect, s: &mut State) {
     match v.phase {
         Phase::Lobby => lobby(f, win, s, &v),
         Phase::Over => ending(f, win, s, &v),
-        Phase::Drawing | Phase::Shown => {
+        Phase::Picking | Phase::Drawing | Phase::Shown => {
             bar(f, room, s, &v);
             side(f, room, s, &v);
+            if v.phase == Phase::Picking && v.drawer == my_id(s) {
+                pick(f, win, s);
+            }
         }
+    }
+}
+
+/// The drawer's words: one to pick.
+fn pick(f: &mut Frame, win: Rect, s: &mut State) {
+    let t = f.theme();
+    let words = s.sketch_it.offers.clone();
+    if words.is_empty() {
+        return;
+    }
+    let h = 36.0 + 12.0 + words.len() as f32 * 58.0 - 10.0;
+    let mut picked = None;
+    middle(f, win, h, |f, r| {
+        let l = f.lay_out(
+            "Pick a word",
+            &Style::display(28.0, t.ink).weight(800),
+            None,
+        );
+        f.put_text(&l, r.x, r.y + (36.0 - l.height) / 2.0);
+        for (i, w) in words.iter().enumerate() {
+            let b = Rect::new(r.x, r.y + 48.0 + i as f32 * 58.0, r.w, 48.0);
+            if kit::pill(
+                f,
+                &format!("sketch-it/pick/{i}"),
+                b,
+                w,
+                Kind::Secondary,
+                true,
+            ) {
+                picked = Some(i);
+            }
+        }
+    });
+    if let Some(i) = picked {
+        act(s, &format!("{}{i}", ops::PICK));
     }
 }
 
@@ -73,8 +111,14 @@ fn bar(f: &mut Frame, room: Rect, s: &State, v: &View) {
     let now = Instant::now();
     let left = s.sketch_it.until.saturating_duration_since(now);
     let drawing = v.phase == Phase::Drawing;
+    let picking = v.phase == Phase::Picking;
     let mine = my_turn(s);
     let (small, word) = match (&s.sketch_it.word, drawing) {
+        _ if picking && v.drawer == my_id(s) => ("Your turn".to_string(), "Pick a word".into()),
+        _ if picking => (
+            "Next up".into(),
+            format!("{} is picking", name_of(v, &v.drawer)),
+        ),
         (_, false) if v.word.is_empty() => ("The next word is coming".to_string(), String::new()),
         (_, false) => ("The word was".into(), v.word.clone()),
         (Some(w), true) if mine => ("Draw this".into(), w.clone()),
@@ -113,15 +157,31 @@ fn bar(f: &mut Frame, room: Rect, s: &State, v: &View) {
                 match c {
                     '_' => f.put(Quad::rect(x, y, cell, 3.0, t.ink).radius(1.5)),
                     ' ' => {}
+                    // (a hint: the letter, where it goes)
+                    c if c.is_alphanumeric() => {
+                        let l = f.lay_out(
+                            &c.to_string(),
+                            &Style::body(18.0, t.coral).weight(800),
+                            None,
+                        );
+                        f.put_text(&l, x + (cell - l.width) / 2.0, y - 1.0 - l.height);
+                        f.put(Quad::rect(x, y, cell, 3.0, t.coral).radius(1.5));
+                    }
                     // (a hyphen: where it is in the word)
                     _ => f.put(Quad::rect(x + 3.0, y - 9.0, cell - 6.0, 3.0, t.subtle).radius(1.5)),
                 }
             }
-            let letters = word.chars().filter(|c| *c == '_').count();
+            let known: String = word.chars().filter(|c| c.is_alphanumeric()).collect();
+            let letters = word.chars().filter(|c| *c == '_').count() + known.chars().count();
+            let known = if known.is_empty() {
+                known
+            } else {
+                format!(", with {known} in it")
+            };
             f.describe_area(
                 "sketch-it/word",
                 Role::Heading,
-                &format!("A word of {letters} letters"),
+                &format!("A word of {letters} letters{known}"),
                 r,
             );
         } else {
@@ -134,7 +194,11 @@ fn bar(f: &mut Frame, room: Rect, s: &State, v: &View) {
             clock,
             clock,
         );
-        let whole = if drawing { v.secs as f32 } else { 6.0 };
+        let whole = match v.phase {
+            Phase::Drawing => v.secs as f32,
+            Phase::Picking => PICK.as_secs_f32(),
+            _ => SHOW.as_secs_f32(),
+        };
         let part = (left.as_secs_f32() / whole).clamp(0.0, 1.0);
         let hurry = drawing && left < Duration::from_secs(11);
         let colour = if hurry { t.coral } else { t.ink };
@@ -171,6 +235,7 @@ fn player(f: &mut Frame, r: Rect, p: &Player, v: &View, me: &str) {
     let note = match (v.phase, p.place) {
         _ if !p.here => "left".to_string(),
         (Phase::Drawing, _) if p.id == v.drawer => "drawing".into(),
+        (Phase::Picking, _) if p.id == v.drawer => "picking a word".into(),
         (Phase::Drawing | Phase::Shown, Some(0)) => format!("first +{}", p.gain),
         (Phase::Drawing | Phase::Shown, Some(_)) => format!("got it +{}", p.gain),
         (Phase::Shown, None) if p.gain > 0 => format!("drew it +{}", p.gain),
@@ -194,7 +259,9 @@ fn player(f: &mut Frame, r: Rect, p: &Player, v: &View, me: &str) {
         f.put_text(&l, r.x + 20.0, cy - l.height / 2.0);
         return;
     }
-    let good = p.place.is_some() || p.gain > 0 || (v.phase == Phase::Drawing && p.id == v.drawer);
+    let good = p.place.is_some()
+        || p.gain > 0
+        || (matches!(v.phase, Phase::Picking | Phase::Drawing) && p.id == v.drawer);
     let n = f.lay_out(
         &note,
         &Style::body(12.0, if good { t.coral } else { t.subtle }).weight(600),
@@ -281,6 +348,8 @@ fn side(f: &mut Frame, room: Rect, s: &mut State, v: &View) {
         } else {
             let text = match v.phase {
                 Phase::Shown => "The next turn starts in a moment.",
+                Phase::Picking if v.drawer == me => "Pick the word you'll draw.",
+                Phase::Picking => "Get ready to guess.",
                 _ if v.drawer == me => "Draw it: no letters or numbers.",
                 _ if here.is_some_and(|p| p.place.is_some()) => {
                     "You got it! The others are still guessing."
@@ -552,7 +621,7 @@ fn ending(f: &mut Frame, win: Rect, s: &mut State, v: &View) {
     }
 }
 
-/// A game as a screenshot or a check shows it: `what` is "lobby", "draw", "shown", "over",
+/// A game as a screenshot or a check shows it: `what` is "lobby", "pick", "draw", "hint", "shown", "over",
 /// or anything else for guessing.
 pub fn pretend(s: &mut State, what: &str) {
     let key = |b: u8| krayumi_share::SecretKey::from_bytes(&[b; 32]).public();
@@ -569,11 +638,12 @@ pub fn pretend(s: &mut State, what: &str) {
         .collect();
     let phase = match what {
         "lobby" => Phase::Lobby,
+        "pick" => Phase::Picking,
         "shown" => Phase::Shown,
         "over" => Phase::Over,
         _ => Phase::Drawing,
     };
-    let drawer = usize::from(what != "draw");
+    let drawer = usize::from(!matches!(what, "draw" | "pick"));
     let scores = match what {
         "lobby" => [0; 4],
         _ => [820, 1240, 400, 655],
@@ -612,12 +682,19 @@ pub fn pretend(s: &mut State, what: &str) {
         turn: 6,
         drawer: members[drawer].id.clone(),
         word: match phase {
+            Phase::Picking => String::new(),
+            Phase::Drawing if what == "hint" => "_c_ __e__".into(),
             Phase::Drawing => "___ _____".into(),
             _ => "ice cream".into(),
         },
         ..Default::default()
     });
     x.word = (what == "draw").then(|| "ice cream".into());
+    if phase == Phase::Picking {
+        x.offers = ["ice cream", "lighthouse", "juggling"]
+            .map(String::from)
+            .into();
+    }
     x.until = Instant::now() + Duration::from_secs(if phase == Phase::Drawing { 47 } else { 4 });
     for (who, text, w) in [
         ("", "Rin is drawing", Said::Note),
@@ -639,6 +716,35 @@ mod tests {
     use super::*;
     use krayumi_gpu::NoAtlas;
     use krayumi_ui::ui::{Key, Ui};
+
+    /// The drawer picks one of their words.
+    #[test]
+    fn a_word_is_picked() {
+        let mut s = State::demo();
+        pretend(&mut s, "pick");
+        krayumi_ui::ui::keep_names(true);
+        let mut ui = Ui::new(1.0);
+        ui.a11y_wanted = true;
+        let win = Rect::new(0.0, 0.0, 1440.0, 900.0);
+        let pass = |ui: &mut Ui, s: &mut State| {
+            ui.pass(&mut NoAtlas, win.w, win.h, |f| {
+                build(f, win, win.inset(80.0), s);
+            });
+        };
+        pass(&mut ui, &mut s);
+        let r = ui
+            .nodes()
+            .iter()
+            .find(|n| n.name == "lighthouse")
+            .expect("the second word")
+            .rect;
+        ui.pointer_moved(r.x + r.w / 2.0, r.y + r.h / 2.0);
+        ui.pointer_button(true);
+        pass(&mut ui, &mut s);
+        ui.pointer_button(false);
+        pass(&mut ui, &mut s);
+        assert_eq!(s.actions, [Action::Other(format!("{}1", ops::PICK))]);
+    }
 
     fn typed(name: &str, text: &str) -> Key {
         Key {

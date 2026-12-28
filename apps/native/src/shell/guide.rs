@@ -284,6 +284,7 @@ pub fn entry_for(name: &str, s: &State) -> Option<String> {
         ("together/start/sketch-it", "together.sketch-it"),
         ("together/start/rounds", "together.sketch-it"),
         ("together/start/seconds", "together.sketch-it"),
+        ("together/start/choices", "together.sketch-it"),
         ("together/go/", "together.frames"),
         ("together/follow/", "together.frames"),
         ("together/unfollow", "together.frames"),

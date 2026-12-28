@@ -2409,6 +2409,32 @@ fn points(a: &App, name: &str) -> u32 {
     v.players.iter().find(|p| p.name == name).unwrap().score
 }
 
+/// Whoever's turn it is picks the last of their three words.
+fn pick(apps: &mut [App], n: u32) {
+    all_until(apps, "words to pick from", |a| {
+        a.iter().all(|x| turn(x) == (Turn::Picking, n))
+            && a.iter().filter(|x| x.s.sketch_it.offers.len() == 3).count() == 1
+    });
+    let i = apps
+        .iter()
+        .position(|x| !x.s.sketch_it.offers.is_empty())
+        .unwrap();
+    let want = apps[i].s.sketch_it.offers[2].clone();
+    apps[i]
+        .s
+        .actions
+        .push(Action::Other(format!("{}2", sketch_it::ops::PICK)));
+    all_until(apps, "drawing", |a| {
+        a.iter().all(|x| turn(x) == (Turn::Drawing, n)) && a[i].s.sketch_it.word.is_some()
+    });
+    assert_eq!(
+        apps[i].s.sketch_it.word.as_ref(),
+        Some(&want),
+        "the one picked"
+    );
+    assert!(apps.iter().all(|x| x.s.sketch_it.offers.is_empty()));
+}
+
 fn guess(a: &mut App, text: &str) {
     a.s.sketch_it.guess = text.into();
     a.s.actions
@@ -2426,9 +2452,7 @@ fn sketch_it_is_played() {
     apps[1].tick();
     assert_eq!(turn(&apps[1]).0, Turn::Lobby, "only the host starts it");
     apps[0].s.actions.push(start);
-    all_until(&mut apps, "the first turn", |a| {
-        a.iter().all(|x| turn(x) == (Turn::Drawing, 1))
-    });
+    pick(&mut apps, 1);
     let word = apps[0].s.sketch_it.word.clone().expect("the drawer's word");
     assert!(
         apps[1].s.sketch_it.word.is_none(),
@@ -2485,9 +2509,7 @@ fn sketch_it_is_played() {
         );
     }
 
-    all_until(&mut apps, "the second turn", |a| {
-        a.iter().all(|x| turn(x) == (Turn::Drawing, 2))
-    });
+    pick(&mut apps, 2);
     all_until(&mut apps, "the other one's word", |a| {
         a[1].s.sketch_it.word.is_some() && a[0].s.sketch_it.word.is_none()
     });
@@ -2522,15 +2544,14 @@ fn sketch_it_goes_on_without_its_host() {
         .s
         .actions
         .push(Action::Other(sketch_it::ops::START.into()));
-    all_until(&mut apps, "the first turn", |a| {
-        a.iter().all(|x| turn(x) == (Turn::Drawing, 1))
-    });
+    pick(&mut apps, 1);
     apps[0]
         .s
         .actions
         .push(Action::Other(sketch_it::ops::LEAVE.into()));
     apps[0].tick();
     let _gone = apps.remove(0);
+    pick(&mut apps, 2);
     all_until(&mut apps, "the next turn, from a new host", |a| {
         a.iter().all(|x| turn(x) == (Turn::Drawing, 2))
             && a.iter().filter(|x| x.e.sketch_it.game.is_some()).count() == 1

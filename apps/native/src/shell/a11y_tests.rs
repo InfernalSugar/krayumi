@@ -112,6 +112,9 @@ fn screens() -> Vec<(String, State)> {
         ("sketch it: guessing", |s| {
             crate::shell::sketch_it_ui::pretend(s, "guess")
         }),
+        ("sketch it: picking", |s| {
+            crate::shell::sketch_it_ui::pretend(s, "pick")
+        }),
         ("sketch it: over", |s| {
             crate::shell::sketch_it_ui::pretend(s, "over")
         }),

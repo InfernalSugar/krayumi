@@ -2,6 +2,8 @@
 //! runs them ([`super`]); nothing here knows of the canvas or the network.
 //!
 //! - One **round** is everyone drawing once, in the order they came.
+//! - Whoever draws **picks** one of a few words first ([`CHOICES`]; with one, it's dealt).
+//! - **Hints:** letters of the word show as the time runs out ([`hint_times`]).
 //! - **Guessing** right first is worth the most, each one after that less ([`place_points`]).
 //! - **Drawing** is worth more the sooner each person gets it ([`quick_points`], averaged
 //!   over the guessers, so it's as good with three players as with ten).
@@ -15,6 +17,9 @@ pub const SHOW: Duration = Duration::from_secs(6);
 /// What the host picks from.
 pub const ROUNDS: [u32; 4] = [1, 2, 3, 5];
 pub const SECONDS: [u32; 4] = [60, 80, 100, 120];
+/// How many words the drawer picks from, and how long they have (then one's picked for them).
+pub const CHOICES: [u32; 5] = [1, 2, 3, 4, 5];
+pub const PICK: Duration = Duration::from_secs(15);
 pub const FEWEST: usize = 2;
 /// The longest guess or name taken from someone else's app.
 pub const MOST_CHARS: usize = 48;
@@ -127,11 +132,24 @@ pub fn hidden(word: &str) -> String {
         .collect()
 }
 
+/// When letters show, as parts of the time left, for a word of so many: none for the
+/// shortest, up to three for a long one, between 40 % and 10 % left.
+pub fn hint_times(letters: usize) -> Vec<f32> {
+    match letters {
+        0..=2 => vec![],
+        3..=4 => vec![0.3],
+        5..=7 => vec![0.4, 0.15],
+        _ => vec![0.4, 0.25, 0.1],
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Phase {
     /// waiting for people, before the first word
     #[default]
     Lobby,
+    /// the drawer picks their word
+    Picking,
     Drawing,
     /// the turn's over: the word shows
     Shown,
@@ -142,6 +160,7 @@ impl Phase {
     fn key(self) -> &'static str {
         match self {
             Phase::Lobby => "lobby",
+            Phase::Picking => "picking",
             Phase::Drawing => "drawing",
             Phase::Shown => "shown",
             Phase::Over => "over",
@@ -149,9 +168,15 @@ impl Phase {
     }
 
     fn read(k: &str) -> Option<Phase> {
-        [Phase::Lobby, Phase::Drawing, Phase::Shown, Phase::Over]
-            .into_iter()
-            .find(|p| p.key() == k)
+        [
+            Phase::Lobby,
+            Phase::Picking,
+            Phase::Drawing,
+            Phase::Shown,
+            Phase::Over,
+        ]
+        .into_iter()
+        .find(|p| p.key() == k)
     }
 }
 
@@ -180,10 +205,12 @@ pub struct View {
     pub rounds: u32,
     /// seconds to draw
     pub secs: u32,
-    /// counts up with every word dealt
+    /// words to pick from
+    pub choices: u32,
+    /// counts up with every turn
     pub turn: u32,
     pub drawer: String,
-    /// the word hidden, or as it is once the turn's over
+    /// the word hidden (but for its hints), or as it is once the turn's over
     pub word: String,
     /// what's left of this turn (or of the word showing), when this was said
     pub left: Duration,
@@ -200,6 +227,7 @@ impl View {
                 "gain": p.gain, "drew": p.drew, "here": p.here,
             })).collect::<Vec<_>>(),
             "round": self.round, "rounds": self.rounds, "secs": self.secs,
+            "choices": self.choices,
             "turn": self.turn, "drawer": self.drawer, "word": self.word,
             "left": self.left.as_millis() as u64, "used": self.used,
         })
@@ -234,6 +262,7 @@ impl View {
             round: num(v, "round"),
             rounds: num(v, "rounds").clamp(1, 20),
             secs: num(v, "secs").clamp(10, 600),
+            choices: num(v, "choices").clamp(1, CHOICES.len() as u32),
             turn: num(v, "turn"),
             drawer: text(v, "drawer"),
             word: text(v, "word"),
@@ -274,6 +303,10 @@ pub struct Game {
     pub view: View,
     /// the word dealt, and the other ways to say it
     pub word: Vec<String>,
+    /// what the drawer picks from
+    pub offers: Vec<Vec<String>>,
+    /// letters still to show: when, and which
+    hints: Vec<(Instant, usize)>,
     /// when this turn (or the word showing) ends
     ends: Instant,
     /// the drawer's points so far, before they're shared out over the guessers
@@ -282,14 +315,17 @@ pub struct Game {
 }
 
 impl Game {
-    pub fn new(rounds: u32, secs: u32, seed: u64) -> Game {
+    pub fn new(rounds: u32, secs: u32, choices: u32, seed: u64) -> Game {
         Game {
             view: View {
                 rounds,
                 secs,
+                choices,
                 ..Default::default()
             },
             word: Vec::new(),
+            offers: Vec::new(),
+            hints: Vec::new(),
             ends: Instant::now(),
             quick: 0.0,
             seed,
@@ -302,11 +338,13 @@ impl Game {
         let mut g = Game {
             view,
             word: Vec::new(),
+            offers: Vec::new(),
+            hints: Vec::new(),
             ends: now,
             quick: 0.0,
             seed,
         };
-        if g.view.phase == Phase::Drawing {
+        if matches!(g.view.phase, Phase::Picking | Phase::Drawing) {
             // (what was guessed in it is taken back; its drawer's turn is used up)
             for p in &mut g.view.players {
                 p.score = p.score.saturating_sub(p.gain);
@@ -372,7 +410,9 @@ impl Game {
                 self.end_turn(now);
                 self.view.phase = Phase::Over;
             }
-            Phase::Shown if self.here() < FEWEST => self.view.phase = Phase::Over,
+            Phase::Picking | Phase::Shown if self.here() < FEWEST => self.view.phase = Phase::Over,
+            // (nothing was drawn: straight on to the next one)
+            Phase::Picking if !self.drawer_here() => self.next_turn(now),
             Phase::Drawing => {
                 let gone = !self.drawer_here();
                 if gone || self.all_got_it() {
@@ -420,7 +460,7 @@ impl Game {
         ((z ^ (z >> 31)) % n.max(1) as u64) as usize
     }
 
-    /// The next person and their word, or the end.
+    /// The next person, with words to pick from, or the end.
     fn next_turn(&mut self, now: Instant) {
         for p in &mut self.view.players {
             (p.gain, p.place) = (0, None);
@@ -450,13 +490,74 @@ impl Game {
             self.view.used.clear();
             left = all.iter().collect();
         }
-        let i = self.random(left.len());
-        self.word = left[i].iter().map(|w| w.to_string()).collect();
-        self.view.word = hidden(&self.word[0]);
+        self.offers.clear();
+        while self.offers.len() < self.view.choices.max(1) as usize && !left.is_empty() {
+            let i = self.random(left.len());
+            let w = left.swap_remove(i);
+            self.offers.push(w.iter().map(|w| w.to_string()).collect());
+        }
+        self.word.clear();
+        self.view.word.clear();
+        self.hints.clear();
         self.view.turn += 1;
-        self.view.phase = Phase::Drawing;
         self.quick = 0.0;
+        if self.offers.len() < 2 {
+            self.deal(0, now);
+            return;
+        }
+        self.view.phase = Phase::Picking;
+        self.ends = now + PICK;
+    }
+
+    /// The drawer picked a word: they draw it.
+    pub fn pick(&mut self, from: &str, i: usize, now: Instant) -> bool {
+        if self.view.phase != Phase::Picking || from != self.view.drawer || i >= self.offers.len() {
+            return false;
+        }
+        self.deal(i, now);
+        true
+    }
+
+    fn deal(&mut self, i: usize, now: Instant) {
+        self.word = self.offers.swap_remove(i);
+        self.offers.clear();
+        self.view.word = hidden(&self.word[0]);
+        self.view.phase = Phase::Drawing;
+        let secs = self.view.secs as f32;
         self.ends = now + Duration::from_secs(self.view.secs as u64);
+        // (which letters show, and when: any of them, each once)
+        let mut letters: Vec<usize> = self.word[0]
+            .chars()
+            .enumerate()
+            .filter(|(_, c)| c.is_alphanumeric())
+            .map(|(i, _)| i)
+            .collect();
+        self.hints.clear();
+        for left in hint_times(letters.len()) {
+            let k = self.random(letters.len());
+            let at = now + Duration::from_secs_f32(secs * (1.0 - left));
+            self.hints.push((at, letters.swap_remove(k)));
+        }
+    }
+
+    /// The letters due now show. Whether any did.
+    fn hint(&mut self, now: Instant) -> bool {
+        let mut any = false;
+        while let Some((_, i)) = self.hints.first().copied().filter(|(at, _)| now >= *at) {
+            self.hints.remove(0);
+            let Some(c) = self.word.first().and_then(|w| w.chars().nth(i)) else {
+                continue;
+            };
+            self.view.word = self
+                .view
+                .word
+                .chars()
+                .enumerate()
+                .map(|(k, x)| if k == i { c } else { x })
+                .collect();
+            any = true;
+        }
+        any
     }
 
     pub fn guess(&mut self, from: &str, text: &str, now: Instant) -> Heard {
@@ -513,9 +614,14 @@ impl Game {
     /// Whether time moved it on.
     pub fn tick(&mut self, now: Instant) -> bool {
         if now < self.ends {
-            return false;
+            return self.view.phase == Phase::Drawing && self.hint(now);
         }
         match self.view.phase {
+            // (too long picking: one of them)
+            Phase::Picking => {
+                let i = self.random(self.offers.len());
+                self.deal(i, now);
+            }
             Phase::Drawing => self.end_turn(now),
             Phase::Shown => self.next_turn(now),
             Phase::Lobby | Phase::Over => return false,
@@ -525,7 +631,12 @@ impl Game {
 
     /// When time next moves it on.
     pub fn due(&self) -> Option<Instant> {
-        matches!(self.view.phase, Phase::Drawing | Phase::Shown).then_some(self.ends)
+        let hint = self.hints.first().map(|(at, _)| *at);
+        match self.view.phase {
+            Phase::Lobby | Phase::Over => None,
+            Phase::Drawing => Some(hint.map_or(self.ends, |h| h.min(self.ends))),
+            Phase::Picking | Phase::Shown => Some(self.ends),
+        }
     }
 }
 
@@ -542,7 +653,7 @@ mod tests {
 
     fn game(n: usize, rounds: u32) -> (Game, Instant) {
         let now = Instant::now();
-        let mut g = Game::new(rounds, 80, 7);
+        let mut g = Game::new(rounds, 80, 1, 7);
         for i in 0..n {
             g.join(&i.to_string(), &format!("P{i}"));
         }
@@ -631,7 +742,8 @@ mod tests {
         assert!(drawn(5) > drawn(20) && drawn(20) > drawn(70) && drawn(70) > 0);
         // nobody got it: nothing
         let (mut g, now) = game(3, 1);
-        assert!(!g.tick(now + Duration::from_secs(79)));
+        g.tick(now + Duration::from_secs(79));
+        assert_eq!(g.view.phase, Phase::Drawing);
         assert!(g.tick(now + Duration::from_secs(80)));
         assert_eq!((score(&g, "0"), g.view.phase), (0, Phase::Shown));
     }
@@ -655,6 +767,80 @@ mod tests {
         assert_eq!(used.len(), 6, "no word twice");
         assert!(g.start(now), "again");
         assert_eq!((g.view.round, score(&g, "1")), (1, 0));
+    }
+
+    #[test]
+    fn the_drawer_picks_from_as_many_words_as_asked() {
+        let now = Instant::now();
+        for n in CHOICES {
+            let mut g = Game::new(1, 80, n, 3);
+            g.join("0", "A");
+            g.join("1", "B");
+            g.start(now);
+            if n == 1 {
+                assert_eq!(g.view.phase, Phase::Drawing, "one: it's dealt");
+                continue;
+            }
+            assert_eq!((g.view.phase, g.offers.len()), (Phase::Picking, n as usize));
+            let mut each: Vec<_> = g.offers.clone();
+            each.sort();
+            each.dedup();
+            assert_eq!(each.len(), n as usize, "all different");
+            let want = g.offers[1].clone();
+            assert!(!g.pick("1", 1, now), "not someone else");
+            assert!(!g.pick("0", 9, now));
+            assert_eq!(g.guess("1", &want[0], now), Heard::Nothing, "not yet");
+            assert!(g.pick("0", 1, now + Duration::from_secs(5)));
+            assert_eq!((&g.word, g.view.phase), (&want, Phase::Drawing));
+            assert_eq!(
+                g.seen(now + Duration::from_secs(5)).left,
+                Duration::from_secs(80),
+                "picking takes none of the drawing's time"
+            );
+            assert!(!g.pick("0", 0, now), "no second thoughts");
+        }
+        // not picking: one's picked; leaving instead: the next one's turn
+        let mut g = Game::new(1, 80, 3, 3);
+        for i in ["0", "1", "2"] {
+            g.join(i, i);
+        }
+        g.start(now);
+        let mut h = g.clone();
+        assert!(g.tick(now + PICK));
+        assert_eq!(g.view.phase, Phase::Drawing);
+        h.present(&["1".into(), "2".into()], now);
+        assert_eq!(
+            (h.view.phase, h.view.drawer.as_str()),
+            (Phase::Picking, "1")
+        );
+    }
+
+    #[test]
+    fn letters_show_as_the_time_runs_out() {
+        for seed in 0..40 {
+            let now = Instant::now();
+            let mut g = Game::new(1, 100, 1, seed);
+            g.join("0", "A");
+            g.join("1", "B");
+            g.start(now);
+            let word = g.word[0].clone();
+            let n = word.chars().filter(|c| c.is_alphanumeric()).count();
+            let shown = |g: &Game| {
+                let s = g.view.word.chars().filter(|c| c.is_alphanumeric()).count();
+                // (each where it is in the word)
+                for (a, b) in g.view.word.chars().zip(word.chars()) {
+                    assert!(a == b || a == '_', "{} for {word}", g.view.word);
+                }
+                s
+            };
+            g.tick(now + Duration::from_secs(59));
+            assert_eq!(shown(&g), 0, "none in the first half");
+            while let Some(at) = g.due().filter(|at| *at < now + Duration::from_secs(100)) {
+                assert!(g.tick(at), "it's told when one shows");
+            }
+            assert_eq!(shown(&g), hint_times(n).len());
+            assert!(shown(&g) < n, "never the whole word: {word}");
+        }
     }
 
     #[test]

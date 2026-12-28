@@ -223,21 +223,22 @@ way = [
 ]
 demo = "sketch-it"
 about = [
-  "Everyone takes a turn to draw. The word comes from a list of over 500, and only the person drawing sees it; the others see a blank for each letter and type their guesses.",
+  "Everyone takes a turn to draw. They pick one of three words from a list of over 500, and only they see it; the others see a blank for each letter and type their guesses. As the time runs out, a few of the letters show.",
   "The first to guess gets 500 points, the second 400, the third 320, and so on down. Whoever draws gets points for each person who guesses it, and more the sooner they do: up to 500 when everyone gets it at once, nothing when nobody does.",
   "When everyone has it, or the time runs out, the word shows and the next person draws on a blank page. A round is everyone drawing once; the most points after the last round wins.",
 ]
 how = [
-  "On the start page, press Live collaboration, then Play Sketch It. Pick the rounds and how long each drawing gets, and press Open the game.",
+  "On the start page, press Live collaboration, then Play Sketch It. Pick the rounds, how long each drawing gets and how many words there are to pick from (1 to 5), and press Open the game.",
   "Press Copy code and send it to the people you want to play with. They press Live collaboration, then Join, and paste it.",
   "Press Start once everyone is in.",
-  "Your turn: draw the word at the top. Someone else's: type what you think it is and press Enter.",
+  "Your turn: pick a word, then draw it. Someone else's: type what you think it is and press Enter.",
 ]
 uses = [
   "A break with the people you draw with.",
   "Practice at getting an idea across in a few lines.",
 ]
 notes = [
+  "You have 15 seconds to pick a word, then one is picked for you. It can't be swapped after.",
   "A guess that's a letter or so out is only shown to you, as so close.",
   "Capital letters, spaces, accents and plurals don't matter.",
   "Someone can join part way: they guess straight away and get a turn too. If the host leaves, the game goes on with another host, without the word that was being drawn.",

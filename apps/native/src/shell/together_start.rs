@@ -392,6 +392,15 @@ fn sketch_it(f: &mut Frame, s: &mut State) {
         &each,
         &mut s.sketch_it.secs,
     );
+    let each = rules::CHOICES.map(|n| n.to_string());
+    let each: Vec<&str> = each.iter().map(String::as_str).collect();
+    kit::labelled_choices(
+        f,
+        "together/start/choices",
+        "Words to pick from",
+        &each,
+        &mut s.sketch_it.choices,
+    );
     name_field(f, s);
     error(f, s);
     let named = !s.together.name.trim().is_empty();

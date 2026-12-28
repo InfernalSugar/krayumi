@@ -29,6 +29,8 @@ pub mod ops {
     pub const START: &str = "Sketch It: start";
     pub const GUESS: &str = "Sketch It: guess";
     pub const LEAVE: &str = "Sketch It: leave";
+    /// + which of the words offered
+    pub const PICK: &str = "Sketch It: pick ";
 }
 
 /// The canvas it's played on.
@@ -60,15 +62,19 @@ pub struct Line {
 /// What the interface shows and changes ([`State::sketch_it`]).
 #[derive(Debug, Clone)]
 pub struct SketchItUi {
-    /// what the host picked, in [`rules::ROUNDS`] and [`rules::SECONDS`]
+    /// what the host picked, in [`rules::ROUNDS`], [`rules::SECONDS`] and
+    /// [`rules::CHOICES`]
     pub rounds: usize,
     pub secs: usize,
+    pub choices: usize,
     /// the game going on
     pub view: Option<View>,
     /// when its turn ends, on this computer's clock
     pub until: Instant,
     /// the word dealt to this person
     pub word: Option<String>,
+    /// the words this person picks from
+    pub offers: Vec<String>,
     pub guess: String,
     pub lines: Vec<Line>,
     /// a turn to guess in has begun: the guess field takes the keyboard
@@ -80,9 +86,11 @@ impl Default for SketchItUi {
         SketchItUi {
             rounds: 1,
             secs: 1,
+            choices: 2,
             view: None,
             until: Instant::now(),
             word: None,
+            offers: Vec::new(),
             guess: String::new(),
             lines: Vec::new(),
             focus: false,
@@ -197,9 +205,34 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             nothing_to_save(e, s);
             s.home.show_from_studio();
         }
+        n if n.starts_with(ops::PICK) => {
+            let (Some(id), Ok(i)) = (me(s), n[ops::PICK.len()..].parse::<usize>()) else {
+                return true;
+            };
+            if e.sketch_it.game.is_some() {
+                picked(e, s, &id, i);
+            } else if let Some(host) = e.together.host_id.clone() {
+                e.together.send(Cmd::Play(
+                    Some(host),
+                    json!({"k": "play", "m": "pick", "i": i}),
+                ));
+            }
+        }
         _ => return false,
     }
     true
+}
+
+/// The drawer's word, in the host's app.
+fn picked(e: &mut Engine, s: &mut State, from: &str, i: usize) {
+    let now = Instant::now();
+    if e.sketch_it
+        .game
+        .as_mut()
+        .is_some_and(|g| g.pick(from, i, now))
+    {
+        publish(e, s, now);
+    }
 }
 
 /// The game's away.
@@ -208,6 +241,7 @@ fn over(e: &mut Engine, s: &mut State) {
     s.sketch_it = SketchItUi {
         rounds: s.sketch_it.rounds,
         secs: s.sketch_it.secs,
+        choices: s.sketch_it.choices,
         ..Default::default()
     };
 }
@@ -261,13 +295,24 @@ fn said(s: &mut State, v: &Value) {
     s.sketch_it.line(&who, &text, what);
 }
 
-/// Everyone's told how things stand, and the drawer their word.
+/// Everyone's told how things stand, and the drawer their word (or the ones to pick from).
 fn publish(e: &mut Engine, s: &mut State, now: Instant) {
     let Some(g) = &e.sketch_it.game else {
         return;
     };
     let v = g.seen(now);
     let word = g.word.first().cloned().unwrap_or_default();
+    let offers: Vec<String> = g.offers.iter().filter_map(|w| w.first().cloned()).collect();
+    if v.phase == Phase::Picking {
+        if me(s).as_ref() == Some(&v.drawer) {
+            s.sketch_it.offers = offers;
+        } else {
+            e.together.send(Cmd::Play(
+                Some(v.drawer.clone()),
+                json!({"k": "play", "m": "offer", "words": offers}),
+            ));
+        }
+    }
     // (the word first: the drawer's never left wondering)
     if v.phase == Phase::Drawing {
         if me(s).as_ref() == Some(&v.drawer) {
@@ -289,11 +334,21 @@ fn publish(e: &mut Engine, s: &mut State, now: Instant) {
 /// How things stand now, shown.
 fn see(s: &mut State, v: View, now: Instant) {
     let x = &mut s.sketch_it;
-    let turn = x.view.as_ref().map_or(0, |o| o.turn);
+    // (the turn being drawn: it begins once the word's picked)
+    let turn = x
+        .view
+        .as_ref()
+        .filter(|o| o.phase == Phase::Drawing)
+        .map_or(0, |o| o.turn);
     x.until = now + v.left;
     let new = v.phase == Phase::Drawing && turn != v.turn;
     if v.phase != Phase::Drawing {
         x.word = None;
+    }
+    if matches!(v.phase, Phase::Lobby | Phase::Shown | Phase::Over)
+        || (v.phase == Phase::Drawing && turn != v.turn)
+    {
+        x.offers.clear();
     }
     if new {
         x.guess.clear();
@@ -330,6 +385,10 @@ pub fn take(e: &mut Engine, s: &mut State, from: &str, v: &Value) -> bool {
                     publish(e, s, Instant::now());
                 }
             }
+            "pick" => {
+                let i = v["i"].as_u64().unwrap_or(u64::MAX);
+                picked(e, s, from, usize::try_from(i).unwrap_or(usize::MAX));
+            }
             "guess" => {
                 let text: String = v["text"]
                     .as_str()
@@ -359,6 +418,18 @@ pub fn take(e: &mut Engine, s: &mut State, from: &str, v: &Value) -> bool {
             s.sketch_it.word = v["word"]
                 .as_str()
                 .map(|w| w.chars().take(rules::MOST_CHARS).collect());
+        }
+        "offer" => {
+            s.sketch_it.offers = v["words"]
+                .as_array()
+                .map(|w| {
+                    w.iter()
+                        .filter_map(Value::as_str)
+                        .take(rules::CHOICES.len())
+                        .map(|w| w.chars().take(rules::MOST_CHARS).collect())
+                        .collect()
+                })
+                .unwrap_or_default();
         }
         "said" => said(s, v),
         _ => return false,
@@ -396,13 +467,14 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
             let mut g = Game::new(
                 rules::ROUNDS[ui.rounds.min(rules::ROUNDS.len() - 1)],
                 rules::SECONDS[ui.secs.min(rules::SECONDS.len() - 1)],
+                rules::CHOICES[ui.choices.min(rules::CHOICES.len() - 1)],
                 seed(),
             );
             g.join(&info.me.id, &info.me.name);
             e.sketch_it.game = Some(g);
             news = true;
         } else if let Some(v) = s.sketch_it.view.clone() {
-            let lost = v.phase == Phase::Drawing;
+            let lost = matches!(v.phase, Phase::Picking | Phase::Drawing);
             let mut g = Game::carry_on(v, seed(), now);
             // (only the one who left: the others come over to this app in the next moments)
             let left = e.sketch_it.host.take();
