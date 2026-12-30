@@ -581,7 +581,15 @@ struct Report {
 }
 
 async fn report(State(app): State<Arc<App>>, Json(r): Json<Report>) -> Response {
-    let known = app.pool.lock().await.block(&r.id);
+    // only pictures we have: anything else would let a stranger grow the pool
+    // file and the report log without end
+    let known = {
+        let mut p = app.pool.lock().await;
+        p.refs.contains_key(&r.id) && p.block(&r.id)
+    };
+    if !known {
+        return (StatusCode::NOT_FOUND, Json(json!({"blocked": false}))).into_response();
+    }
     let line = json!({"id": r.id, "reason": r.reason.chars().take(200).collect::<String>(), "at": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)});
     use tokio::io::AsyncWriteExt;
     if let Ok(mut f) = tokio::fs::OpenOptions::new()
@@ -593,18 +601,25 @@ async fn report(State(app): State<Arc<App>>, Json(r): Json<Report>) -> Response 
         f.write_all(format!("{line}\n").as_bytes()).await.ok();
     }
     app.save().await;
-    info!(id = %r.id, known, "reported and blocked");
+    info!(id = %r.id, "reported and blocked");
     Json(json!({"blocked": true})).into_response()
 }
 
 /// Largest drawing `/api/moderate` accepts (an 800×600 PNG is well under this).
 const MODERATE_MAX_BYTES: usize = 4 * 1024 * 1024;
 
+/// Drawings `/api/moderate` checks at once; the rest wait their turn, so a
+/// burst of big pictures can't use up the memory.
+static MODERATING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
 /// NSFW guard for a drawing someone wants to share. Always 200 with
 /// `{"safe": bool, "reason"?: string}`; anything that can't be checked is unsafe.
 async fn moderate(State(app): State<Arc<App>>, body: axum::body::Bytes) -> Response {
+    let permit = MODERATING.acquire().await.expect("never closed");
     let verdict = tokio::task::spawn_blocking(move || {
-        let img = ref_filters::decode(&body).map_err(|_| "undecodable".to_string())?;
+        // held by the work itself: a caller who hangs up doesn't free the slot early
+        let _permit = permit;
+        let img = ref_filters::decode_untrusted(&body).map_err(|_| "undecodable".to_string())?;
         app.vetter.safe_to_share(&img)
     })
     .await
@@ -1168,6 +1183,35 @@ mod tests {
             .unwrap();
         let (_, body) = call(test_app(), req).await;
         assert!(body.contains("undecodable"), "{body}");
+    }
+
+    #[tokio::test]
+    async fn moderate_refuses_pictures_that_unpack_too_big() {
+        let mut png = Vec::new();
+        image::DynamicImage::new_luma8(ref_filters::UNTRUSTED_MAX_SIDE + 1, 8)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let req = Request::post("/api/moderate")
+            .body(Body::from(png))
+            .unwrap();
+        let (_, body) = call(test_app(), req).await;
+        assert!(body.contains("undecodable"), "{body}");
+    }
+
+    #[tokio::test]
+    async fn reports_of_unknown_pictures_leave_no_trace() {
+        let app = test_app();
+        let log = app.data.join("reports.jsonl");
+        std::fs::remove_file(&log).ok();
+        let req = Request::post("/api/report")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"id":"px-not-ours"}"#))
+            .unwrap();
+        let (s, body) = call(app.clone(), req).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        assert!(body.contains(r#""blocked":false"#), "{body}");
+        assert!(app.pool.lock().await.blocked.is_empty());
+        assert!(!log.exists());
     }
 
     #[tokio::test]
