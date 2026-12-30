@@ -161,6 +161,27 @@ pub fn decode(bytes: &[u8]) -> Result<DynamicImage, FilterError> {
         .map_err(|e| FilterError::Decode(e.to_string()))
 }
 
+/// Widest and tallest picture [`decode_untrusted`] opens.
+pub const UNTRUSTED_MAX_SIDE: u32 = 4096;
+
+/// [`decode`] for bytes a stranger sent: refuses pictures over
+/// [`UNTRUSTED_MAX_SIDE`] a side before unpacking them, so a small file that
+/// unpacks to hundreds of megabytes can't use up the memory.
+pub fn decode_untrusted(bytes: &[u8]) -> Result<DynamicImage, FilterError> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| FilterError::Decode(e.to_string()))?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(UNTRUSTED_MAX_SIDE);
+    limits.max_image_height = Some(UNTRUSTED_MAX_SIDE);
+    // room for 4096×4096 at 16 bits a channel
+    limits.max_alloc = Some(160 * 1024 * 1024);
+    reader.limits(limits);
+    reader
+        .decode()
+        .map_err(|e| FilterError::Decode(e.to_string()))
+}
+
 /// Holds the NSFW model (if any) and the thresholds. `Send + Sync`: share
 /// one instance (e.g. in an `Arc`) across request handlers.
 pub struct Filters {
