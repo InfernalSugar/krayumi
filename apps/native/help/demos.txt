@@ -5526,7 +5526,7 @@ end
 demo spy
 tool Brush
 size 8
-say The word is cat. One stroke each, then Submit
+say The word is cat. A stroke each, then round again
 colour #E4572E
 stroke 500 100,110 110,60 130,85 165,85 185,60 195,110
 wait 400
@@ -5537,7 +5537,7 @@ say The spy doesn't know the word, and has to draw too
 colour #7B2CBF
 stroke 400 120,170 180,172
 wait 600
-say Who was it? Vote. If you're right, the spy gets one guess
+say Who was it? Vote. Then the spy and the word are shown to everyone
 wait 1000
 end
 

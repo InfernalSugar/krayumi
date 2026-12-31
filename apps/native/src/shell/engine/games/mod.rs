@@ -13,6 +13,9 @@
 //!   on from what everyone knew ([`rules::Game::carry_on`]).
 //! - Everyone draws on their own layers, cleared whenever a blank page is wanted
 //!   ([`rules::View::page`]), and only whoever's turn it is can draw ([`may_draw`]).
+//! - Memory, Copycat and Blind Guide are drawn from photos ([`photos`]), found by the host's
+//!   app and sent to whoever's to see one before its round begins.
+//! - What happens is heard, too ([`sounds`]).
 //! - In all but Sketch It and Spy the canvas is **private** ([`rules::View::private`]): the
 //!   session shares nothing of it, and the drawings go round as pictures ([`pictures`]).
 //!
@@ -23,8 +26,10 @@ pub mod chain;
 pub mod copycat;
 pub mod finish;
 pub mod memory;
+pub mod photos;
 pub mod pictures;
 pub mod rules;
+pub mod sounds;
 mod spy;
 pub mod teams;
 mod telephone;
@@ -41,6 +46,7 @@ use super::together::net::Cmd;
 use crate::state::{Action, State, Tool};
 use pictures::Pic;
 use rules::{Game, Heard, Kind, Phase, Secret, View};
+use sounds::Cue;
 use twist::Twist;
 
 pub mod ops {
@@ -54,9 +60,11 @@ pub mod ops {
     pub const DONE: &str = "Game: done";
     /// + a drawing's number, or a player's id
     pub const VOTE: &str = "Game: vote ";
+    /// the games' sounds, on or off
+    pub const SOUND: &str = "Game: sounds";
     /// from the end of one, back to picking another
     pub const LOBBY: &str = "Game: lobby";
-    /// + what ("kind", "rounds", "secs", "choices", "extra"), a space, which one
+    /// + what ("kind", "rounds", "secs", "choices", "strokes", "photos", "extra"), a space, which one
     pub const SET: &str = "Game: set ";
     /// + which sheet shows at the end of a Flipbook
     pub const BOOK: &str = "Game: book ";
@@ -68,9 +76,10 @@ pub const CANVAS: (u32, u32) = (1280, 800);
 const LINES: usize = 60;
 /// An app that isn't a player yet says hi again this often.
 const HI_EVERY: Duration = Duration::from_secs(2);
-/// Which games an app has: 2 since Copycat and the four after it. An app without them
-/// can't play in a lobby that has (it wouldn't know the game picked).
-const HAS: u64 = 2;
+/// Which games an app has: 2 since Copycat and the four after it, 3 since photos and Spy's
+/// rounds. An app without them can't play in a lobby that has (it wouldn't know the game
+/// picked, or how it goes).
+const HAS: u64 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Said {
@@ -114,6 +123,8 @@ pub struct GamesUi {
     pub lines: Vec<Line>,
     /// a turn to guess in has begun: the guess field takes the keyboard
     pub focus: bool,
+    /// what's to be heard now
+    pub cues: Vec<Cue>,
 }
 
 impl Default for GamesUi {
@@ -130,6 +141,7 @@ impl Default for GamesUi {
             guess: String::new(),
             lines: Vec::new(),
             focus: false,
+            cues: Vec::new(),
         }
     }
 }
@@ -172,6 +184,15 @@ pub struct Games {
     /// the brush's size as it was before the giant one
     size: Option<f32>,
     hi_at: Option<Instant>,
+    /// the photos for the rounds to come (the host's app); the one everyone who's to see it
+    /// was sent, and the one this app said it has
+    finder: photos::Finder,
+    photo_sent: String,
+    photo_told: String,
+    photo_had: String,
+    sounds: sounds::Sounds,
+    /// the second counted down last: (the turn, how many were left)
+    counted: (u32, u32),
     /// the host, while it's someone else: gone if this app takes over
     host: Option<String>,
 }
@@ -335,8 +356,10 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             if e.is_stroking() || (spy(s) && !s.games.stroke) {
                 return true;
             }
+            s.games.cues.push(Cue::Lock);
             tell_host(e, s, json!({"m": "done"}));
         }
+        ops::SOUND => s.settings.game_sounds = !s.settings.game_sounds,
         ops::LEAVE => {
             super::together::leave(e, s, None);
             over(e, s);
@@ -348,11 +371,13 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         }
         n => {
             if let Some(i) = n.strip_prefix(ops::PICK) {
+                s.games.cues.push(Cue::Lock);
                 tell_host(e, s, json!({"m": "pick", "i": i.parse::<u64>().ok()}));
             } else if let Some(i) = n.strip_prefix(ops::BOOK) {
                 s.games.book = i.parse().unwrap_or(0);
             } else if let Some(to) = n.strip_prefix(ops::VOTE) {
                 s.games.voted = Some(to.to_string());
+                s.games.cues.push(Cue::Lock);
                 tell_host(e, s, json!({"m": "vote", "for": to}));
             } else if let Some((what, i)) = n
                 .strip_prefix(ops::SET)
@@ -440,7 +465,7 @@ fn hear(e: &mut Engine, s: &mut State, from: &str, text: &str) {
     } else if g.view.kind == Kind::Guide
         && matches!(g.view.phase, Phase::Drawing | Phase::Handing)
         && g.view.drawer == from
-        && copycat::gives_away(text, g.view.level, g.picture())
+        && copycat::gives_away(text, &g.names())
     {
         let v = json!({"k": "play", "m": "said", "who": "", "what": "named", "text": ""});
         if me(s).as_deref() == Some(from) {
@@ -500,7 +525,10 @@ fn said(s: &mut State, v: &Value) {
     let what = match v["what"].as_str() {
         Some("guess") => Said::Guess,
         Some("right") => Said::Right,
-        Some("close") => Said::Close,
+        Some("close") => {
+            s.games.cues.push(Cue::Close);
+            Said::Close
+        }
         Some("named") => {
             let text = "That gives it away. Say what it looks like, not what it is.";
             s.games.line("", text, Said::Note);
@@ -541,7 +569,10 @@ fn publish(e: &mut Engine, s: &mut State, now: Instant) {
 
 /// How things stand now, shown.
 fn see(s: &mut State, v: View, now: Instant) {
+    let mine = me(s).unwrap_or_default();
+    let heard = sounds::cue(s.games.view.as_ref(), &v, &mine);
     let x = &mut s.games;
+    x.cues.extend(heard);
     // (a turn at drawing: it begins once the word's picked, or the drawing's there)
     let was = x.view.as_ref().map(|o| (o.phase, o.turn, o.game));
     x.until = now + Duration::from_millis(v.left);
@@ -700,6 +731,7 @@ fn drawing_came(e: &mut Engine, s: &mut State, from: &str, pic: Pic) {
             .map(|sheet| page_key(&g.view, sheet, g.view.step)),
         _ => None,
     };
+    let photo = g.photo().cloned();
     let (seed, loose) = match kind {
         Kind::Copycat => (g.picture(), 1.0),
         Kind::Guide => (g.picture(), copycat::HEARD),
@@ -711,6 +743,9 @@ fn drawing_came(e: &mut Engine, s: &mut State, from: &str, pic: Pic) {
         let (w, h, px) = pictures::whole(&pic.png).unwrap_or_default();
         let gray = drills::score::to_gray(&px);
         let size = (w as usize, h as usize);
+        if let Some(p) = &photo {
+            return photos::mark(&gray, size, p);
+        }
         memory::mark(&gray, size, g.view.level, seed, loose)
     });
     // (kept before it counts: the last one in opens the vote)
@@ -768,6 +803,74 @@ fn deal_drawings(e: &mut Engine, s: &mut State) {
     e.games.came.clear();
 }
 
+/// Photos for the rounds to come found, and this round's sent to whoever's to see it (the
+/// host's app). Whether the game moved on.
+fn deal_photos(e: &mut Engine, s: &mut State, now: Instant) -> bool {
+    let Some(g) = e.games.game.as_mut() else {
+        return false;
+    };
+    let mut news = false;
+    // (from the lobby on, as soon as such a game's picked)
+    if g.view.kind.photos() && g.view.photos && g.view.phase != Phase::Over {
+        news = match e.games.finder.look(g.photos_ahead(), seed(), now) {
+            Some(Ok(p)) => g.photo_came(p, now),
+            Some(Err(())) => g.no_photos(now),
+            None => false,
+        };
+    }
+    let (Some(p), v) = (g.photo().cloned(), &g.view) else {
+        return news;
+    };
+    // (a guide's goes to the others once it's over)
+    let guided = v.kind == Kind::Guide;
+    let first = e.games.photo_sent != v.photo;
+    let told = guided && v.phase == Phase::Shown && e.games.photo_told != v.photo;
+    if !(first || told) {
+        return news;
+    }
+    let (k, drawer) = (v.photo.clone(), v.drawer.clone());
+    // (everyone hears of the round before its picture comes)
+    if news {
+        publish(e, s, now);
+    }
+    let mine = me(s).unwrap_or_default();
+    let sees = |id: &String| !guided || (*id == drawer) == first;
+    let to: Vec<String> = others(s).into_iter().filter(|id| sees(id)).collect();
+    if first {
+        e.games.photo_sent = k.clone();
+    } else {
+        e.games.photo_told = k.clone();
+    }
+    if sees(&mine)
+        && let Some(pic) = pictures::read(p.file.to_vec())
+    {
+        s.games.pics.insert(k.clone(), pic);
+    }
+    e.together.send(Cmd::PlayPicture(to, k, p.file));
+    true
+}
+
+/// What happened is heard; the last seconds are counted down.
+fn hear_it(e: &mut Engine, s: &mut State, now: Instant) {
+    if let Some(v) = &s.games.view
+        && v.phase == Phase::Drawing
+    {
+        let left = s.games.until.saturating_duration_since(now);
+        let secs = left.as_secs_f32().ceil() as u32;
+        let last = (1..=5).contains(&secs) && e.games.counted != (v.turn, secs);
+        let done = me(s).and_then(|id| v.player(&id).map(|p| p.done || p.place.is_some()));
+        if last && v.secs > 10 && done == Some(false) {
+            e.games.counted = (v.turn, secs);
+            s.games.cues.push(Cue::Tick);
+        }
+    }
+    let cues = std::mem::take(&mut s.games.cues);
+    if s.settings.game_sounds {
+        e.games.sounds.play(&cues, now);
+    }
+    e.games.sounds.rest(now);
+}
+
 /// This app's canvas as a PNG (smaller when it's only to look at).
 fn my_drawing(e: &mut Engine, s: &State, kind: Kind) -> Option<Vec<u8>> {
     if e.is_stroking() {
@@ -805,6 +908,16 @@ fn pass_drawings(e: &mut Engine, s: &mut State) -> bool {
                     .send(Cmd::PlayPicture(vec![host], "mine".into(), Arc::new(png)));
             }
         }
+        return true;
+    }
+    // the round's photo, here: it can begin
+    if v.phase == Phase::Getting
+        && !v.photo.is_empty()
+        && e.games.photo_had != v.photo
+        && s.games.pics.contains_key(&v.photo)
+    {
+        e.games.photo_had = v.photo.clone();
+        tell_host(e, s, json!({"m": "ready"}));
         return true;
     }
     // (my page blank by now) what I start from
@@ -1039,6 +1152,9 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
     }
     // (just taken over, and the others not here yet: the game waits for them)
     let waits = e.together.alone_since.is_some();
+    if !waits {
+        news |= deal_photos(e, s, now);
+    }
     if let Some(g) = e.games.game.as_mut().filter(|_| !waits) {
         news |= g.present(&ids, now);
         news |= g.tick(now);
@@ -1077,6 +1193,7 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
         news |= pass_drawings(e, s);
         deal_drawings(e, s);
     }
+    hear_it(e, s, now);
     if s.project.unsaved && !e.is_stroking() {
         nothing_to_save(e, s);
     }
@@ -1087,7 +1204,13 @@ pub fn tick(e: &mut Engine, s: &mut State, now: Instant) -> bool {
 pub fn next_tick_at(e: &Engine, s: &State) -> Option<Instant> {
     let x = &e.games;
     if let Some(g) = &x.game {
-        return g.due().filter(|_| e.together.alone_since.is_none());
+        // (photos on their way: looked at every now and then)
+        let look = x
+            .finder
+            .busy()
+            .then(|| Instant::now() + Duration::from_millis(200));
+        let due = [g.due(), look].into_iter().flatten().min();
+        return due.filter(|_| e.together.alone_since.is_none());
     }
     let v = s.games.view.as_ref()?;
     let id = me(s)?;

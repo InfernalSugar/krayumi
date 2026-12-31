@@ -23,9 +23,13 @@ pub struct Pic {
     pub png: Arc<Vec<u8>>,
 }
 
-/// Decoded, `w` × `h` at the most it may be.
+/// Decoded, 4096 a side at the most (a drawing's PNG, or a photo's JPEG).
 fn open(png: &[u8]) -> Option<image::RgbaImage> {
-    let mut r = image::ImageReader::with_format(std::io::Cursor::new(png), image::ImageFormat::Png);
+    let kind = image::guess_format(png).ok()?;
+    if !matches!(kind, image::ImageFormat::Png | image::ImageFormat::Jpeg) {
+        return None;
+    }
+    let mut r = image::ImageReader::with_format(std::io::Cursor::new(png), kind);
     let mut most = image::Limits::default();
     most.max_image_width = Some(4096);
     most.max_image_height = Some(4096);

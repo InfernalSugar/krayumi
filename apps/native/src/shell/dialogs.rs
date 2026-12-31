@@ -734,6 +734,15 @@ fn general(f: &mut Frame, st: &mut Settings, now: &str) {
     );
     kit::setting(
         f,
+        "Game sounds",
+        "Soft bells in games with friends: your turn, a right guess, the last seconds",
+        ROW,
+        |f, r| {
+            kit::switch(f, "settings/game-sounds", r, &mut st.game_sounds);
+        },
+    );
+    kit::setting(
+        f,
         "Reduce transparency",
         "Cards, menus and toolbars solid, not frosted over the drawing",
         ROW,

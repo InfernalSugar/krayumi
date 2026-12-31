@@ -1,0 +1,170 @@
+# The games' photos (photos.rs), each looked at: one clear subject, nothing unsuitable, free
+# to use. What it's of | category | path on Wikimedia Commons | title | author | licence
+# (CC0, Public domain or CC BY only: no SA, NC or ND).
+anchor | real-life | 1/17/Anchor_of_USS_Bull_on_display_at_the_New_Taipei_City_Weapon_Park.jpg | Anchor of USS Bull on display at the New Taipei City Weapon Park | Photographer: Mosbatho | CC BY 4.0
+banana | real-life | a/a9/Bunch_of_bananas_on_sale.jpg | Bunch of bananas on sale | Wilfredo Rodríguez (Wilfredor) | CC0
+bell | real-life | a/a9/Bell_of_King_Seongdeok.jpg | Bell of King Seongdeok | Bernard Gagnon | CC0
+bell | real-life | c/c1/Church_bell_2017_G2.jpg | Church bell 2017 G2 | George Chernilevsky | CC BY 4.0
+biplane | real-life | 6/6f/Udet_Flamingo_D-EOSC_OTT_2013_01.jpg | Udet Flamingo D-EOSC OTT 2013 01 | Julian Herzog ( Website ) | CC BY 4.0
+biplane | real-life | 9/9b/Sopwith_Camel_at_the_Imperial_War_Museum.jpg | Sopwith Camel at the Imperial War Museum | Max Smith | Public domain
+boat | real-life | a/aa/Moscow_-_2025_-_M-22-7700_Tulip1.jpg | Moscow - 2025 - M-22-7700 Tulip1 | Юрий Д.К. | CC BY 4.0
+bridge | environment | a/a3/Key_Bridge_Georgetown_waterfront_Washington_DC_2023-10-28_07-53-55.jpg | Key Bridge Georgetown waterfront Washington DC 2023-10-28 07-53-55 | G. Edward Johnson | CC BY 4.0
+bridge | environment | c/ce/General_Rafael_Urdaneta_Bridge_view_from_the_lake_to_Cabimas_side.jpg | General Rafael Urdaneta Bridge view from the lake to Cabimas side | Wilfredo Rodríguez (Wilfredor) | CC0
+butterfly | animals | 2/2d/Queen_Butterfly-27527-1.jpg | Queen Butterfly-27527-1 | Ken Thomas | Public domain
+butterfly | animals | 3/34/Close_wing_mud_pudding_position_of_Byasa_latreillei_%28Donovan%2C_1826%29_-_Rose_Windmill_WLB_IMG_8629.jpg | Close wing mud pudding position of Byasa latreillei (Donovan, 1826) - | Thamblyok | CC0
+butterfly | animals | 4/4f/Chlosyne_lacinia.jpg | Chlosyne lacinia | Wilfredo Rodríguez (Wilfredor) | CC0
+butterfly | animals | 8/83/A_Paris_Peacock_butterfly_from_Hoollongapar_Gibbon_Sanctuary%2C_Jorhat_-_Assam.jpg | A Paris Peacock butterfly from Hoollongapar Gibbon Sanctuary, Jorhat - | কুমুদ ঘোষ | CC BY 4.0
+butterfly | animals | b/b5/A_argynnis_butterfly_in_front_of_my_house.jpg | A argynnis butterfly in front of my house | Laitche | Public domain
+butterfly | animals | d/de/Cairns_Birdwing_Butterfly_Kuranda_Butterfly_Santuary.JPG | Cairns Birdwing Butterfly Kuranda Butterfly Santuary | Lepidlizard | Public domain
+camel | animals | 2/21/Camel_in_Gobi_Desert_01.jpg | Camel in Gobi Desert 01 | Bernard Gagnon | CC0
+camel | animals | 3/35/Bactrian_camel_in_the_zoo_02.jpg | Bactrian camel in the zoo 02 | Vsatinet | CC BY 4.0
+camel | animals | c/c6/Dromadery_and_camel.jpg | Dromadery and camel | Bgag | CC0
+camera | real-life | e/ec/Coronet_3-D_camera_with_box_and_film.jpg | Coronet 3-D camera with box and film | Bilby | CC BY 3.0
+car | real-life | 4/46/Red_Volkswagen_Beetle_three-quarter_front_view.jpg | Red Volkswagen Beetle three-quarter front view | Renée Kools | CC BY 4.0
+car | real-life | 6/68/Blue_Volkswagen_Beetle_side_view.jpg | Blue Volkswagen Beetle side view | Renée Kools | CC BY 4.0
+castle | environment | 0/09/Castle_Nyborg_Denmark.jpg | Castle Nyborg Denmark | Jebulon | CC0
+castle | environment | 3/37/Himeji_Castle_0804_1.jpg | Himeji Castle 0804 1 | Gorgo | Public domain
+castle | environment | a/a3/Neuschwanstein_Castle_2024.jpg | Neuschwanstein Castle 2024 | Wilfredo Rodríguez (Wilfredor) | CC0
+cat | animals | 2/2d/Larry_the_cat_trying_out_his_harness_for_the_first_time_in_Auderghem%2C_Belgium_%28facing%29.jpg | Larry the cat trying out his harness for the first time in Auderghem, | Trougnouf | CC BY 4.0
+cat | animals | 5/5c/Domestic_cat_2011_G02.jpg | Domestic cat 2011 G02 | George Chernilevsky | Public domain
+cat | animals | 9/95/Young_tabby_cat_keeping_watch.jpg | Young tabby cat keeping watch | W.carter | CC0
+chair | real-life | 6/65/Side_Chair%2C_Boston%2C_1730-1745%2C_walnut_with_maple_-_Chazen_Museum_of_Art_-_DSC02579.JPG | Side Chair, Boston, 1730-1745, walnut with maple - Chazen Museum of Ar | Daderot | CC0
+chair | real-life | d/de/Marmaris_beach_chairs_2019_G1.jpg | Marmaris beach chairs 2019 G1 | George Chernilevsky | Public domain
+church | environment | 6/61/Karababa_castle%2C_Chapel_of_Prophet_Elias%2C_Chalkida%2C_Greece.jpg | Karababa castle, Chapel of Prophet Elias, Chalkida, Greece | Jebulon | CC0
+church | environment | 7/73/St_Nicholas_church_Sevastopol_2009_G1.jpg | St Nicholas church Sevastopol 2009 G1 | George Chernilevsky | Public domain
+clock | real-life | 9/93/Clock_-_Old_South_Meeting_House_-_Boston%2C_MA_-_DSC05856.jpg | Clock - Old South Meeting House - Boston, MA - DSC05856 | Daderot | CC0
+clock | real-life | d/d1/Krakow_2024_281_Krzysztofory_Palace_-_Portico_Clock.jpg | Krakow 2024 281 Krzysztofory Palace - Portico Clock | Scotch Mist | Public domain
+clock | real-life | e/e9/Deutsche_Bahn_clock_at_Munich_Central_Station.jpg | Deutsche Bahn clock at Munich Central Station | Wilfredo Rodríguez (Wilfredor) | CC0
+crab | animals | a/a5/Sally_Lightfoot_Crab_2019.jpg | Sally Lightfoot Crab 2019 | Nosferattus | CC0
+crow | animals | 9/94/Carrion_crow_with_bread.jpg | Carrion crow with bread | Alexis Lours | CC BY 4.0
+dog | animals | 0/0d/Dog_at_N%C3%B8rre_Vorup%C3%B8r_Strand.jpg | Dog at Nørre Vorupør Strand | W.carter | CC0
+dog | animals | 2/2b/Dog_in_Chacachacare.jpg | Dog in Chacachacare | Wilfredo Rodríguez (Wilfredor) | CC0
+dog | animals | 6/62/Dog._Galiza.jpg | Dog. Galiza | Luis Miguel Bugallo Sánchez | CC BY 3.0
+dragonfly | animals | 3/36/Halloween_pennant_dragonfly_lands_on_blade_of_grass.jpg | Halloween pennant dragonfly lands on blade of grass | U.S. Fish and Wildlife Service | Public domain
+dragonfly | animals | 6/6e/Libellulid_dragonfly_perched_on_a_twig%2C_Margarita_Island.jpg | Libellulid dragonfly perched on a twig, Margarita Island | Wilfredo Rodríguez (Wilfredor) | CC0
+dragonfly | animals | e/ea/Dragonfly_in_flight%2C_in_Laos.jpg | Dragonfly in flight, in Laos | Basile Morin | CC BY 4.0
+duck | animals | 2/24/Male_mallard_duck_2.jpg | Male mallard duck 2 | Acarpentier | CC BY 3.0
+duck | animals | 2/2f/Tufted_duck_2024_02_17_01.jpg | Tufted duck 2024 02 17 01 | Alexis Lours | CC BY 4.0
+duck | animals | 3/3d/Female_Mallard_Duck.jpg | Female Mallard Duck | Acarpentier | CC BY 3.0
+duck | animals | 7/73/Tufted_Duck_09_05_2025_02.jpg | Tufted Duck 09 05 2025 02 | Alexis Lours | CC BY 4.0
+duck | animals | 7/75/Mandarin_duck_%28Aix_galericulata%29.jpg | Mandarin duck (Aix galericulata) | Alexis Lours | CC BY 4.0
+elephant | animals | 6/64/African_bush_elephant_%28Loxodonta_africana%29%2C_Masai_Mara.jpg | African bush elephant (Loxodonta africana), Masai Mara | Hobbyfotowiki | CC0
+flamingo | animals | 0/0d/James%27s_Flamingo_MC.jpg | James's Flamingo MC | Christian Mehlführer, User:Chmehl | CC BY 3.0
+flamingo | animals | 9/98/Caribbean_flamingo_at_the_Sao_Paulo_Zoo.jpg | Caribbean flamingo at the Sao Paulo Zoo | Wilfredo Rodríguez (Wilfredor) | CC0
+flamingo | animals | 9/98/The_juvenile_greater_flamingo.jpg | The juvenile greater flamingo | Hobbyfotowiki | CC0
+flamingo | animals | d/d3/American_flamingo_in_Gal%C3%A1pagos_%28Phoenicopterus_ruber%29.jpg | American flamingo in Galápagos (Phoenicopterus ruber) | E bailey | CC0
+flower | environment | 8/89/Fiore_di_zucca_-_Pumpkin_flowers.jpg | Fiore di zucca - Pumpkin flowers | Anna.Massini | CC BY 4.0
+fox | animals | 2/23/Red_fox_2025_05_30.jpg | Red fox 2025 05 30 | Alexis Lours | CC BY 4.0
+fox | animals | 2/2b/Arabian_red_fox_in_kuwait_desert.jpg | Arabian red fox in kuwait desert | Alahamali70 | CC BY 4.0
+frog | animals | 5/56/Red-eyed_tree_frog_in_Costa_Rica_01.jpg | Red-eyed tree frog in Costa Rica 01 | Bernard Gagnon | CC0
+frog | animals | 8/8b/Australia_green_tree_frog_%28Litoria_caerulea%29_crop.jpg | Australia green tree frog (Litoria caerulea) crop | LiquidGhoul | Public domain
+frog | animals | b/be/Red_eyed_tree_frog_edit2.jpg | Red eyed tree frog edit2 | Careyjamesbalboa (Carey James Balboa) | Public domain
+giraffe | animals | 3/33/Adult_Giraffe_Kenya.jpg | Adult Giraffe Kenya | safaritravelplus | CC0
+giraffe | animals | 6/67/A_Giraffe_Beneath_The_Trees.jpg | A Giraffe Beneath The Trees | Chase Bohannon | CC0
+giraffe | animals | c/ca/Giraffe.JPG | Giraffe | Sergio Cambelo | Public domain
+giraffe | animals | d/d5/Giraffe_01.jpg | Giraffe 01 | Stano Novak | CC BY 2.5
+goat | animals | 3/30/Goat_in_Margarita_Island.jpg | Goat in Margarita Island | Wilfredo Rodríguez (Wilfredor) | CC0
+goat | animals | 6/69/Domestic_goat_2017_G1.jpg | Domestic goat 2017 G1 | George Chernilevsky | Public domain
+guitar | real-life | 1/11/Acoustic_guitar_against_a_radiator%2C_Quebec_City.jpg | Acoustic guitar against a radiator, Quebec City | Wilfredo Rodríguez (Wilfredor) | CC0
+helicopter | real-life | 2/28/Mil_Mi-1M_General_Purpose_Light_Helicopter%2C_at_the_Ukrainian_State_Aviation_Museum.jpg | Mil Mi-1M General Purpose Light Helicopter, at the Ukrainian State Avi | Photographer: Mosbatho | CC BY 4.0
+helicopter | real-life | 9/92/Canadian_forces_helicopter_2012.jpg | Canadian forces helicopter 2012 | Letartean | CC BY 3.0
+helicopter | real-life | f/ff/Tengboche%2C_Helicopter_in_flight%2C_Mountains_of_Nepal.jpg | Tengboche, Helicopter in flight, Mountains of Nepal | Vyacheslav Argenberg | CC BY 4.0
+heron | animals | 0/0d/H%C3%A9ron_cendr%C3%A9_Ardea_cinerea_Tiergarten_Sch%C3%B6nbrunn.jpg | Héron cendré Ardea cinerea Tiergarten Schönbrunn | Jebulon | CC0
+heron | animals | 1/13/Yellow-crowned_night_heron_%28Nyctanassa_violacea%29.jpg | Yellow-crowned night heron (Nyctanassa violacea) | Hobbyfotowiki | CC0
+heron | animals | 1/1d/Green_Heron_%28Butorides_virescens%29%2C_Costa_Rica.jpg | Green Heron (Butorides virescens), Costa Rica | Hobbyfotowiki | CC0
+heron | animals | 4/47/Green_heron_in_Costa_Rica.jpg | Green heron in Costa Rica | Bernard Gagnon | CC0
+heron | animals | 9/99/Yellow-crowned_night_heron%2C_Nyctanassa_violacea%2C_Costa_Rica.jpg | Yellow-crowned night heron, Nyctanassa violacea, Costa Rica | Hobbyfotowiki | CC0
+heron | animals | d/d2/Little_blue_heron_in_Costa_Rica.jpg | Little blue heron in Costa Rica | Bernard Gagnon | CC0
+horse | animals | 7/73/Horse_closeup_2017_G2.jpg | Horse closeup 2017 G2 | George Chernilevsky | Public domain
+horse | animals | c/c6/Horse_in_Kh%C3%B6vsg%C3%B6l.jpg | Horse in Khövsgöl | Bernard Gagnon | CC0
+horse | animals | f/f2/Horse_closeup_2017_G1.jpg | Horse closeup 2017 G1 | George Chernilevsky | Public domain
+kingfisher | animals | 1/1c/Common_kingfisher_on_a_branch_01.jpg | Common kingfisher on a branch 01 | Alexis LOURS | CC BY 2.0
+kingfisher | animals | 5/59/Common_kingfisher_in_Japan%2C_January_2019_-_%E8%B0%B7%E5%B4%8E7303.jpg | Common kingfisher in Japan, January 2019 - 谷崎7303 | 谷崎かおる | Public domain
+kingfisher | animals | 5/5a/Common_kingfisher_on_a_branch_opening_its_wings.jpg | Common kingfisher on a branch opening its wings | Alexis LOURS | CC BY 2.0
+kingfisher | animals | 9/97/Common_kingfisher_vocalising.jpg | Common kingfisher vocalising | Alexis Lours | CC BY 4.0
+kingfisher | animals | b/b6/Common_Kingfisher_2025_09_28_02.jpg | Common Kingfisher 2025 09 28 02 | Alexis Lours | CC BY 4.0
+kingfisher | animals | b/b6/Common_kingfisher_on_a_branch_facing_right.jpg | Common kingfisher on a branch facing right | Alexis LOURS | CC BY 2.0
+lifeguard tower | environment | a/ac/Watch_tower%2C_morning%2C_Beach%2C_Rincon_de_la_Victoria%2C_Andalusia%2C_Spain.jpg | Watch tower, morning, Beach, Rincon de la Victoria, Andalusia, Spain | Jebulon | CC0
+lighthouse | real-life | 3/39/Castlepoint_Lighthouse.jpg | Castlepoint Lighthouse | Karora | Public domain
+lighthouse | real-life | 4/4e/Chania_lighthouse_Crete_Greece.jpg | Chania lighthouse Crete Greece | Jebulon | CC0
+lighthouse | real-life | 6/60/Chania_lighthouse_2_Crete_Greece.jpg | Chania lighthouse 2 Crete Greece | Jebulon | CC0
+lighthouse | real-life | 6/61/Rethymno_lighthouse_Crete_Greece.jpg | Rethymno lighthouse Crete Greece | Jebulon | CC0
+lighthouse | real-life | d/dc/Currituck_lighthouse.jpg | Currituck lighthouse | Warfieldian | Public domain
+lion statue | animals | 3/37/Lion_Medicis_Vacca_Loggia_dei_Lanzi.jpg | Lion Medicis Vacca Loggia dei Lanzi | Jebulon | CC0
+lion statue | animals | f/fe/Lion_jardin_luxembourg.jpg | Lion jardin luxembourg | Jebulon | Public domain
+lizard | animals | 1/19/Spiny-tailed_Lizard.jpg | Spiny-tailed Lizard | Alahamali70 | CC BY 4.0
+lizard | animals | 9/91/Sand_Lizard_2008_G1.jpg | Sand Lizard 2008 G1 | George Chernilevsky | Public domain
+motorcycle | real-life | 2/21/DSC05344_Military_Motorcycle%2C_Jagdkommando%2C_Bundesheer%2C_Front_Right%2C_2023-10.jpg | DSC05344 Military Motorcycle, Jagdkommando, Bundesheer, Front Right, 2 | Aciarium | CC BY 4.0
+motorcycle | real-life | 9/9d/1937_Type_97_motorcycle.jpg | 1937 Type 97 motorcycle | TTTNIS | CC0
+mushroom | environment | 1/16/Mushrooms_in_Scania.jpg | Mushrooms in Scania | This image was produced by me, David Castor ( us | CC0
+owl | animals | 2/2a/Northern_hawk_owl_with_pray_%28Surnia_ulula%29.jpg | Northern hawk owl with pray (Surnia ulula) | Hobbyfotowiki | CC0
+owl | animals | 5/52/Eurasian_eagle-owl_%28Bubo_bubo%29.jpg | Eurasian eagle-owl (Bubo bubo) | Hobbyfotowiki | CC0
+owl | animals | 7/73/Eurasian_eagle-owl%2C_Almaty_02.jpg | Eurasian eagle-owl, Almaty 02 | Bgag | CC0
+owl | animals | 8/8e/Little_owl_%28Athene_noctua%29%2C.jpg | Little owl (Athene noctua), | Hobbyfotowiki | CC0
+owl | animals | 9/9e/Ransuil_-_long-eared_owl_-_Asio_otus.jpg | Ransuil - long-eared owl - Asio otus | Bouke ten Cate | CC BY 4.0
+padlock | real-life | 6/60/Solex_99_30_padlock_with_keys_%28DSCF2659%29.jpg | Solex 99 30 padlock with keys (DSCF2659) | Trougnouf | CC BY 4.0
+palm tree | environment | c/c6/Kerala_backwaters%2C_Palm_trees%2C_India.jpg | Kerala backwaters, Palm trees, India | Vyacheslav Argenberg | CC BY 4.0
+pear | real-life | 1/15/Pears_covered_in_snow_at_March%C3%A9_de_Boitsfort_%28Belgium%29.jpg | Pears covered in snow at Marché de Boitsfort (Belgium) | Trougnouf | CC BY 4.0
+pelican | animals | 1/16/Brown_Pelican_at_Seawolf_Park.jpg | Brown Pelican at Seawolf Park | LunarEcho87 | CC0
+pelican | animals | 4/4a/Brown_pelican_in_Costa_Rica.jpg | Brown pelican in Costa Rica | Bernard Gagnon | CC0
+pelican | animals | 7/7f/Pelican_in_mangroves_of_the_Restinga_Lagoon_3.jpg | Pelican in mangroves of the Restinga Lagoon 3 | Wilfredo Rodríguez (Wilfredor) | CC0
+pelican | animals | e/e4/Pelican_in_mangroves_of_the_Restinga_Lagoon_4.jpg | Pelican in mangroves of the Restinga Lagoon 4 | Wilfredo Rodríguez (Wilfredor) | CC0
+pelican | animals | e/e7/Brown_pelican_%28Pelecanus_occidentalis%29_in_flight%2C_Costa_Rica.jpg | Brown pelican (Pelecanus occidentalis) in flight, Costa Rica | Hobbyfotowiki | CC0
+penguin | animals | 0/09/A_chinstrap_penguin_%28Pygoscelis_antarcticus%29_on_Deception_Island_in_Antarctica.jpg | A chinstrap penguin (Pygoscelis antarcticus) on Deception Island in An | Christopher Michel | CC BY 2.0
+penguin | animals | 4/4f/Yellow-eyed_Penguin_MC.jpg | Yellow-eyed Penguin MC | Christian Mehlführer, User:Chmehl | CC BY 2.5
+penguin | animals | 5/58/Penguin_standing.jpg | Penguin standing | Tamar Assaf | Public domain
+penguin | animals | c/cc/Magellanic_penguin%2C_Valdes_Peninsula%2C_e.jpg | Magellanic penguin, Valdes Peninsula, e | David | CC BY 2.0
+phone box | real-life | 6/6c/Telephone_booth_in_the_Scottish_Highlands.jpg | Telephone booth in the Scottish Highlands | Karora | Public domain
+phone box | real-life | f/fa/Telephone_box_library_in_Lachapelle-sous-Rougemont_%281%29.jpg | Telephone box library in Lachapelle-sous-Rougemont (1) | Tournasol7 | CC BY 4.0
+pumpkin | real-life | 8/8e/Rotten_pumpkins_in_cloister_garden_Abenberg.jpg | Rotten pumpkins in cloister garden Abenberg | Hans-Jürgen Neubert | CC BY 4.0
+rabbit | animals | 2/25/European_Rabbit_09_05_2025_02.jpg | European Rabbit 09 05 2025 02 | Alexis Lours | CC BY 4.0
+rabbit | animals | b/ba/European_rabbit_%28Oryctolagus_cuniculus%29_kitten.jpg | European rabbit (Oryctolagus cuniculus) kitten | Alexis Lours | CC BY 2.0
+rooster | animals | 3/3d/Rooster_in_Mons_%28DSC_1187%29.jpg | Rooster in Mons (DSC 1187) | Trougnouf (Benoit Brummer) | CC BY 4.0
+rooster | animals | 4/40/Rooster%2C_Murnau%2C_Bavaria%2C_Germany.jpg | Rooster, Murnau, Bavaria, Germany | Jebulon | CC0
+rooster | animals | 9/93/Rooster_in_Domein_Scheyvaerts_%28DSC_2569%29.jpg | Rooster in Domein Scheyvaerts (DSC 2569) | Trougnouf (Benoit Brummer) | CC BY 4.0
+scissors | real-life | b/b9/Kitchen-Scissors.jpg | Kitchen-Scissors | Evan-Amos | Public domain
+snail | animals | 6/65/Garden_snail_moving_down_the_Vennbahn_in_disputed_territory_%28DSCF5880%29.jpg | Garden snail moving down the Vennbahn in disputed territory (DSCF5880) | Trougnouf | CC BY 4.0
+snail | animals | 6/6d/Helix_pomatia%2C_Burgundy_snail%2C_Roman_snail%2C_edible_snail_or_escargot_8.jpg | Helix pomatia, Burgundy snail, Roman snail, edible snail or escargot 8 | Hsp90 | CC0
+snail | animals | 9/96/Helix_pomatia%2C_Burgundy_snail%2C_Roman_snail%2C_edible_snail_or_escargot_5.jpg | Helix pomatia, Burgundy snail, Roman snail, edible snail or escargot 5 | Hsp90 | CC0
+sparrow | animals | 9/98/Tree_Sparrow_August_2007_Osaka_Japan.jpg | Tree Sparrow August 2007 Osaka Japan | Laitche | Public domain
+squirrel | animals | 4/42/2024-11-02_Germany%2C_Berlin%2C_Eurasian_red_squirrel_DSC_9347_DxO.jpg | 2024-11-02 Germany, Berlin, Eurasian red squirrel DSC 9347 DxO | Laurens R. Krol | CC BY 4.0
+squirrel | animals | 9/93/Grey_Squirrel_Sciurus_Carolinensis_Autumn_Stowe_Gardens_2025_01.jpg | Grey Squirrel Sciurus Carolinensis Autumn Stowe Gardens 2025 01 | Julian Herzog ( Website ) | CC BY 4.0
+squirrel | animals | b/b8/Grey_Squirrel_in_Hugh_Taylor_Birch_State_Park.JPG | Grey Squirrel in Hugh Taylor Birch State Park | Korall | CC BY 3.0
+squirrel | animals | e/e6/Fox_squirrel2.jpg | Fox squirrel2 | Calibas | CC BY 3.0
+steam locomotive | real-life | 0/06/Steam_locomotive_Haine-Saint-Pierre_No._1378-1922_in_Baasrode-Noord_train_station%2C_Dendermonde_%28DSCF0566%29.jpg | Steam locomotive Haine-Saint-Pierre No. 1378-1922 in Baasrode-Noord tr | Trougnouf (Benoit Brummer) | CC BY 4.0
+street lamp | real-life | 2/26/Lamp_post_lanterns_Karystos_Euboea_Greece.jpg | Lamp post lanterns Karystos Euboea Greece | Jebulon | CC0
+street lamp | real-life | b/b8/Lamp_Sch%C3%B6nbrunn.jpg | Lamp Schönbrunn | Jebulon | CC0
+sunflower | environment | 5/53/Bicolour_sunflower_against_the_sky_in_the_Jardin_botanique_Roger-Van_den_Hende.jpg | Bicolour sunflower against the sky in the Jardin botanique Roger-Van d | Wilfredo Rodríguez (Wilfredor) | CC0
+sunflower | environment | 6/69/Sunflower_head_2016_G1.jpg | Sunflower head 2016 G1 | George Chernilevsky | CC BY 4.0
+sunflower | environment | 7/7a/Sunflower_head_2015_G4.jpg | Sunflower head 2015 G4 | George Chernilevsky | Public domain
+sunflower | environment | f/f5/Sunflower_head_2015_G2.jpg | Sunflower head 2015 G2 | George Chernilevsky | Public domain
+swan | animals | 2/22/Mute_swan_Mosel_back_view.jpg | Mute swan Mosel back view | Peulle | CC0
+swan | animals | 2/24/Mute_swan_drinking_%284%29.jpg | Mute swan drinking (4) | Peulle | CC0
+swan | animals | 6/6b/Mute_swan_foraging_grass_%283%29.jpg | Mute swan foraging grass (3) | Peulle | CC0
+swan | animals | 9/95/Mute_swan_%28Cygnus_olor%29%2C_adult_with_chick.jpg | Mute swan (Cygnus olor), adult with chick | Hobbyfotowiki | CC0
+swan | animals | b/be/Swan_portrait2.jpg | Swan portrait2 | Baccharus | CC BY 2.0
+teapot | real-life | 5/5b/Teapot_2010_G1.jpg | Teapot 2010 G1 | George Chernilevsky | Public domain
+tortoise | animals | 1/16/Giant_Tortoise.JPG | Giant Tortoise | Yotcmdr | Public domain
+tortoise | animals | 7/7b/Moorse_landschildpad_-_Spur-thighed_Tortoise_-_Testudo_graeca.jpg | Moorse landschildpad - Spur-thighed Tortoise - Testudo graeca | Bouke ten Cate | CC BY 4.0
+tortoise | animals | d/d5/Desert_tortoise_turtle_gopherus_morafkai.jpg | Desert tortoise turtle gopherus morafkai | U.S. Fish and Wildlife Service | Public domain
+tower | environment | d/d3/Watch_tower_of_the_dam%2C_Embalse_de_los_Bermejales%2C_Andalusia%2C_Spain.jpg | Watch tower of the dam, Embalse de los Bermejales, Andalusia, Spain | Jebulon | CC0
+tractor | real-life | 8/8e/T-40A_tractor_2012_G04.jpg | T-40A tractor 2012 G04 | George Chernilevsky | Public domain
+tractor | real-life | c/c7/YuMZ-6KL_tractor_2011_G1.jpg | YuMZ-6KL tractor 2011 G1 | George Chernilevsky | Public domain
+tree | environment | 2/2a/Umbrella-shaped_thorn_tree_in_dry_grassland_on_Margarita_Island%2C_Venezuela.jpg | Umbrella-shaped thorn tree in dry grassland on Margarita Island, Venez | Wilfredo Rodríguez (Wilfredor) | CC0
+tulip | environment | 0/01/Tulip_UA_2016_G01.jpg | Tulip UA 2016 G01 | George Chernilevsky | Public domain
+tulip | environment | 3/38/Tulip_UA_2016_G02.jpg | Tulip UA 2016 G02 | George Chernilevsky | Public domain
+tulip | environment | 8/87/Moscow_-_2026-5_-_A_tulip_blooming_in_Manezhnaya_Square1.jpg | Moscow - 2026-5 - A tulip blooming in Manezhnaya Square1 | Юрий Д.К. | CC BY 4.0
+tulip | environment | c/c7/Tulipa_%27Apricot_Parrot%27_%27Parrot_King%27_2016_01.JPG | Tulipa 'Apricot Parrot' 'Parrot King' 2016 01 | Retired electrician | CC0
+turtle | animals | 1/17/Sea_Turtle_in_Apo_Island.jpg | Sea Turtle in Apo Island | Anna Varona | CC BY 4.0
+turtle | animals | e/e5/Turtle_in_S%C3%A3o_Paulo_Zoo.jpg | Turtle in São Paulo Zoo | Wilfredo Rodríguez (Wilfredor) | CC0
+vase | real-life | 2/25/Vase_bleu_vicomte1.jpg | Vase bleu vicomte1 | Jebulon | Public domain
+vase | real-life | 8/86/Globular_vase_Tell_As_Louvre_AO28633.jpg | Globular vase Tell As Louvre AO28633 | Marie-Lan Nguyen | Public domain
+vase | real-life | 8/8b/Carnival_glass_vase.jpg | Carnival glass vase | Dave Pape | Public domain
+vintage car | real-life | 9/95/Budapest%2C_V._E%C3%B6tv%C3%B6s_Square._Oldsmobile%2C_Chain_Bridge_and_Castle_Hill.jpg | Budapest, V. Eötvös Square. Oldsmobile, Chain Bridge and Castle Hill | Wilfredo Rodríguez (Wilfredor) | CC0
+windmill | real-life | 2/29/Windmills_Rhodes_harbour.jpg | Windmills Rhodes harbour | Jebulon | CC0
+windmill | real-life | 3/30/Windmills_at_Zaanse_Schans%2C_Zaanstad%2C_2022.jpg | Windmills at Zaanse Schans, Zaanstad, 2022 | DimiTalen | CC0
+windmill | real-life | 4/4f/Windmill_harbour_Rhodes.jpg | Windmill harbour Rhodes | Jebulon | CC0
+windmill | real-life | c/c7/Windmill_in_Las_Guevaras.jpg | Windmill in Las Guevaras | Wilfredo Rodríguez (Wilfredor) | CC0
+zebra | animals | 5/53/Hartmanns_Mountain_Zebra_010.jpg | Hartmanns Mountain Zebra 010 | Ltshears - Trisha M Shears | Public domain
+zebra | animals | 9/90/Zebra_02.jpg | Zebra 02 | Stano Novak | CC BY 2.5
+zebra | animals | d/d0/Hartmanns_Mountain_Zebra_Image_001.jpg | Hartmanns Mountain Zebra Image 001 | Ltshears - Trisha M Shears | Public domain

@@ -1,5 +1,6 @@
 //! Games on screen ([`super::engine::games`]): the lobby they're picked in; over the page,
-//! the word (or prompt) and the time; beside it, the players and what's said; and each
+//! the word (or prompt) and the time; at the bottom right, the players and what's said (the
+//! top right is the layers' and the colours'); and each
 //! game's own cards: picking a word, the drawings to vote on or scored, Telephone's steps,
 //! Mashup's creatures, Flipbooks playing, who won. What's to be drawn from (Copycat's
 //! picture, Flipbook's last frame) stands on the left. The page itself is the session's
@@ -14,7 +15,9 @@ use krayumi_ui::theme::alpha;
 use krayumi_ui::ui::{Frame, Kind as Look, Rect, id};
 
 use crate::shell::engine::games::chain::{EDGE, FPS, PARTS};
-use crate::shell::engine::games::rules::{CHOICES, HAND, Kind, PICK, Phase, Player, View, ranked};
+use crate::shell::engine::games::rules::{
+    CHOICES, HAND, Kind, PICK, Phase, Player, STROKES, View, ranked,
+};
 use crate::shell::engine::games::twist::Twist;
 use crate::shell::engine::games::{Said, colour_of, key, my_turn, ops, page_key};
 use crate::shell::engine::games::{memory, teams};
@@ -63,8 +66,26 @@ pub fn fit_inset(sides: [f32; 4], s: &State) -> [f32; 4] {
     }
 }
 
-/// `card`: the canvas's, that the page is in.
-pub fn build(f: &mut Frame, win: Rect, room: Rect, card: Rect, s: &mut State) {
+/// What stands beside the page while a game's on: the word and the time, the players, what's
+/// drawn from. Under the corners' own cards. `card`: the canvas's, that the page is in.
+pub fn beside(f: &mut Frame, room: Rect, card: Rect, s: &mut State) {
+    let Some(v) = s.games.view.clone() else {
+        return;
+    };
+    if matches!(v.phase, Phase::Lobby | Phase::Over) {
+        return;
+    }
+    let me = my_id(s);
+    over_page(f, card, s, &v);
+    bar(f, room, s, &v);
+    side(f, room, s, &v);
+    if draws_from(&v, &me) {
+        from(f, room, s, &v, &me);
+    }
+}
+
+/// The lobby and the end; and over the page, each game's own cards.
+pub fn build(f: &mut Frame, win: Rect, room: Rect, s: &mut State) {
     let Some(v) = s.games.view.clone() else {
         return;
     };
@@ -74,12 +95,6 @@ pub fn build(f: &mut Frame, win: Rect, room: Rect, card: Rect, s: &mut State) {
         _ => {}
     }
     let me = my_id(s);
-    over_page(f, card, s, &v);
-    bar(f, room, s, &v);
-    side(f, room, s, &v);
-    if draws_from(&v, &me) {
-        from(f, room, s, &v, &me);
-    }
     // (what goes over the page: the room the bar and the players leave)
     let page = Rect::new(
         room.x,
@@ -93,11 +108,18 @@ pub fn build(f: &mut Frame, win: Rect, room: Rect, card: Rect, s: &mut State) {
         (Kind::Mashup, Phase::Reveal) => creature(f, page, s, &v),
         (Kind::Flipbook, Phase::Reveal) => flipbook(f, page, s, &v),
         (_, Phase::Reveal) => reveal(f, page, s, &v),
-        (Kind::Memory, Phase::Looking) => look(f, page, &v),
+        (Kind::Memory, Phase::Looking) => look(f, page, s, &v),
+        (Kind::Spy, Phase::Shown) => unmasked(f, page, s, &v),
         // (the guide's picture; whoever's drawing has their page)
         (Kind::Guide, Phase::Drawing | Phase::Handing) if v.drawer == me => {
             if let Some(seed) = s.games.you.seed {
-                look(f, page, &View { seed, ..v.clone() });
+                let credit = s.games.you.credit.clone();
+                let v = View {
+                    seed,
+                    credit,
+                    ..v.clone()
+                };
+                look(f, page, s, &v);
             }
         }
         (Kind::Memory | Kind::Copycat | Kind::Guide, Phase::Shown) => scores(f, page, s, &v),
@@ -164,6 +186,14 @@ fn headline(s: &State, v: &View) -> (String, String) {
             (round, "The next one's coming".into())
         }
         (Kind::Finish, Phase::Shown) => (round, "What became of the squiggle".into()),
+        (k, Phase::Getting) if k.photos() => {
+            let what = if v.photo.is_empty() {
+                "Finding a picture"
+            } else {
+                "The picture's on its way"
+            };
+            (round, what.into())
+        }
         (Kind::Copycat, Phase::Drawing) => (round, "Copy the picture".into()),
         (Kind::Guide, Phase::Drawing) if v.drawer == me => (
             format!("{round} · You're the guide"),
@@ -257,9 +287,12 @@ fn headline(s: &State, v: &View) -> (String, String) {
             } else {
                 word.unwrap_or_else(|| "You're watching".into())
             };
+            let of = format!("Stroke {} of {}", v.pass, v.strokes);
             match phase {
-                Phase::Drawing if mine => ("Your turn: one stroke".into(), know),
-                Phase::Drawing => (format!("{who} is drawing"), know),
+                Phase::Drawing if mine => (format!("{round} · {of} · Your turn"), know),
+                Phase::Drawing => (format!("{round} · {of} · {who} is drawing"), know),
+                Phase::Shown if v.word.is_empty() => (round, "The next one's coming".into()),
+                Phase::Shown => (format!("{round} · The word was"), v.word.clone()),
                 Phase::Voting => ("Who doesn't know the word?".into(), "Find the spy".into()),
                 _ if v.drawer == me => (
                     "They found you. One guess".into(),
@@ -467,6 +500,8 @@ fn doing(p: &Player, v: &View) -> (String, bool) {
         (Kind::Telephone, _) if v.steps.contains(&p.id) => ("drew it".into(), false),
         (Kind::Spy, Phase::Drawing) if on => ("drawing".into(), true),
         (Kind::Spy, Phase::Naming) if on => ("the spy".into(), true),
+        (Kind::Spy, Phase::Shown) if p.id == v.spy => (format!("the spy +{}", p.gain), true),
+        (Kind::Spy, Phase::Shown) if p.gain > 0 => (format!("+{}", p.gain), true),
         _ => (String::new(), false),
     }
 }
@@ -507,7 +542,7 @@ fn player(f: &mut Frame, r: Rect, p: &Player, v: &View, me: &str, right: Option<
 fn scored(k: Kind) -> bool {
     matches!(
         k,
-        Kind::Sketch | Kind::Battle | Kind::Finish | Kind::Copycat | Kind::Guide
+        Kind::Sketch | Kind::Battle | Kind::Finish | Kind::Copycat | Kind::Guide | Kind::Spy
     )
 }
 
@@ -529,13 +564,14 @@ fn side(f: &mut Frame, room: Rect, s: &mut State, v: &View) {
         && v.phase == Phase::Voting
         && s.games.voted.is_none()
         && my.is_some_and(|p| !p.done && !p.sits);
-    let r = Rect::new(
-        room.right() - SIDE_W,
-        room.y + 8.0,
-        SIDE_W,
-        (room.h - 16.0).clamp(260.0, 680.0),
-    );
+    // (at the foot, as tall as it needs: over it the corner's cards have the room they open in)
+    let rows = v.players.len().max(2) as f32 * ROW;
+    let need = 32.0 + 32.0 + 12.0 + rows + 24.0 + 6.0 * LINE + 12.0 + 44.0;
+    let h = need.min(room.h * 0.62).max(300.0).min(room.h - 16.0);
+    let r = Rect::new(room.right() - SIDE_W, room.bottom() - 8.0 - h, SIDE_W, h);
     let (mut sent, mut leave, mut vote) = (false, false, None);
+    let on = s.settings.game_sounds;
+    let mut quiet = false;
     let mut guess = s.games.guess.clone();
     f.overlay(|f| {
         f.block(r);
@@ -556,6 +592,8 @@ fn side(f: &mut Frame, room: Rect, s: &mut State, v: &View) {
             Look::Secondary,
             true,
         );
+        let b = Rect::new(inner.right() - bw - 40.0, inner.y, 32.0, 32.0);
+        quiet = speaker(f, b, on);
         // the players: as many as leave room for some of what's said
         let top = inner.y + 32.0 + 12.0;
         let foot = inner.bottom() - 44.0;
@@ -564,11 +602,12 @@ fn side(f: &mut Frame, room: Rect, s: &mut State, v: &View) {
         } else {
             v.players.iter().collect()
         };
-        let said = if accuse { 0.0 } else { 5.0 * LINE };
+        let said = if accuse { 0.0 } else { 4.0 * LINE };
         let fit = (((foot - top - said - 24.0) / ROW).floor().max(1.0)) as usize;
         for (i, p) in list.iter().take(fit).enumerate() {
             let row = Rect::new(inner.x, top + i as f32 * ROW, inner.w, ROW);
-            let score = scored(v.kind).then(|| p.score.to_string());
+            // (someone to point at: that's what's on their right)
+            let score = (scored(v.kind) && !accuse).then(|| p.score.to_string());
             player(f, row, p, v, &me, score);
             if (accuse && p.id != me && !p.sits) || (bet && p.here && !p.out) {
                 let label = if bet { "Next out" } else { "The spy" };
@@ -689,9 +728,35 @@ fn side(f: &mut Frame, room: Rect, s: &mut State, v: &View) {
     if let Some(who) = vote {
         act(s, &format!("{}{who}", ops::VOTE));
     }
+    if quiet {
+        act(s, ops::SOUND);
+    }
     if leave {
         act(s, ops::LEAVE);
     }
+}
+
+const SOUND_ON: &str =
+    "M11 5L6 9H3v6h3l5 4z M15 9.5a3.5 3.5 0 0 1 0 5 M17.8 6.7a7.5 7.5 0 0 1 0 10.6";
+const SOUND_OFF: &str = "M11 5L6 9H3v6h3l5 4z M16 9.5l5 5 M21 9.5l-5 5";
+
+/// The games' sounds, on or off. Whether it was pressed.
+fn speaker(f: &mut Frame, r: Rect, on: bool) -> bool {
+    let t = f.theme();
+    let name = "games/sound";
+    let res = f.interact(id(name), r);
+    if res.hovered {
+        f.put(Quad::rect(r.x, r.y, r.w, r.h, alpha(t.ink, 0.08)).radius(10.0));
+    }
+    let (path, what) = if on {
+        (SOUND_ON, "Turn the game's sounds off")
+    } else {
+        (SOUND_OFF, "Turn the game's sounds on")
+    };
+    let ink = if on { t.ink } else { t.subtle };
+    f.icon(path, r.x + 7.0, r.y + 7.0, 18.0, ink);
+    f.describe(name, Role::Button, what);
+    res.clicked
 }
 
 /// A card in the middle, `size` inside its padding.
@@ -848,8 +913,11 @@ fn gallery(f: &mut Frame, page: Rect, s: &mut State, v: &View) {
     }
 }
 
-/// The round's picture, on a page in `r`.
-fn original(f: &mut Frame, r: Rect, v: &View) {
+/// The round's picture, on a page in `r`: its photo, or its lines.
+fn original(f: &mut Frame, r: Rect, s: &State, v: &View) {
+    if !v.photo.is_empty() {
+        return drawing(f, r, s, &v.photo);
+    }
     let t = f.theme();
     f.put(Quad::rect(r.x, r.y, r.w, r.h, [1.0; 4]).border(1.0, t.line));
     let thick = (r.w / 200.0).max(1.5);
@@ -866,20 +934,101 @@ fn original(f: &mut Frame, r: Rect, v: &View) {
     }
 }
 
+/// Who made the photo, on one line in `w`.
+fn credit(f: &mut Frame, v: &View, x: f32, y: f32, w: f32) {
+    if v.photo.is_empty() || v.credit.is_empty() {
+        return;
+    }
+    let t = f.theme();
+    let look = Style::body(11.0, t.subtle).weight(500);
+    let mut text = v.credit.clone();
+    // (its title goes first: who made it and the licence have to show)
+    if f.lay_out(&text, &look, None).width > w
+        && let Some((_, rest)) = text.split_once('”')
+    {
+        text = rest.trim_start_matches([' ', '·']).to_string();
+        if f.lay_out(&text, &look, None).width > w {
+            // (then where it's from)
+            text = text.rsplit_once(" · ").map_or(text.clone(), |x| x.0.into());
+        }
+    }
+    let start = f.here();
+    let l = f.lay_out(&text, &look, None);
+    f.put_text(&l, x, y);
+    f.clip_from(start, Rect::new(x, y - 2.0, w, l.height + 4.0));
+}
+
 /// Memory: the picture, for as long as it shows.
-fn look(f: &mut Frame, page: Rect, v: &View) {
+fn look(f: &mut Frame, page: Rect, s: &State, v: &View) {
     f.overlay(|f| {
         f.block(page);
         kit::glass(f, page, kit::WINDOW_RADIUS);
         let r = page.inset(24.0);
-        let h = r.h.min(r.w / 1.6);
+        let h = (r.h - 20.0).min(r.w / 1.6);
         let w = h * 1.6;
-        original(
-            f,
-            Rect::new(r.x + (r.w - w) / 2.0, r.y + (r.h - h) / 2.0, w, h),
-            v,
-        );
+        let p = Rect::new(r.x + (r.w - w) / 2.0, r.y + (r.h - 20.0 - h) / 2.0, w, h);
+        original(f, p, s, v);
+        credit(f, v, p.x, p.bottom() + 8.0, p.w);
     });
+}
+
+/// Spy, a round over: who the spy was, the word, and how it went.
+fn unmasked(f: &mut Frame, page: Rect, s: &State, v: &View) {
+    // (the host left with them)
+    if v.word.is_empty() || v.spy.is_empty() {
+        return;
+    }
+    let t = f.theme();
+    let spy = name_of(v, &v.spy);
+    let gone = v.player(&v.spy).is_none_or(|p| !p.here);
+    let how = match (v.caught, v.spy_won) {
+        (false, false) if gone => "They left, so everyone else wins this round.".to_string(),
+        (false, _) => "Nobody could prove it: the spy wins this round.".to_string(),
+        (true, true) => "You found them, but they knew the word: the spy wins.".to_string(),
+        (true, false) if v.said.is_empty() => {
+            "You found them, and they didn't know the word.".into()
+        }
+        (true, false) => format!("You found them, and they guessed “{}”.", v.said),
+    };
+    let title = if v.spy == my_id(s) {
+        "You were the spy".to_string()
+    } else {
+        format!("{spy} was the spy")
+    };
+    let w = 460.0f32.min(page.w - 24.0);
+    let inside = w - 56.0;
+    let small = Style::body(14.0, t.subtle).weight(600);
+    let tl = f.lay_out(
+        &title,
+        &Style::display(28.0, t.ink).weight(800),
+        Some(inside),
+    );
+    let hl = f.lay_out(&how, &small, Some(inside));
+    let label = f.lay_out("The word was", &small, None);
+    let wl = f.lay_out(
+        &v.word,
+        &Style::display(28.0, t.coral).weight(800),
+        Some(inside),
+    );
+    let h = 24.0 + tl.height + 6.0 + hl.height + 18.0 + label.height + 2.0 + wl.height + 24.0;
+    // (over the top of the drawing: most of it still shows)
+    let r = Rect::new(page.x + (page.w - w) / 2.0, page.y + 8.0, w, h);
+    f.overlay(|f| {
+        f.block(r);
+        kit::glass(f, r, kit::WINDOW_RADIUS);
+        let x = r.x + 28.0;
+        let mut y = r.y + 24.0;
+        for (l, gap) in [(&tl, 6.0), (&hl, 18.0), (&label, 2.0), (&wl, 0.0)] {
+            f.put_text(l, x, y);
+            y += l.height + gap;
+        }
+    });
+    f.describe_area(
+        "games/spy",
+        Role::Heading,
+        &format!("{title}. The word was {}", v.word),
+        r,
+    );
 }
 
 /// Memory, Copycat, Blind Guide: the picture, and what everyone made of it, with their
@@ -899,7 +1048,7 @@ fn scores(f: &mut Frame, page: Rect, s: &State, v: &View) {
         f.block(page);
         kit::glass(f, page, kit::WINDOW_RADIUS);
         let r = page.inset(20.0);
-        let (gap, under) = (16.0, 34.0);
+        let (gap, under) = (16.0, if v.photo.is_empty() { 34.0 } else { 46.0 });
         let n = v.entries.len() + 1;
         let (cols, w) = tiles(n, r.w, r.h, under, gap);
         let h = w / 1.6;
@@ -917,8 +1066,13 @@ fn scores(f: &mut Frame, page: Rect, s: &State, v: &View) {
             );
             let y = p.bottom() + 8.0;
             let Some(e) = i.checked_sub(1).map(|i| &v.entries[i]) else {
-                original(f, p, v);
-                kit::put_line(f, "The picture", p.x, y, 14.0, t.subtle, 700, None);
+                original(f, p, s, v);
+                let what = match v.picture.as_str() {
+                    "" => "The picture".to_string(),
+                    x => format!("The picture: {x}"),
+                };
+                kit::put_line(f, &what, p.x, y, 14.0, t.subtle, 700, Some(p.w));
+                credit(f, v, p.x, y + 20.0, p.w);
                 continue;
             };
             let last = e.votes == marked;
@@ -1011,8 +1165,13 @@ fn from(f: &mut Frame, room: Rect, s: &State, v: &View, me: &str) {
     let inside = FROM_W - 32.0;
     let h = inside / 1.6;
     // (under the brush's own button, which stays in reach)
-    let r = Rect::new(room.x, room.y + 64.0, FROM_W, h + 32.0 + 28.0);
     let copy = v.kind == Kind::Copycat;
+    let made = if copy && !v.photo.is_empty() {
+        18.0
+    } else {
+        0.0
+    };
+    let r = Rect::new(room.x, room.y + 64.0, FROM_W, h + 32.0 + 28.0 + made);
     let title = if copy {
         "The picture"
     } else {
@@ -1024,7 +1183,8 @@ fn from(f: &mut Frame, room: Rect, s: &State, v: &View, me: &str) {
         kit::put_line(f, title, r.x + 16.0, r.y + 14.0, 14.0, t.ink, 700, None);
         let p = Rect::new(r.x + 16.0, r.y + 44.0, inside, h);
         if copy {
-            original(f, p, v);
+            original(f, p, s, v);
+            credit(f, v, p.x, p.bottom() + 8.0, p.w);
         } else if let Some(b) = v.before(me) {
             drawing(f, p, s, &page_key(v, b.sheet, b.part));
         }
@@ -1181,7 +1341,6 @@ fn lobby(f: &mut Frame, win: Rect, s: &mut State, v: &View) {
     let mut set: Vec<(&str, &str, Vec<String>, usize)> = Vec::new();
     if k.rounds().len() > 1 {
         let label = match k {
-            Kind::Spy => "Strokes each",
             Kind::Memory => "Lives",
             Kind::Flipbook => "Frames",
             _ => "Rounds",
@@ -1200,6 +1359,14 @@ fn lobby(f: &mut Frame, win: Rect, s: &mut State, v: &View) {
         _ => "Seconds to draw",
     };
     set.push(("secs", label, numbers(k.seconds()), at(k.seconds(), v.secs)));
+    if k == Kind::Spy {
+        let label = "Strokes each in a round";
+        set.push(("strokes", label, numbers(&STROKES), at(&STROKES, v.strokes)));
+    }
+    if k.photos() {
+        let each = vec!["Photos".to_string(), "Line art".to_string()];
+        set.push(("photos", "Pictures", each, usize::from(!v.photos)));
+    }
     // (two teams get one word: there's nothing to pick)
     if k == Kind::Sketch && !v.extra {
         set.push((
@@ -1382,7 +1549,6 @@ fn ending(f: &mut Frame, win: Rect, s: &mut State, v: &View) {
         .filter(|p| p.score == best && best > 0)
         .map(|p| p.name.as_str())
         .collect();
-    let spy = name_of(v, &v.spy);
     let (title, about) = match v.kind {
         _ if v.stopped => (
             "The game stopped".to_string(),
@@ -1430,24 +1596,6 @@ fn ending(f: &mut Frame, win: Rect, s: &mut State, v: &View) {
             "Nobody said what it became. See for yourselves.".to_string(),
         ),
         Kind::Telephone => (format!("{} became {}", v.word, v.said), String::new()),
-        Kind::Spy => {
-            let gone = v.player(&v.spy).is_none_or(|p| !p.here);
-            let title = if v.spy_won {
-                format!("{spy} the spy wins!")
-            } else {
-                "The spy loses!".to_string()
-            };
-            let how = match (v.caught, v.spy_won) {
-                (false, false) if gone => format!("{spy} was the spy, and left."),
-                (false, _) => format!("{spy} was the spy, and you didn't find them."),
-                (true, true) => format!("You found {spy}, but they knew the word."),
-                (true, false) if v.said.is_empty() => {
-                    format!("You found {spy}, and they didn't know the word.")
-                }
-                (true, false) => format!("You found {spy}, who guessed “{}”.", v.said),
-            };
-            (title, format!("{how} The word was {}.", v.word))
-        }
         _ => (
             match won.len() {
                 0 => "Nobody scored".to_string(),
@@ -1534,18 +1682,10 @@ fn ending(f: &mut Frame, win: Rect, s: &mut State, v: &View) {
         } else if !v.stopped {
             for (i, p) in list.iter().take(n).enumerate() {
                 let row = Rect::new(r.x, y + i as f32 * 48.0, r.w, 44.0);
-                let spy = v.kind == Kind::Spy;
                 let first = if v.teams() { p.score == best } else { i == 0 };
-                if (first && best > 0 && !spy) || (spy && p.id == v.spy) {
+                if first && best > 0 {
                     let tint = alpha(t.coral, 0.14);
                     f.put(Quad::rect(row.x - 8.0, row.y, row.w + 16.0, row.h, tint).radius(14.0));
-                }
-                if spy {
-                    let votes = if p.votes == 1 { "vote" } else { "votes" };
-                    let right = Some(format!("{} {votes}", p.votes));
-                    let r = Rect::new(row.x + 4.0, row.y, row.w - 8.0, 44.0);
-                    player(f, r, p, v, &me, right);
-                    continue;
                 }
                 // (the same points: the same place)
                 let memory = v.kind == Kind::Memory;
@@ -1590,6 +1730,31 @@ fn ending(f: &mut Frame, win: Rect, s: &mut State, v: &View) {
     }
 }
 
+/// A stand-in for a photo: something round on a post, in a landscape.
+fn pretend_photo() -> crate::shell::engine::games::pictures::Pic {
+    let (w, h) = crate::shell::engine::games::pictures::SHOWN;
+    let mut px = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let (dx, dy) = ((x as f32 - 320.0) / 80.0, (y as f32 - 170.0) / 105.0);
+            let post = (290..350).contains(&x) && y > 270;
+            let c = match y {
+                _ if dx * dx + dy * dy < 1.0 => [150, 112, 74],
+                _ if post => [92, 74, 58],
+                0..260 => [168, 196, 214],
+                _ => [118, 142, 92],
+            };
+            px.extend([c[0], c[1], c[2], 255]);
+        }
+    }
+    crate::shell::engine::games::pictures::Pic {
+        w,
+        h,
+        rgba: px.into(),
+        png: Vec::new().into(),
+    }
+}
+
 /// A game as a screenshot or a check shows it: `what` is a game and a moment in it
 /// ("sketch-pick", "battle-vote", "telephone-reveal", "spy-over"…), or "lobby".
 pub fn pretend(s: &mut State, what: &str) {
@@ -1623,6 +1788,9 @@ pub fn pretend(s: &mut State, what: &str) {
     let marked = matches!(kind, Kind::Memory | Kind::Copycat | Kind::Guide);
     let voted = matches!(kind, Kind::Battle | Kind::Finish);
     let teams = game == "teams";
+    // ("copycat-photo": a drawn-from-a-photo moment is as the others, with one)
+    let pictured = kind.photos() && !at.ends_with("lines");
+    let at = at.trim_end_matches("lines").trim_end_matches('-');
     let phase = match at {
         _ if game == "lobby" => Phase::Lobby,
         "pick" => Phase::Picking,
@@ -1665,11 +1833,12 @@ pub fn pretend(s: &mut State, what: &str) {
                 (Kind::Battle | Kind::Finish, Phase::Shown, 1) => 500,
                 (Kind::Battle | Kind::Finish, Phase::Shown, 0) => 400,
                 (Kind::Copycat | Kind::Guide, Phase::Shown, i) => [78, 91, 64, 41][i],
+                (Kind::Spy, Phase::Shown, i) => [200, 0, 200, 100][i],
                 _ => 0,
             },
             votes: match (kind, phase) {
                 (Kind::Battle | Kind::Finish, Phase::Shown) => [1, 3, 0, 0][i],
-                (Kind::Spy, Phase::Over) => [1, 3, 0, 0][i],
+                (Kind::Spy, Phase::Shown) => [1, 3, 0, 0][i],
                 _ => 0,
             },
             here: true,
@@ -1769,12 +1938,30 @@ pub fn pretend(s: &mut State, what: &str) {
             _ => 0,
         },
         said: if told { "a lighthouse" } else { "" }.into(),
-        spy: if phase == Phase::Over {
+        spy: if phase == Phase::Shown {
             ids[1].clone()
         } else {
             String::new()
         },
         caught: true,
+        strokes: 3,
+        pass: 2,
+        photos: kind.photos(),
+        photo: if pictured {
+            "photo".into()
+        } else {
+            String::new()
+        },
+        credit: if pictured {
+            "“Barn owl on a post” by A. Photographer · CC BY 4.0 · Wikimedia Commons".into()
+        } else {
+            String::new()
+        },
+        picture: if pictured && told {
+            "owl".into()
+        } else {
+            String::new()
+        },
         left: 40_000,
         ..Default::default()
     };
@@ -1809,7 +1996,11 @@ pub fn pretend(s: &mut State, what: &str) {
         }
         x.pics.insert(key(&v, n), pic);
     }
+    if pictured {
+        x.pics.insert("photo".into(), pretend_photo());
+    }
     x.you.seed = (at == "say").then_some(11);
+    x.you.credit = v.credit.clone();
     x.view = Some(v);
     match phase {
         Phase::Picking => {
@@ -1871,7 +2062,8 @@ mod tests {
 
     fn pass(ui: &mut Ui, s: &mut State) {
         ui.pass(&mut NoAtlas, WIN.w, WIN.h, |f| {
-            build(f, WIN, WIN.inset(80.0), WIN, s);
+            beside(f, WIN.inset(80.0), WIN, s);
+            build(f, WIN, WIN.inset(80.0), s);
         });
     }
 
@@ -1931,6 +2123,7 @@ mod tests {
             ("lobby", "Start", ops::START.into()),
             ("battle-over", "Other games", ops::LOBBY.into()),
             ("spy-over", "Play again", ops::START.into()),
+            ("spy-draw", "Turn the game's sounds off", ops::SOUND.into()),
         ] {
             assert_eq!(click(what, label), [Action::Other(op)], "{what}");
         }
