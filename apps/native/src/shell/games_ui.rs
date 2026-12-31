@@ -565,9 +565,18 @@ fn side(f: &mut Frame, room: Rect, s: &mut State, v: &View) {
         && s.games.voted.is_none()
         && my.is_some_and(|p| !p.done && !p.sits);
     // (at the foot, as tall as it needs: over it the corner's cards have the room they open in)
-    let rows = v.players.len().max(2) as f32 * ROW;
-    let need = 32.0 + 32.0 + 12.0 + rows + 24.0 + 6.0 * LINE + 12.0 + 44.0;
-    let h = need.min(room.h * 0.62).max(300.0).min(room.h - 16.0);
+    let n = v.players.len().max(2);
+    let rows = |n: usize| 32.0 + 32.0 + 12.0 + n as f32 * ROW + 24.0 + 12.0 + 44.0;
+    let least = if accuse || bet {
+        // (everyone has to be there to be pointed at)
+        rows(n)
+    } else {
+        rows(n.min(5)) + 2.0 * LINE
+    };
+    let h = (rows(n) + 6.0 * LINE)
+        .min(room.h * 0.62)
+        .max(least)
+        .min(room.h - 16.0);
     let r = Rect::new(room.right() - SIDE_W, room.bottom() - 8.0 - h, SIDE_W, h);
     let (mut sent, mut leave, mut vote) = (false, false, None);
     let on = s.settings.game_sounds;
@@ -602,7 +611,7 @@ fn side(f: &mut Frame, room: Rect, s: &mut State, v: &View) {
         } else {
             v.players.iter().collect()
         };
-        let said = if accuse { 0.0 } else { 4.0 * LINE };
+        let said = if accuse || bet { 0.0 } else { 2.0 * LINE };
         let fit = (((foot - top - said - 24.0) / ROW).floor().max(1.0)) as usize;
         for (i, p) in list.iter().take(fit).enumerate() {
             let row = Rect::new(inner.x, top + i as f32 * ROW, inner.w, ROW);
@@ -2134,6 +2143,34 @@ mod tests {
         );
         // (no stroke yet: nothing to submit)
         assert!(click("spy-draw", "Submit").is_empty());
+    }
+
+    /// However many play and however small the window: everyone can be voted for.
+    #[test]
+    fn everyone_can_be_pointed_at() {
+        for (count, size) in [(4, (1100.0, 700.0)), (8, (1440.0, 900.0))] {
+            let mut s = State::demo();
+            pretend(&mut s, "spy-vote");
+            let v = s.games.view.as_mut().unwrap();
+            for i in v.players.len()..count {
+                v.players.push(Player {
+                    id: i.to_string(),
+                    name: format!("P{i}"),
+                    here: true,
+                    ..Default::default()
+                });
+            }
+            krayumi_ui::ui::keep_names(true);
+            let mut ui = Ui::new(1.0);
+            ui.a11y_wanted = true;
+            let win = Rect::new(0.0, 0.0, size.0, size.1);
+            ui.pass(&mut NoAtlas, win.w, win.h, |f| {
+                beside(f, win.inset(80.0), win, &mut s);
+            });
+            let all = ui.nodes();
+            let n = all.iter().filter(|n| n.name.ends_with(" is the spy"));
+            assert_eq!(n.count(), count - 1, "{count} players");
+        }
     }
 
     fn typed(name: &str, text: &str) -> Key {
