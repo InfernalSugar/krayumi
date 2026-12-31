@@ -13,6 +13,13 @@
 //! - **Pins (cut-out):** another layer pinned to a bone turns and moves with it (its motion
 //!   keys are written from the bone's), so pieces on their own layers rotate at the
 //!   joints; with the drawing library's part swaps, a cut-out character walks.
+//!
+//! Reaching, planting, stretching, shapes on sliders and wind are [`super::limbs`]'s.
+
+use super::limbs::{
+    Plant, SliderDriver, SliderShape, StretchKey, Wind, deform_in, driven_turns, lengths_at,
+    planted, value_in, wind_push,
+};
 
 /// A bone: its head and tail on the rest drawing (canvas pixels), its parent (a bone it
 /// starts from, turning with it).
@@ -30,49 +37,67 @@ pub struct Placed {
     pub head: (f32, f32),
     pub turn: f32,
     pub rest_head: (f32, f32),
+    /// how long it is (as many times its own length; it's as much thinner), and the way it
+    /// points at rest (a unit vector)
+    pub stretch: f32,
+    pub axis: (f32, f32),
 }
 
 impl Placed {
     /// Where a point of the rest drawing goes with this bone.
     pub fn apply(&self, p: (f32, f32)) -> (f32, f32) {
         let (s, c) = self.turn.sin_cos();
-        let (dx, dy) = (p.0 - self.rest_head.0, p.1 - self.rest_head.1);
+        let (mut dx, mut dy) = (p.0 - self.rest_head.0, p.1 - self.rest_head.1);
+        if self.stretch != 1.0 {
+            // longer along the bone, thinner across it: the area stays
+            let (ax, ay) = self.axis;
+            let along = (dx * ax + dy * ay) * self.stretch;
+            let across = (dy * ax - dx * ay) / self.stretch;
+            (dx, dy) = (along * ax - across * ay, along * ay + across * ax);
+        }
         (self.head.0 + dx * c - dy * s, self.head.1 + dx * s + dy * c)
+    }
+}
+
+/// The way a bone points at rest (a unit vector).
+fn axis_of(b: &Bone) -> (f32, f32) {
+    let (dx, dy) = (b.tail.0 - b.head.0, b.tail.1 - b.head.1);
+    let l = dx.hypot(dy);
+    if l > 1e-6 {
+        (dx / l, dy / l)
+    } else {
+        (1.0, 0.0)
     }
 }
 
 /// The bones posed: `turns` is each bone's own turn from its rest (radians), parents
 /// before children (a bone's parent always comes earlier).
 pub fn pose(bones: &[Bone], turns: &[f32]) -> Vec<Placed> {
-    let mut out: Vec<Placed> = Vec::with_capacity(bones.len());
-    for (i, b) in bones.iter().enumerate() {
-        let own = turns.get(i).copied().unwrap_or(0.0);
-        let placed = match b.parent.and_then(|p| out.get(p).copied()) {
-            Some(p) => Placed {
-                head: p.apply(b.head),
-                turn: p.turn + own,
-                rest_head: b.head,
-            },
-            None => Placed {
-                head: b.head,
-                turn: own,
-                rest_head: b.head,
-            },
-        };
-        out.push(placed);
-    }
-    out
+    pose_full(bones, turns, &[], (0.0, 0.0))
 }
 
 /// The bones posed, the bones that start nowhere (the root) moved by `shift` first.
 pub fn pose_at(bones: &[Bone], turns: &[f32], shift: (f32, f32)) -> Vec<Placed> {
-    let mut out = pose(bones, turns);
-    if shift != (0.0, 0.0) {
-        // (every bone's head follows its root's)
-        for p in &mut out {
-            p.head.0 += shift.0;
-            p.head.1 += shift.1;
-        }
+    pose_full(bones, turns, &[], shift)
+}
+
+/// As [`pose_at`], each bone as long as `lengths` says (as many times its own; missing: 1).
+pub fn pose_full(bones: &[Bone], turns: &[f32], lengths: &[f32], shift: (f32, f32)) -> Vec<Placed> {
+    let mut out: Vec<Placed> = Vec::with_capacity(bones.len());
+    for (i, b) in bones.iter().enumerate() {
+        let own = turns.get(i).copied().unwrap_or(0.0);
+        // (a child's head comes from its parent, already moved)
+        let (head, turn) = match b.parent.and_then(|p| out.get(p)) {
+            Some(p) => (p.apply(b.head), p.turn + own),
+            None => ((b.head.0 + shift.0, b.head.1 + shift.1), own),
+        };
+        out.push(Placed {
+            head,
+            turn,
+            rest_head: b.head,
+            stretch: lengths.get(i).copied().unwrap_or(1.0),
+            axis: axis_of(b),
+        });
     }
     out
 }
@@ -342,7 +367,7 @@ pub fn turns_at_f(keys: &[PoseKey], frame: f32, n: usize) -> Vec<f32> {
 pub use ppstudio::{RigSlider as PoseSlider, SliderKey, SliderPose, SliderSwap};
 
 /// An ease as motion keys have it, on `t` from 0 to 1.
-fn eased(ease: &str, t: f32) -> f32 {
+pub(super) fn eased(ease: &str, t: f32) -> f32 {
     match ease {
         "in" => t * t,
         "out" => 1.0 - (1.0 - t) * (1.0 - t),
@@ -514,6 +539,11 @@ pub struct Drive<'a> {
     pub sliders: &'a [PoseSlider],
     pub root: &'a [RootKey],
     pub deformers: &'a [super::deform::Deformer],
+    /// the bones (what's planted is solved over them)
+    pub bones: &'a [Bone],
+    pub stretch: &'a [StretchKey],
+    pub plants: &'a [Plant],
+    pub wind: Option<Wind>,
 }
 
 impl<'a> Drive<'a> {
@@ -524,6 +554,10 @@ impl<'a> Drive<'a> {
             sliders: &[],
             root: &[],
             deformers: &[],
+            bones: &[],
+            stretch: &[],
+            plants: &[],
+            wind: None,
         }
     }
 
@@ -532,20 +566,50 @@ impl<'a> Drive<'a> {
         shift_at(self.root, frame)
     }
 
-    /// Each bone's own turn at a moment (between frames too): the keys', plus the sliders'.
+    /// Each bone's length at a moment (as many times its own).
+    pub fn lengths(&self, frame: f32, n: usize) -> Vec<f32> {
+        lengths_at(self.stretch, frame, n)
+    }
+
+    /// Each bone's own turn at a moment (between frames too): the keys', plus the sliders',
+    /// what's planted held where it is.
     pub fn at(&self, frame: f32, n: usize) -> Vec<f32> {
         let mut t = turns_at_f(self.keys, frame, n);
         for (k, v) in self.sliders_at(frame, n, None).into_iter().enumerate() {
             t[k] += v;
         }
-        t
+        self.settle(t, frame, n)
+    }
+
+    /// A pose with the sliders its bones move added, and what's planted held. (The sliders
+    /// are read off the pose as planted; what they add is planted again.)
+    pub fn settle(&self, t: Vec<f32>, frame: f32, n: usize) -> Vec<f32> {
+        let hold = |t: Vec<f32>| {
+            if self.plants.is_empty() || self.bones.len() != n {
+                return t;
+            }
+            planted(
+                self.bones,
+                self.plants,
+                frame,
+                t,
+                &self.lengths(frame, n),
+                self.shift(frame),
+            )
+        };
+        if !self.sliders.iter().any(|sl| sl.driver.is_some()) {
+            return hold(t);
+        }
+        let add = driven_turns(self.sliders, &hold(t.clone()), n);
+        hold(t.iter().zip(&add).map(|(a, b)| a + b).collect())
     }
 
     /// The sliders' turns added at a moment (but slider `skip`'s).
     pub fn sliders_at(&self, frame: f32, n: usize, skip: Option<usize>) -> Vec<f32> {
         let mut t = vec![0.0; n];
         for (i, sl) in self.sliders.iter().enumerate() {
-            if Some(i) == skip || sl.poses.is_empty() {
+            // (one a bone moves follows the pose: see `settle`)
+            if Some(i) == skip || sl.poses.is_empty() || (sl.driver.is_some() && !sl.pad) {
                 continue;
             }
             for (k, v) in slider_turns(sl, slider_value(sl, frame), n)
@@ -574,11 +638,18 @@ impl<'a> Drive<'a> {
                 self.deformers
                     .iter()
                     .flat_map(|d| d.keys.iter().map(|k| k.frame)),
-            );
-        frames.fold(None, |acc, f| match acc {
+            )
+            .chain(self.stretch.iter().map(|k| k.frame));
+        let keyed = frames.fold(None, |acc, f| match acc {
             None => Some((f, f)),
             Some((a, b)) => Some((a.min(f), b.max(f))),
-        })
+        });
+        // (wind: to the last frame it blows on; alone, from the start)
+        match (keyed, self.wind) {
+            (Some((a, b)), Some(w)) => Some((a, b.max(w.last))),
+            (None, Some(w)) => Some((0, w.last)),
+            (k, None) => k,
+        }
     }
 }
 
@@ -617,6 +688,8 @@ impl Spring {
 const SUBSTEPS: u32 = 8;
 /// The longest the springs keep going after the last key to settle (seconds).
 pub const SETTLE_MAX_S: f32 = 3.0;
+/// How long the wind has blown before the first frame (seconds): what it moves is moving.
+const WIND_BEFORE_S: f32 = 2.0;
 
 /// A springy bone's moving end: where it is and how fast it goes (canvas pixels).
 #[derive(Debug, Clone, Copy)]
@@ -624,6 +697,10 @@ struct Tip {
     p: (f32, f32),
     v: (f32, f32),
 }
+
+/// The springy bones' ends as they swing, kept from one moment to the next while a
+/// character's live ([`SpringRun::resume`]).
+pub struct Tips(Vec<Option<Tip>>);
 
 /// Springs running over the keys' poses, a frame at a time.
 pub struct SpringRun<'a> {
@@ -651,7 +728,13 @@ impl<'a> SpringRun<'a> {
         fps: u32,
     ) -> Self {
         let n = bones.len();
-        let placed = pose_at(bones, &drive.at(frame as f32, n), drive.shift(frame as f32));
+        let at = frame as f32;
+        let placed = pose_full(
+            bones,
+            &drive.at(at, n),
+            &drive.lengths(at, n),
+            drive.shift(at),
+        );
         let tips = (0..n)
             .map(|i| {
                 springs.contains_key(&i).then(|| Tip {
@@ -660,7 +743,7 @@ impl<'a> SpringRun<'a> {
                 })
             })
             .collect();
-        SpringRun {
+        let mut run = SpringRun {
             bones,
             drive,
             springs,
@@ -668,7 +751,60 @@ impl<'a> SpringRun<'a> {
             frame,
             tips,
             placed,
+        };
+        // wind: already blowing when it starts (the pose held, two seconds of it)
+        if drive.wind.is_some() && !springs.is_empty() {
+            let steps = (WIND_BEFORE_S * run.fps * SUBSTEPS as f32) as u32;
+            let dt = 1.0 / (run.fps * SUBSTEPS as f32);
+            for k in 0..steps {
+                let when = at / run.fps - WIND_BEFORE_S + k as f32 * dt;
+                run.part(at, when, dt);
+            }
         }
+        run
+    }
+
+    /// On from where the springy bones were (`tips`; none: started afresh), over the pose
+    /// on `frame`.
+    pub fn resume(
+        bones: &'a [Bone],
+        drive: Drive<'a>,
+        springs: &'a std::collections::BTreeMap<usize, Spring>,
+        frame: u32,
+        fps: u32,
+        tips: Option<Tips>,
+    ) -> Self {
+        // (the wind doesn't have to blow for a while first when it's been blowing)
+        let calm = Drive {
+            wind: drive.wind.filter(|_| tips.is_none()),
+            ..drive
+        };
+        let mut run = SpringRun::new(bones, calm, springs, frame, fps);
+        run.drive = drive;
+        if let Some(t) = tips
+            && t.0.len() == bones.len()
+        {
+            for (own, was) in run.tips.iter_mut().zip(t.0) {
+                if own.is_some() && was.is_some() {
+                    *own = was;
+                }
+            }
+        }
+        run
+    }
+
+    /// `secs` on with the keys' pose held as it is on this frame, the wind as at `when`
+    /// (seconds).
+    pub fn carry(&mut self, secs: f32, when: f32) {
+        let n = ((secs * 192.0).ceil() as u32).clamp(1, 96);
+        let dt = secs.max(1e-3) / n as f32;
+        for k in 0..n {
+            self.part(self.frame as f32, when + k as f32 * dt, dt);
+        }
+    }
+
+    pub fn into_tips(self) -> Tips {
+        Tips(self.tips)
     }
 
     /// The frame it's on.
@@ -709,60 +845,73 @@ impl<'a> SpringRun<'a> {
 
     /// One frame on.
     pub fn step(&mut self) {
-        let n = self.bones.len();
         let dt = 1.0 / (self.fps * SUBSTEPS as f32);
         for k in 1..=SUBSTEPS {
             let t = self.frame as f32 + k as f32 / SUBSTEPS as f32;
-            let own = self.drive.at(t, n);
-            let sh = self.drive.shift(t);
-            let mut placed: Vec<Placed> = Vec::with_capacity(n);
-            for (i, b) in self.bones.iter().enumerate() {
-                let parent = b.parent.and_then(|p| placed.get(p).copied());
-                // (the root moved; a child's head comes from its parent, already moved)
-                let head = parent.map_or((b.head.0 + sh.0, b.head.1 + sh.1), |p| p.apply(b.head));
-                let keyed_turn =
-                    parent.map_or(0.0, |p| p.turn) + own.get(i).copied().unwrap_or(0.0);
-                let turn = match (self.tips[i].as_mut(), self.springs.get(&i)) {
-                    (Some(tip), Some(sp)) => {
-                        let rest = (b.tail.1 - b.head.1).atan2(b.tail.0 - b.head.0);
-                        let len = (b.tail.0 - b.head.0).hypot(b.tail.1 - b.head.1).max(1.0);
-                        let want_dir = rest + keyed_turn;
-                        let want = (head.0 + len * want_dir.cos(), head.1 + len * want_dir.sin());
-                        let (w, z) = sp.omega_zeta();
-                        let g = sp.gravity.clamp(0.0, 1.0) * len * 60.0;
-                        let a = (
-                            w * w * (want.0 - tip.p.0) - 2.0 * z * w * tip.v.0,
-                            w * w * (want.1 - tip.p.1) - 2.0 * z * w * tip.v.1 + g,
-                        );
-                        tip.v.0 += a.0 * dt;
-                        tip.v.1 += a.1 * dt;
-                        let moved = (tip.p.0 + tip.v.0 * dt, tip.p.1 + tip.v.1 * dt);
-                        // the bone keeps its length: the end on a circle round the head
-                        let (dx, dy) = (moved.0 - head.0, moved.1 - head.1);
-                        let d = dx.hypot(dy);
-                        let dir = if d > 1e-4 {
-                            (dx / d, dy / d)
-                        } else {
-                            (want_dir.cos(), want_dir.sin())
-                        };
-                        let p = (head.0 + dir.0 * len, head.1 + dir.1 * len);
-                        // its speed: how far it really went (the head carries it along)
-                        tip.v = ((p.0 - tip.p.0) / dt, (p.1 - tip.p.1) / dt);
-                        tip.p = p;
-                        let ang = dir.1.atan2(dir.0);
-                        keyed_turn + wrap_angle(ang - rest - keyed_turn)
-                    }
-                    _ => keyed_turn,
-                };
-                placed.push(Placed {
-                    head,
-                    turn,
-                    rest_head: b.head,
-                });
-            }
-            self.placed = placed;
+            self.part(t, t / self.fps, dt);
         }
         self.frame += 1;
+    }
+
+    /// `dt` seconds on, the keys' pose as at moment `t` (frames), the wind as at `when`
+    /// (seconds).
+    fn part(&mut self, t: f32, when: f32, dt: f32) {
+        let n = self.bones.len();
+        let own = self.drive.at(t, n);
+        let lengths = self.drive.lengths(t, n);
+        let sh = self.drive.shift(t);
+        let mut placed: Vec<Placed> = Vec::with_capacity(n);
+        for (i, b) in self.bones.iter().enumerate() {
+            let parent = b.parent.and_then(|p| placed.get(p).copied());
+            // (the root moved; a child's head comes from its parent, already moved)
+            let head = parent.map_or((b.head.0 + sh.0, b.head.1 + sh.1), |p| p.apply(b.head));
+            let keyed_turn = parent.map_or(0.0, |p| p.turn) + own.get(i).copied().unwrap_or(0.0);
+            let turn = match (self.tips[i].as_mut(), self.springs.get(&i)) {
+                (Some(tip), Some(sp)) => {
+                    let rest = (b.tail.1 - b.head.1).atan2(b.tail.0 - b.head.0);
+                    let len = (b.tail.0 - b.head.0).hypot(b.tail.1 - b.head.1) * lengths[i];
+                    let len = len.max(1.0);
+                    let want_dir = rest + keyed_turn;
+                    let want = (head.0 + len * want_dir.cos(), head.1 + len * want_dir.sin());
+                    let (w, z) = sp.omega_zeta();
+                    let g = sp.gravity.clamp(0.0, 1.0) * len * 60.0;
+                    let push = self
+                        .drive
+                        .wind
+                        .map_or((0.0, 0.0), |wd| wind_push(&wd, when, head, len));
+                    let a = (
+                        w * w * (want.0 - tip.p.0) - 2.0 * z * w * tip.v.0 + push.0,
+                        w * w * (want.1 - tip.p.1) - 2.0 * z * w * tip.v.1 + g + push.1,
+                    );
+                    tip.v.0 += a.0 * dt;
+                    tip.v.1 += a.1 * dt;
+                    let moved = (tip.p.0 + tip.v.0 * dt, tip.p.1 + tip.v.1 * dt);
+                    // the bone keeps its length: the end on a circle round the head
+                    let (dx, dy) = (moved.0 - head.0, moved.1 - head.1);
+                    let d = dx.hypot(dy);
+                    let dir = if d > 1e-4 {
+                        (dx / d, dy / d)
+                    } else {
+                        (want_dir.cos(), want_dir.sin())
+                    };
+                    let p = (head.0 + dir.0 * len, head.1 + dir.1 * len);
+                    // its speed: how far it really went (the head carries it along)
+                    tip.v = ((p.0 - tip.p.0) / dt, (p.1 - tip.p.1) / dt);
+                    tip.p = p;
+                    let ang = dir.1.atan2(dir.0);
+                    keyed_turn + wrap_angle(ang - rest - keyed_turn)
+                }
+                _ => keyed_turn,
+            };
+            placed.push(Placed {
+                head,
+                turn,
+                rest_head: b.head,
+                stretch: lengths[i],
+                axis: axis_of(b),
+            });
+        }
+        self.placed = placed;
     }
 }
 
@@ -805,7 +954,8 @@ pub fn last_frame(
     fps: u32,
 ) -> Option<u32> {
     let (first, last) = drive.span()?;
-    if springs.is_empty() {
+    // (in the wind they never settle: to the last frame it blows on)
+    if springs.is_empty() || drive.wind.is_some() {
         return Some(last);
     }
     let mut run = SpringRun::new(bones, drive, springs, first, fps);
@@ -1197,6 +1347,25 @@ pub const SLIDER_UNKEY: &str = "Bones: slider unkey ";
 /// a drawing swapped in at a spot (S23-T04 follow-up): this, then "i x y layer drawing"
 /// (the drawing's painter id; "none": no swap for that layer there)
 pub const SLIDER_SWAP: &str = "Bones: slider swap ";
+/// a shape saved on a slider: this, then "slider spot deformer dx dy dx dy …" (how far each
+/// of the deformer's points moves)
+pub const SLIDER_SHAPE: &str = "Bones: slider shape ";
+/// the shapes at a spot taken off: this, then "slider spot"
+pub const SLIDER_UNSHAPE: &str = "Bones: slider unshape ";
+/// the bone that moves a slider: this, then "slider bone from to" (radians) or "slider none"
+pub const SLIDER_DRIVE: &str = "Bones: slider drive ";
+/// a joint's shape corrected as it bends: this, then the bone (a patch over its joint, a
+/// slider the bone moves, and the Bend tab open to reshape it)
+pub const FIX_JOINT: &str = "Bones: fix-joint ";
+/// a bone's length keyed on the frame shown: this, then "bone length" (1: its own)
+pub const STRETCH: &str = "Bones: stretch ";
+/// a bone's end planted where it is from the frame shown to the cut's end: this, then the
+/// bone; let go after the frame shown; moved to a spot ("bone x y")
+pub const PLANT: &str = "Bones: plant ";
+pub const UNPLANT: &str = "Bones: unplant ";
+pub const PLANT_AT: &str = "Bones: plant-at ";
+/// wind on the springy bones: this, then "angle strength gust" (degrees, 0–1, 0–1) or "off"
+pub const WIND: &str = "Bones: wind ";
 
 /// The live ghost's longer side at most (pixels): small, so it follows a drag.
 const GHOST_MAX: u32 = 512;
@@ -1224,6 +1393,14 @@ pub struct Rig {
     pub root: Vec<RootKey>,
     /// deformers (S23-T07): the rest drawing bent before the bones bend it
     pub deformers: Vec<super::deform::Deformer>,
+    /// bones made longer or shorter on frames
+    pub stretch: Vec<StretchKey>,
+    /// bones' ends held at a spot (a foot on the floor)
+    pub plants: Vec<Plant>,
+    /// wind on the springy bones
+    pub wind: Option<Wind>,
+    /// what its sliders follow when it's performed live ([`super::perform`])
+    pub live: Vec<ppstudio::LiveWire>,
 }
 
 impl Rig {
@@ -1234,7 +1411,43 @@ impl Rig {
             sliders: &self.sliders,
             root: &self.root,
             deformers: &self.deformers,
+            bones: &self.bones,
+            stretch: &self.stretch,
+            plants: &self.plants,
+            wind: self.wind,
         }
+    }
+
+    /// The bones placed on frame `f` in the pose `turns`: moved with the root, as long as
+    /// the stretch keys say.
+    pub fn place(&self, turns: &[f32], f: u32) -> Vec<Placed> {
+        let lengths = self.drive().lengths(f as f32, self.bones.len());
+        pose_full(&self.bones, turns, &lengths, self.shift_on(f))
+    }
+
+    /// The deformers' points on frame `f` in the pose `turns`: keyed, and as the sliders'
+    /// shapes move them.
+    pub fn deform_on(&self, f: u32, turns: &[f32]) -> Vec<Vec<(f32, f32)>> {
+        deform_in(&self.deformers, &self.sliders, f as f32, turns, &|_| None)
+    }
+
+    /// What to key so that the pose shown on frame `f` is `turns`: without what the sliders
+    /// add, those a bone moves too.
+    pub fn unslid(&self, f: u32, turns: &[f32]) -> Vec<f32> {
+        let n = self.bones.len();
+        let get = |v: &[f32], i: usize| v.get(i).copied().unwrap_or(0.0);
+        let extra = self.slider_turns_on(f, None);
+        let base: Vec<f32> = (0..n).map(|i| get(turns, i) - extra[i]).collect();
+        // (a slider's value depends on the pose without it: found in a few goes)
+        let mut out = base.clone();
+        if self.sliders.iter().any(|sl| sl.driver.is_some()) {
+            for _ in 0..4 {
+                let now: Vec<f32> = (0..n).map(|i| out[i] + extra[i]).collect();
+                let add = driven_turns(&self.sliders, &now, n);
+                out = (0..n).map(|i| base[i] - add[i]).collect();
+            }
+        }
+        out
     }
 
     /// The root's move on frame `f`.
@@ -1274,7 +1487,12 @@ pub enum BoneDrag {
     Move((f32, f32), (f32, f32)),
     /// a deformer's handle (S23-T07)
     Handle(usize),
+    /// making bone i longer or shorter
+    Stretch(usize),
 }
+
+/// What dragging a bone's end does when posing ([`BonesUi::drag_mode`]).
+pub const DRAG_MODES: [&str; 4] = ["One bone", "Limb", "Chain", "Stretch"];
 
 /// The Bones card (in [`State::bones_ui`]).
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -1325,14 +1543,37 @@ pub struct BonesUi {
     pub bd_arc: f32,
     pub bd_show: bool,
     pub bd_frame: u32,
+    /// what dragging a bone's end does: one of [`DRAG_MODES`]
+    pub drag_mode: usize,
+    /// while a bone's stretched: the lengths; while the rig's moved: where to
+    pub lengths: Option<Vec<f32>>,
+    pub live_shift: Option<(f32, f32)>,
+    /// reshaping the drawing for a slider (Bend): which, and at what spot along it
+    pub shaping: Option<(usize, f32)>,
+    /// the wind's sliders while dragged: angle, strength, gusts (set when let go)
+    pub wind_draft: Option<[f32; 3]>,
 }
 
-/// Every deformer's points shown on the frame shown: the one being dragged as it is.
-pub fn shown_deform(s: &State, r: &Rig) -> Vec<Vec<(f32, f32)>> {
-    let mut now = super::deform::at_frame(&r.deformers, s.frame as f32);
-    if s.bones_ui.mode == 5
-        && let Some(d) = s.bones_ui.deform_draft.as_ref()
-        && let Some(slot) = now.get_mut(s.bones_ui.deform)
+/// Every deformer's points shown on the frame shown, in the pose `turns`: the one being
+/// dragged as it is; reshaping for a slider, that slider at its spot.
+pub fn shown_deform(s: &State, r: &Rig, turns: &[f32]) -> Vec<Vec<(f32, f32)>> {
+    let ui = &s.bones_ui;
+    let shaping = ui.shaping.filter(|_| ui.mode == 5);
+    let held = |si: usize| match shaping {
+        Some((i, at)) if i == si => Some(at),
+        // (a slider being moved: as it is)
+        None if ui.mode == 4 && si == ui.slider => ui.slider_at.map(|a| a.0),
+        _ => None,
+    };
+    let mut now = if ui.mode == 5 && shaping.is_none() {
+        // (bending works on the deformers' own keys)
+        super::deform::at_frame(&r.deformers, s.frame as f32)
+    } else {
+        deform_in(&r.deformers, &r.sliders, s.frame as f32, turns, &held)
+    };
+    if ui.mode == 5
+        && let Some(d) = ui.deform_draft.as_ref()
+        && let Some(slot) = now.get_mut(ui.deform)
         && slot.len() == d.len()
     {
         *slot = d.clone();
@@ -1340,13 +1581,27 @@ pub fn shown_deform(s: &State, r: &Rig) -> Vec<Vec<(f32, f32)>> {
     now
 }
 
-/// The root's move shown on the frame shown: a breakdown's proposed, else the keys'.
+/// How long each bone's shown on the frame shown: one being stretched as it is.
+pub fn shown_lengths(s: &State, r: &Rig) -> Vec<f32> {
+    let n = r.bones.len();
+    match &s.bones_ui.lengths {
+        Some(l) if l.len() == n => l.clone(),
+        _ if s.bones_ui.mode == 5 && s.bones_ui.shaping.is_none() => vec![1.0; n],
+        _ => r.drive().lengths(s.frame as f32, n),
+    }
+}
+
+/// The root's move shown on the frame shown: being dragged, a breakdown's proposed, else
+/// the keys'.
 pub fn shown_shift(s: &State) -> (f32, f32) {
     let Some(r) = s.rigs.get(&s.bones_ui.layer) else {
         return (0.0, 0.0);
     };
     let ui = &s.bones_ui;
-    if ui.mode == 5 {
+    if let Some(d) = ui.live_shift {
+        return d;
+    }
+    if ui.mode == 5 && ui.shaping.is_none() {
         return (0.0, 0.0);
     }
     if ui.mode == 1
@@ -1359,6 +1614,32 @@ pub fn shown_shift(s: &State) -> (f32, f32) {
     r.shift_on(s.frame)
 }
 
+/// A pose being dragged with what's planted held (but bone `except`'s end, the one
+/// dragged), the root moved by `shift`.
+pub fn hold_planted(
+    r: &Rig,
+    f: u32,
+    turns: Vec<f32>,
+    lengths: &[f32],
+    shift: (f32, f32),
+    except: Option<usize>,
+) -> Vec<f32> {
+    let plants: Vec<Plant> = r
+        .plants
+        .iter()
+        .filter(|p| Some(p.bone as usize) != except)
+        .cloned()
+        .collect();
+    planted(&r.bones, &plants, f as f32, turns, lengths, shift)
+}
+
+/// The plant holding bone `b`'s end on frame `f`.
+pub fn plant_on(r: &Rig, b: usize, f: u32) -> Option<usize> {
+    r.plants
+        .iter()
+        .position(|p| p.bone as usize == b && (p.from..=p.to).contains(&f))
+}
+
 /// The pose shown on the frame shown: a bone being dragged, a slider's pose being made or
 /// its value being dragged, else the keys and sliders (springs and all).
 pub fn shown_turns(s: &State) -> Vec<f32> {
@@ -1367,8 +1648,22 @@ pub fn shown_turns(s: &State) -> Vec<f32> {
     };
     let ui = &s.bones_ui;
     let n = r.bones.len();
-    if matches!(ui.drag, Some(BoneDrag::Turn(_))) && ui.turns.len() == n {
+    if matches!(
+        ui.drag,
+        Some(BoneDrag::Turn(_) | BoneDrag::Move(..) | BoneDrag::Stretch(_))
+    ) && ui.turns.len() == n
+    {
         return ui.turns.clone();
+    }
+    if let (5, Some((si, at))) = (ui.mode, ui.shaping) {
+        // (reshaping for a slider: in the pose it's for)
+        let mut t = r.drive().at(s.frame as f32, n);
+        if let Some(d) = r.sliders.get(si).and_then(|sl| sl.driver.as_ref())
+            && let Some(v) = t.get_mut(d.bone as usize)
+        {
+            *v = d.from + (d.to - d.from) * at;
+        }
+        return t;
     }
     if ui.mode == 5 {
         // (bending works on the drawing at rest)
@@ -1467,7 +1762,10 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         for t in &turns {
             h.update(&t.to_le_bytes());
         }
-        for v in shown_deform(s, &r).iter().flatten() {
+        for v in shown_lengths(s, &r) {
+            h.update(&v.to_le_bytes());
+        }
+        for v in shown_deform(s, &r, &turns).iter().flatten() {
             h.update(&v.0.to_le_bytes());
             h.update(&v.1.to_le_bytes());
         }
@@ -1528,9 +1826,10 @@ pub fn tick(e: &mut Engine, s: &mut State) -> bool {
         .map(|d| (d.0, d.1 * k, d.2 * k, d.3 * k))
         .collect();
     let moved = shown_shift(s);
-    let placed = pose_at(&bones, &turns, (moved.0 * k, moved.1 * k));
+    let lengths = shown_lengths(s, &r);
+    let placed = pose_full(&bones, &turns, &lengths, (moved.0 * k, moved.1 * k));
     // the deformers at the small size (the one being dragged as it is)
-    let now = shown_deform(s, &r);
+    let now = shown_deform(s, &r, &turns);
     let ds = &r.deformers;
     let mut px = bend_picture_with(small, (*sw, *sh), &bones, &paint, &placed, &|p| {
         let q = super::deform::map_all(ds, &now, (p.0 / k, p.1 / k));
@@ -1590,6 +1889,10 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
                 for p in r.sliders.iter_mut().flat_map(|sl| sl.poses.iter_mut()) {
                     p.turns.push(0.0);
                 }
+                let n = r.bones.len();
+                for k in &mut r.stretch {
+                    k.lengths.resize(n, 1.0);
+                }
                 r.names.resize(r.bones.len(), String::new());
             }
         }
@@ -1608,16 +1911,20 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
             r.pins.retain(|_, b| *b < n);
             r.paint.retain(|d| d.0 < n);
             r.springs.retain(|b, _| *b < n);
+            for k in &mut r.stretch {
+                k.lengths.truncate(n);
+            }
+            r.plants.retain(|p| (p.bone as usize) < n);
+            for sl in &mut r.sliders {
+                sl.driver = sl.driver.filter(|d| (d.bone as usize) < n);
+            }
         }
     } else if let Some(rest) = name.strip_prefix(KEY) {
         let turns = nums(rest);
         let f = s.frame;
         if let Some(r) = s.rigs.get_mut(&layer) {
             // (the pose shown has the sliders' added: the key is without them)
-            let extra = r.slider_turns_on(f, None);
-            let turns: Vec<f32> = (0..r.bones.len())
-                .map(|i| turns.get(i).copied().unwrap_or(0.0) - extra[i])
-                .collect();
+            let turns = r.unslid(f, &turns);
             match r.keys.iter_mut().find(|k| k.frame == f) {
                 Some(k) => k.turns = turns,
                 None => {
@@ -1651,6 +1958,7 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         if let Some(r) = s.rigs.get_mut(&layer) {
             r.keys.retain(|k| k.frame != f);
             r.root.retain(|k| k.frame != f);
+            r.stretch.retain(|k| k.frame != f);
         }
     } else if let Some(rest) = name.strip_prefix("Bones: deform ") {
         return deform_action(e, s, rest);
@@ -1757,6 +2065,69 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         }
     } else if let Some(rest) = name.strip_prefix("Bones: cycle ") {
         return cycle_action(s, rest);
+    } else if let Some(rest) = name.strip_prefix(STRETCH) {
+        let v = nums(rest);
+        let f = s.frame;
+        if let (Some(r), &[b, k]) = (s.rigs.get_mut(&layer), &v[..])
+            && (b as usize) < r.bones.len()
+            && k.is_finite()
+        {
+            let mut lengths = r.drive().lengths(f as f32, r.bones.len());
+            lengths[b as usize] = k.clamp(super::limbs::STRETCH_MIN, super::limbs::STRETCH_MAX);
+            let room = r.stretch.len() < ppstudio::RIG_KEYS_MAX;
+            match r.stretch.iter_mut().find(|k| k.frame == f) {
+                Some(k) => k.lengths = lengths,
+                None if room => {
+                    r.stretch.push(StretchKey {
+                        frame: f,
+                        lengths,
+                        ease: "inout".into(),
+                    });
+                    r.stretch.sort_by_key(|k| k.frame);
+                }
+                None => {}
+            }
+        }
+    } else if let Some(rest) = name.strip_prefix(PLANT) {
+        plant(s, rest.parse().ok());
+    } else if let Some(rest) = name.strip_prefix(UNPLANT) {
+        let f = s.frame;
+        if let (Some(r), Ok(b)) = (s.rigs.get_mut(&layer), rest.parse::<usize>())
+            && let Some(i) = plant_on(r, b, f)
+        {
+            // (let go after this frame; on its first frame, gone)
+            if r.plants[i].from == f {
+                r.plants.remove(i);
+            } else {
+                r.plants[i].to = f;
+            }
+        }
+    } else if let Some(rest) = name.strip_prefix(PLANT_AT) {
+        let v = nums(rest);
+        let f = s.frame;
+        if let (Some(r), &[b, x, y]) = (s.rigs.get_mut(&layer), &v[..])
+            && x.is_finite()
+            && y.is_finite()
+            && let Some(i) = plant_on(r, b as usize, f)
+        {
+            r.plants[i].at = [x, y];
+        }
+    } else if let Some(rest) = name.strip_prefix(WIND) {
+        let v = nums(rest);
+        let last = s.frames.saturating_sub(1);
+        if let Some(r) = s.rigs.get_mut(&layer) {
+            r.wind = match v[..] {
+                [angle, strength, gust] if v.iter().all(|x| x.is_finite()) => Some(Wind {
+                    angle: angle.rem_euclid(360.0),
+                    strength: strength.clamp(0.0, 1.0),
+                    gust: gust.clamp(0.0, 1.0),
+                    last,
+                }),
+                _ => None,
+            };
+        }
+    } else if let Some(rest) = name.strip_prefix(FIX_JOINT) {
+        fix_joint(s, rest.parse().ok());
     } else if name == BAKE {
         bake(s);
     } else if name == MAKE {
@@ -1765,6 +2136,109 @@ pub fn apply(e: &mut Engine, s: &mut State, name: &str) -> bool {
         return false;
     }
     true
+}
+
+/// Bone `b`'s end planted where it's shown, from the frame shown to the cut's end (or to
+/// where it's planted again).
+fn plant(s: &mut State, b: Option<usize>) {
+    let f = s.frame;
+    let last = s.frames.saturating_sub(1).max(f);
+    let turns = shown_turns(s);
+    let Some(r) = s.rigs.get_mut(&s.bones_ui.layer) else {
+        return;
+    };
+    let Some(b) = b.filter(|b| *b < r.bones.len()) else {
+        return;
+    };
+    if r.springs.contains_key(&b) {
+        s.project.note = "A springy bone swings on its own: it can't be planted.".into();
+        return;
+    }
+    if plant_on(r, b, f).is_some() || r.plants.len() >= ppstudio::PLANTS_MAX {
+        return;
+    }
+    let at = tail(&r.bones[b], &r.place(&turns, f)[b]);
+    let to = r
+        .plants
+        .iter()
+        .filter(|p| p.bone as usize == b && p.from > f)
+        .map(|p| p.from - 1)
+        .min()
+        .unwrap_or(last);
+    r.plants.push(Plant {
+        bone: b as u32,
+        from: f,
+        to,
+        at: [at.0, at.1],
+    });
+    r.plants.sort_by_key(|p| (p.from, p.bone));
+}
+
+/// Bone `b`'s joint, bent on the frame shown, made ready to reshape: a mesh over the joint,
+/// a slider that bone moves (nothing at rest, full as it's bent now), and the Bend tab open
+/// on it. A joint made ready before is opened again.
+fn fix_joint(s: &mut State, b: Option<usize>) {
+    let turns = shown_turns(s);
+    let Some(r) = s.rigs.get_mut(&s.bones_ui.layer) else {
+        return;
+    };
+    let Some(b) = b.filter(|b| *b < r.bones.len()) else {
+        return;
+    };
+    let turn = turns.get(b).copied().unwrap_or(0.0);
+    if turn.abs() < 0.15 {
+        s.project.note = "Bend that joint first: its shape is corrected as it's bent.".into();
+        return;
+    }
+    let there = r.sliders.iter().position(|sl| {
+        sl.driver
+            .is_some_and(|d| d.bone as usize == b && (d.to - d.from) * turn > 0.0)
+    });
+    let (si, at) = match there {
+        Some(i) => {
+            let d = r.sliders[i].driver.unwrap_or_default();
+            // (the spot it's bent to; right by a spot already there: that one)
+            (i, super::limbs::driven_value(&d, &turns).max(0.1))
+        }
+        None => {
+            if r.sliders.len() >= ppstudio::RIG_SLIDERS_MAX {
+                s.project.note = "A rig can have 32 sliders.".into();
+                return;
+            }
+            r.sliders.push(PoseSlider {
+                name: format!("{} bent", r.bone_name(b)),
+                driver: Some(SliderDriver {
+                    bone: b as u32,
+                    from: 0.0,
+                    to: turn,
+                }),
+                ..PoseSlider::default()
+            });
+            (r.sliders.len() - 1, 1.0)
+        }
+    };
+    let di = match r.sliders[si].shapes.first() {
+        Some(h) => h.deformer as usize,
+        None => {
+            if r.deformers.len() >= ppstudio::DEFORMERS_MAX {
+                s.project.note = "A rig can have 16 deformers.".into();
+                return;
+            }
+            let len = |b: &Bone| (b.tail.0 - b.head.0).hypot(b.tail.1 - b.head.1);
+            let bone = &r.bones[b];
+            let near = bone.parent.map_or(len(bone), |p| len(&r.bones[p]));
+            let half = (len(bone).min(near) * 0.6).max(12.0);
+            r.deformers.push(super::deform::over_joint(bone.head, half));
+            r.deformers.len() - 1
+        }
+    };
+    let ui = &mut s.bones_ui;
+    ui.mode = 5;
+    ui.slider = si;
+    ui.deform = di;
+    ui.deform_draft = None;
+    ui.placing = None;
+    ui.shaping = Some((si, at));
 }
 
 /// The pose sliders' actions (S23-T04), `rest` after "Bones: slider ".
@@ -1810,7 +2284,12 @@ fn slider_action(s: &mut State, rest: &str) -> bool {
         "remove" => {
             if let Some(i) = pick {
                 r.sliders.remove(i);
+                r.live.retain(|w| w.slider as usize != i);
+                for w in &mut r.live {
+                    w.slider -= u32::from(w.slider as usize > i);
+                }
                 s.bones_ui.slider = s.bones_ui.slider.min(r.sliders.len().saturating_sub(1));
+                s.bones_ui.shaping = None;
                 s.bones_ui.slider_at = None;
                 s.bones_ui.slider_pose = None;
             }
@@ -1883,6 +2362,60 @@ fn slider_action(s: &mut State, rest: &str) -> bool {
                 r.sliders[i].keys.retain(|k| k.frame != f);
             }
         }
+        "shape" => {
+            if let (Some(i), [_, x, di, moves @ ..]) = (pick, &nums[..])
+                && !r.sliders[i].pad
+                && let Some(d) = r.deformers.get(*di as usize)
+            {
+                let want = if d.kind == "squash" { 1 } else { d.rest.len() };
+                let moves: Vec<[f32; 2]> = moves
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .copied()
+                    .filter(|m| m.iter().all(|v| v.is_finite()))
+                    .collect();
+                let sl = &mut r.sliders[i];
+                let at = x.clamp(0.0, 1.0);
+                if moves.len() == want {
+                    sl.shapes
+                        .retain(|h| !((h.at - at).abs() < 0.04 && h.deformer == *di as u32));
+                    if sl.shapes.len() < ppstudio::SLIDER_SHAPES_MAX {
+                        sl.shapes.push(SliderShape {
+                            at,
+                            deformer: *di as u32,
+                            moves,
+                        });
+                        sl.shapes.sort_by(|a, b| a.at.total_cmp(&b.at));
+                    }
+                }
+            }
+            s.bones_ui.deform_draft = None;
+        }
+        "unshape" => {
+            if let (Some(i), [_, x]) = (pick, &nums[..]) {
+                r.sliders[i].shapes.retain(|h| (h.at - x).abs() >= 0.04);
+            }
+        }
+        "drive" => {
+            if let Some(i) = pick.filter(|i| !r.sliders[*i].pad) {
+                r.sliders[i].driver = match nums[..] {
+                    [_, b, from, to]
+                        if (b as usize) < n
+                            && from.is_finite()
+                            && to.is_finite()
+                            && (to - from).abs() > 0.02 =>
+                    {
+                        Some(SliderDriver {
+                            bone: b as u32,
+                            from,
+                            to,
+                        })
+                    }
+                    _ => None,
+                };
+            }
+        }
         "swap" => {
             let w: Vec<&str> = args.split(' ').collect();
             if let (Some(i), [_, _, _, layer, d]) = (pick, &w[..])
@@ -1929,6 +2462,7 @@ pub fn open(s: &mut State) {
     s.bones_ui = BonesUi {
         open: true,
         layer,
+        drag_mode: s.bones_ui.drag_mode,
         ..BonesUi::default()
     };
 }
@@ -1953,13 +2487,7 @@ pub fn bake(s: &mut State) {
     let mut all = turns_with_springs(&r.bones, r.drive(), &r.springs, s.fps, a, b);
     // (the keys are without the sliders: they're added on top)
     for (i, t) in all.iter_mut().enumerate() {
-        for (k, v) in r
-            .slider_turns_on(a + i as u32, None)
-            .into_iter()
-            .enumerate()
-        {
-            t[k] -= v;
-        }
+        *t = r.unslid(a + i as u32, t);
     }
     let step = r.step.max(1);
     let mut keys: Vec<PoseKey> = Vec::new();
@@ -2020,8 +2548,8 @@ pub fn make(e: &mut Engine, s: &mut State) {
     let mut made: Vec<(u32, u32)> = Vec::new();
     let mut f = a;
     while f <= b {
-        let placed = pose_at(&r.bones, &turns_of(f), r.shift_on(f));
-        let now = super::deform::at_frame(&r.deformers, f as f32);
+        let placed = r.place(&turns_of(f), f);
+        let now = r.deform_on(f, &turns_of(f));
         let px = bend_picture_with(&rest, (w, h), &r.bones, &r.paint, &placed, &|p| {
             super::deform::map_all(&r.deformers, &now, p)
         });
@@ -2043,7 +2571,7 @@ pub fn make(e: &mut Engine, s: &mut State) {
     // drawings the sliders swap in (S23-T04 follow-up): each made frame's, on its layer
     let mut by_layer: std::collections::BTreeMap<u32, Vec<(usize, u32)>> = Default::default();
     for (i, &(f, _)) in made.iter().enumerate() {
-        for (layer, d) in slider_swaps_at(&r, f) {
+        for (layer, d) in slider_swaps_in(&r, f, &turns_of(f)) {
             by_layer.entry(layer).or_default().push((i, d));
         }
     }
@@ -2071,7 +2599,7 @@ pub fn make(e: &mut Engine, s: &mut State) {
         let keys: Vec<ppstudio::MotionKey> = made
             .iter()
             .map(|(f, _)| {
-                let placed = pose_at(&r.bones, &turns_of(*f), r.shift_on(*f));
+                let placed = r.place(&turns_of(*f), *f);
                 pin_key(&placed[*bone], *f, "linear", (w, h))
             })
             .collect();
@@ -2170,6 +2698,211 @@ mod app_tests {
         e.apply(&mut s, &Action::Undo);
         e.tick(&mut s, Instant::now());
         assert_eq!(s.sheet.tracks[li].drawing_at(23), before);
+    }
+
+    /// An arm drawn on the first cel layer and rigged with two bones, on ones.
+    fn rigged_arm() -> (Engine, State, u32) {
+        let mut s = State::demo();
+        s.sheet.demo = false;
+        s.frame = 0;
+        s.onion = false;
+        s.fps = 24;
+        let mut e = Engine::new(400, 320);
+        e.tick(&mut s, Instant::now());
+        let li = s.sheet.tracks.iter().position(|t| t.kind == 'C').unwrap();
+        s.active_layer = li;
+        let layer = s.sheet.tracks[li].layer;
+        let d = s.sheet.tracks[li].drawing_at(0);
+        let mut px = vec![0u8; 400 * 320 * 4];
+        for y in 85..115 {
+            for x in 100..300 {
+                let i = (y * 400 + x) * 4;
+                px[i..i + 4].copy_from_slice(&[30, 30, 30, 255]);
+            }
+        }
+        crate::shell::engine::frames::load_drawings(&mut e, &[d]);
+        e.painter.put_drawing(d, &px);
+        for a in [
+            OPEN.to_string(),
+            format!("{ADD}100 100 200 100"),
+            format!("{ADD}200 100 300 100"),
+            format!("{STEP}1"),
+        ] {
+            go(&mut e, &mut s, a);
+        }
+        s.bones_ui.mode = 1;
+        (e, s, layer)
+    }
+
+    fn go(e: &mut Engine, s: &mut State, n: String) {
+        assert!(e.apply(s, &Action::Other(n)));
+        e.tick(s, Instant::now());
+    }
+
+    /// The made drawing on frame `f`: whether there's paint at a point.
+    fn ink(e: &mut Engine, s: &State, f: u32) -> impl Fn(usize, usize) -> bool + use<> {
+        let d = s.sheet.tracks[s.active_layer].drawing_at(f);
+        crate::shell::engine::frames::load_drawings(e, &[d]);
+        let px = e.painter.drawing_rgba(d);
+        move |x, y| px[(y * 400 + x) * 4 + 3] > 128
+    }
+
+    #[test]
+    fn a_joint_corrected_once_is_right_whenever_it_bends() {
+        let (mut e, mut s, layer) = rigged_arm();
+        go(&mut e, &mut s, format!("{KEY}0 0"));
+        // straight: nothing to correct yet
+        go(&mut e, &mut s, format!("{FIX_JOINT}1"));
+        assert!(s.rigs[&layer].sliders.is_empty() && !s.project.note.is_empty());
+        s.frame = 12;
+        go(&mut e, &mut s, format!("{KEY}0 {FRAC_PI_2}"));
+        let keys = s.rigs[&layer].keys.clone();
+        go(&mut e, &mut s, format!("{FIX_JOINT}1"));
+        let r = s.rigs[&layer].clone();
+        assert_eq!((s.bones_ui.mode, s.bones_ui.shaping), (5, Some((0, 1.0))));
+        let d = r.sliders[0].driver.unwrap();
+        assert!(d.bone == 1 && (d.to - FRAC_PI_2).abs() < 1e-4);
+        assert!(r.deformers[0].fixed_edge && r.deformers[0].rest.len() == 25);
+        // the middle point pushed out towards the elbow's corner
+        let mut moves = vec!["0 0".to_string(); 25];
+        for k in [6, 7, 8, 12, 13] {
+            moves[k] = "14 -14".into();
+        }
+        go(
+            &mut e,
+            &mut s,
+            format!("{SLIDER_SHAPE}0 1 0 {}", moves.join(" ")),
+        );
+        let r = s.rigs[&layer].clone();
+        assert_eq!(r.keys, keys, "the pose's keys aren't touched");
+        // nothing at rest, half on the way, all of it bent
+        let moved = |f: u32| {
+            let t = r.turns_on(f, 24);
+            r.deform_on(f, &t)[0][12].0 - r.deformers[0].rest[12][0]
+        };
+        assert_eq!(moved(0), 0.0);
+        assert!((moved(6) - 7.0).abs() < 0.1 && (moved(12) - 14.0).abs() < 0.01);
+        // made without it and with it: the drawing's changed only where it bends
+        s.bones_ui.mode = 1;
+        s.bones_ui.shaping = None;
+        go(&mut e, &mut s, MAKE.into());
+        let count = |e: &mut Engine, s: &State, f: u32| {
+            let i = ink(e, s, f);
+            (0..320)
+                .flat_map(|y| (0..400).map(move |x| (x, y)))
+                .filter(|(x, y)| i(*x, *y))
+                .count()
+        };
+        let (flat, bent) = (count(&mut e, &s, 0), count(&mut e, &s, 12));
+        go(&mut e, &mut s, format!("{SLIDER_UNSHAPE}0 1"));
+        go(&mut e, &mut s, MAKE.into());
+        assert_eq!(count(&mut e, &s, 0), flat);
+        assert!(count(&mut e, &s, 12) + 40 < bent, "more elbow than before");
+        // the slider follows the bone: posing again keys just the pose
+        s.frame = 6;
+        go(&mut e, &mut s, format!("{KEY}0.2 0.7"));
+        assert!((s.rigs[&layer].turns_on(6, 24)[1] - 0.7).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_slider_a_bone_moves_turns_others_and_keys_stay_true() {
+        let (mut e, mut s, layer) = rigged_arm();
+        go(&mut e, &mut s, format!("{KEY}0 0"));
+        go(&mut e, &mut s, format!("{SLIDER_NEW}slider"));
+        go(&mut e, &mut s, format!("{SLIDER_POSE}0 1 0 0.4 0"));
+        // the forearm's bend lifts the upper arm
+        go(&mut e, &mut s, format!("{SLIDER_DRIVE}0 1 0 1"));
+        s.frame = 10;
+        go(&mut e, &mut s, format!("{KEY}0.5 0.5"));
+        let r = &s.rigs[&layer];
+        // shown as it was posed; keyed without what the slider adds (half of 0.4)
+        let t = r.turns_on(10, 24);
+        assert!(
+            (t[0] - 0.5).abs() < 1e-3 && (t[1] - 0.5).abs() < 1e-3,
+            "{t:?}"
+        );
+        assert!((r.keys[1].turns[0] - 0.3).abs() < 1e-3);
+        // a bone that isn't there is turned away, and "none" frees it
+        go(&mut e, &mut s, format!("{SLIDER_DRIVE}0 7 0 1"));
+        assert!(s.rigs[&layer].sliders[0].driver.is_none());
+    }
+
+    #[test]
+    fn a_stretch_is_keyed_made_and_taken_off() {
+        let (mut e, mut s, layer) = rigged_arm();
+        go(&mut e, &mut s, format!("{KEY}0 0"));
+        go(&mut e, &mut s, format!("{STRETCH}1 1"));
+        s.frame = 8;
+        go(&mut e, &mut s, format!("{STRETCH}1 0.5"));
+        assert_eq!(s.rigs[&layer].drive().lengths(4.0, 2), vec![1.0, 0.75]);
+        go(&mut e, &mut s, MAKE.into());
+        let (a, b) = (ink(&mut e, &s, 0), ink(&mut e, &s, 8));
+        assert!(a(290, 100) && !b(290, 100) && b(240, 100), "half as long");
+        assert!(!a(230, 122) && b(235, 122), "and fatter");
+        go(&mut e, &mut s, UNKEY.into());
+        assert_eq!(s.rigs[&layer].stretch.len(), 1);
+        // wild values are held to what a bone can do
+        go(&mut e, &mut s, format!("{STRETCH}1 900"));
+        assert_eq!(s.rigs[&layer].stretch[1].lengths[1], 4.0);
+    }
+
+    #[test]
+    fn a_planted_end_holds_over_the_made_frames_and_undoes() {
+        let (mut e, mut s, layer) = rigged_arm();
+        go(&mut e, &mut s, format!("{KEY}0.3 0.6"));
+        go(&mut e, &mut s, format!("{PLANT}1"));
+        let r = s.rigs[&layer].clone();
+        let at = r.plants[0].at;
+        assert_eq!((r.plants[0].from, r.plants[0].to), (0, s.frames - 1));
+        // twice is once
+        go(&mut e, &mut s, format!("{PLANT}1"));
+        assert_eq!(s.rigs[&layer].plants.len(), 1);
+        s.frame = 10;
+        go(&mut e, &mut s, format!("{ROOT}15 -20"));
+        for f in 0..=10 {
+            let r = &s.rigs[&layer];
+            let p = r.place(&r.turns_on(f, 24), f);
+            let q = tail(&r.bones[1], &p[1]);
+            assert!((q.0 - at[0]).hypot(q.1 - at[1]) < 0.6, "frame {f}: {q:?}");
+        }
+        go(
+            &mut e,
+            &mut s,
+            format!("{PLANT_AT}1 {} {}", at[0] - 10.0, at[1]),
+        );
+        assert_eq!(s.rigs[&layer].plants[0].at[0], at[0] - 10.0);
+        go(&mut e, &mut s, format!("{UNPLANT}1"));
+        assert_eq!(s.rigs[&layer].plants[0].to, 10);
+        e.apply(&mut s, &Action::Undo);
+        e.tick(&mut s, Instant::now());
+        assert_eq!(s.rigs[&layer].plants[0].to, s.frames - 1);
+    }
+
+    #[test]
+    fn wind_sways_a_springy_bone_with_nothing_keyed() {
+        let (mut e, mut s, layer) = rigged_arm();
+        go(&mut e, &mut s, format!("{SPRING}1 0.4 0.2 0"));
+        assert!(s.rigs[&layer].drive().span().is_none());
+        go(&mut e, &mut s, format!("{WIND}90 0.4 0.8"));
+        let r = s.rigs[&layer].clone();
+        let last = r.wind.unwrap().last;
+        assert_eq!(last, s.frames - 1);
+        let t = turns_with_springs(&r.bones, r.drive(), &r.springs, 24, 0, last);
+        let v: Vec<f32> = t.iter().map(|t| t[1]).collect();
+        // blown down the screen from the first frame, and swaying
+        assert!(v[0] > 0.05, "already blowing: {}", v[0]);
+        let (lo, hi) = v
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(a, b), x| (a.min(*x), b.max(*x)));
+        assert!(hi - lo > 0.05, "{lo} to {hi}");
+        assert!(t.iter().all(|t| t[0] == 0.0), "only the springy bone");
+        // the same each time it's made, whichever frame it's asked from
+        let again = turns_with_springs(&r.bones, r.drive(), &r.springs, 24, 20, 20);
+        assert!((again[0][1] - v[20]).abs() < 1e-4);
+        go(&mut e, &mut s, MAKE.into());
+        assert_ne!(s.sheet.tracks[s.active_layer].drawing_at(last), 0);
+        go(&mut e, &mut s, format!("{WIND}off"));
+        assert!(s.rigs[&layer].wind.is_none());
     }
 
     #[test]
@@ -2989,7 +3722,7 @@ mod app_tests {
                 turns: vec![1.0],
             }],
             keys: vec![],
-            swaps: vec![],
+            ..PoseSlider::default()
         };
         // nothing at 0, all at 1, straight between, held past the ends
         assert_eq!(slider_turns(&sl, (0.0, 0.0), 1), vec![0.0]);
@@ -3018,7 +3751,7 @@ mod app_tests {
                 },
             ],
             keys: vec![],
-            swaps: vec![],
+            ..PoseSlider::default()
         };
         assert_eq!(slider_turns(&pad, (0.0, 0.0), 1), vec![0.0]);
         assert_eq!(slider_turns(&pad, (-1.0, 1.0), 1), vec![11.0]);
@@ -3587,7 +4320,7 @@ fn deform_action(e: &mut Engine, s: &mut State, rest: &str) -> bool {
                 rest,
                 cols: 0,
                 reach: 24.0,
-                keys: Vec::new(),
+                ..Default::default()
             })
         } else {
             frames::load_drawings(e, &[rest_drawing]);
@@ -3652,6 +4385,12 @@ fn deform_action(e: &mut Engine, s: &mut State, rest: &str) -> bool {
         "unkey" => d.keys.retain(|k| k.frame != f),
         "remove" => {
             r.deformers.remove(i);
+            for sl in &mut r.sliders {
+                sl.shapes.retain(|h| h.deformer as usize != i);
+                for h in &mut sl.shapes {
+                    h.deformer -= u32::from(h.deformer as usize > i);
+                }
+            }
             s.bones_ui.deform = s.bones_ui.deform.min(r.deformers.len().saturating_sub(1));
             s.bones_ui.deform_draft = None;
         }
@@ -3744,12 +4483,18 @@ pub fn add_cycle(s: &mut State, mut c: ppstudio::RigCycle) -> String {
 /// slider swaps, the drawing of the nearest spot to the slider's value there (a saved
 /// pose or its rest with no swap for that layer: left as it is).
 pub fn slider_swaps_at(r: &Rig, f: u32) -> Vec<(u32, u32)> {
+    let turns = r.drive().at(f as f32, r.bones.len());
+    slider_swaps_in(r, f, &turns)
+}
+
+/// As [`slider_swaps_at`], in the pose `turns` (a slider a bone moves is read off it).
+pub fn slider_swaps_in(r: &Rig, f: u32, turns: &[f32]) -> Vec<(u32, u32)> {
     let mut out: Vec<(u32, u32)> = Vec::new();
     for sl in &r.sliders {
         if sl.swaps.is_empty() {
             continue;
         }
-        let v = slider_value(sl, f as f32);
+        let v = value_in(sl, f as f32, turns);
         let dist = |a: [f32; 2]| (a[0] - v.0).hypot(a[1] - v.1);
         let mut layers: Vec<u32> = sl.swaps.iter().map(|w| w.layer).collect();
         layers.sort_unstable();

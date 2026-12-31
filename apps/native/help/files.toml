@@ -297,23 +297,30 @@ keywords = [
 
 [[feature]]
 id = "file.linked"
-title = "Place linked picture"
+title = "Place a linked picture or layered file"
 area = "files"
-summary = "Place a picture that's read again whenever its file changes: for a background you're still painting in another app."
+summary = "Place a picture, or a Photoshop, Clip Studio, Krita or Procreate file with all its layers. When the file changes, what you placed updates by itself, under its bones too."
 where = [
   "file:Place linked picture…",
 ]
 about = [
   "A linked picture stays connected to its file. If the file changes (you save a new version in another app), Krayumi reads it again within a couple of seconds and the layer updates. The project keeps a link to the file rather than a copy.",
+  "A layered file (.psd, .psb, .clip, .kra or .procreate) comes in layer by layer, in a group named after it. Save it again in the other app and only the layers that changed are redrawn. Bones, keys, pins and what you did to the layers here stay as they are.",
+  "If a layer has bones, the drawing the bones bend is the one that's updated. Open Bones and click Make the frames to draw the animation again from it. A layer you add to the file appears here too; one you delete there stays here until you delete it.",
 ]
 how = [
   "Open File › Place linked picture… and pick the file.",
   "Edit the file in another app and save: the layer updates by itself.",
+  "For a character drawn in another app, keep each part (head, arm, hand) on its own layer, place the file, then rig the layers.",
 ]
 uses = [
   "Backgrounds or textures painted in another app while you animate in Krayumi.",
 ]
-notes = []
+notes = [
+  "Layers are matched by name, so renaming one in the other app makes it a new layer here.",
+  "Adjustment layers are left out, and the message says so. Layer effects show in the other app only.",
+  "Paint you add to a linked layer is replaced when that layer changes in the file. Paint on a layer of your own above it.",
+]
 tips = []
 practice = "Place a linked picture: it's read again when the file changes."
 related = [

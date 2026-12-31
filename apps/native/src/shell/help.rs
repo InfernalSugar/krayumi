@@ -299,6 +299,7 @@ pub const TIMELINE_ITEMS: &[&str] = &[
     "Lock layer",
     "Animation coach…",
     "Bones…",
+    "Perform live…",
 ];
 
 /// The panel's menus' items (a layer's, a group's, a colour's, the palette's, a note's, a
@@ -447,6 +448,8 @@ pub const WINDOWS: &[&str] = &[
     "Find references",
     "Shot board",
     "Walk cycle",
+    "Living lines",
+    "Live performance",
     "Check fills",
     "Colour script",
     "Phone helper",

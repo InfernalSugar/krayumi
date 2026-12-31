@@ -644,6 +644,10 @@ pub fn open_bytes(
                         .collect(),
                     names: r.bones.iter().map(|b| b.name.clone()).collect(),
                     deformers: r.deformers.clone(),
+                    stretch: r.stretch.clone(),
+                    plants: r.plants.clone(),
+                    wind: r.wind,
+                    live: r.live.clone(),
                     root: {
                         let mut v: Vec<crate::shell::engine::bones::RootKey> = r
                             .root

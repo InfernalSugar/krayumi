@@ -18,6 +18,7 @@ pub mod badges_ui;
 pub mod batch_ui;
 pub mod beats_ui;
 pub mod board_ui;
+pub mod boil_ui;
 pub mod bones_ui;
 pub mod branches_ui;
 pub mod break_ui;
@@ -112,6 +113,7 @@ pub mod pdf_ui;
 pub mod pen_calibrate;
 pub mod pencil_ui;
 pub mod pentest_ui;
+pub mod perform_ui;
 pub mod phone_ui;
 pub mod player_ui;
 pub mod plugins_ui;
@@ -499,6 +501,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     video_ref_ui::build(f, room, s);
     clips_ui::build(f, room, s);
     walk_ui::build(f, room, s);
+    boil_ui::build(f, room, s);
     fill_check_ui::build(f, room, s);
     light_ui::build(f, room, s);
     light_guide_ui::build(f, room, r.canvas, s);
@@ -539,6 +542,15 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         s,
     );
     phone_ui::build(
+        f,
+        if corners_ui {
+            room
+        } else {
+            r.canvas.union(&r.panel).union(&r.strip)
+        },
+        s,
+    );
+    perform_ui::build(
         f,
         if corners_ui {
             room
@@ -660,6 +672,46 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
 const TRACK_REF: u32 = u32::MAX - 64;
 fn track_ref(i: usize) -> u32 {
     u32::MAX - i as u32
+}
+
+/// The Live performance window's screen: two sliders, one on the voice, one on a stick.
+#[inline(never)]
+fn perform_screen(s: &mut State) {
+    use crate::shell::engine::{bones, perform};
+    s.workspace = crate::state::Workspace::Animate;
+    let Some(t) = s.sheet.tracks.iter().find(|t| t.kind == 'C') else {
+        return;
+    };
+    let (layer, rest) = (t.layer, t.drawing_at(0).max(1));
+    let (w, h) = (s.view.doc_w as f32, s.view.doc_h as f32);
+    let slider = |name: &str| bones::PoseSlider {
+        name: name.into(),
+        ..Default::default()
+    };
+    let wire = |slider, input: &str| perform::LiveWire {
+        slider,
+        input: input.into(),
+        amount: 1.0,
+    };
+    let rig = bones::Rig {
+        bones: vec![bones::Bone {
+            head: (w * 0.45, h * 0.8),
+            tail: (w * 0.45, h * 0.35),
+            parent: None,
+        }],
+        rest,
+        step: 1,
+        sliders: vec![slider("Mouth open"), slider("Head left")],
+        live: vec![wire(0, "mic"), wire(1, "axis:0-")],
+        ..Default::default()
+    };
+    s.rigs.insert(layer, rig);
+    s.perform = Some(perform::PerformUi {
+        layer,
+        values: vec![0.6, 0.2],
+        address: Some("http://127.0.0.1:47640/…".into()),
+        ..Default::default()
+    });
 }
 
 pub fn screen_state(name: &str) -> Option<State> {
@@ -854,6 +906,8 @@ pub fn screen_state(name: &str) -> Option<State> {
         | "video-ref-turned"
         | "clips"
         | "walk-cycle"
+        | "boil"
+        | "perform"
         | "fill-check"
         | "colour-script"
         | "light"
@@ -1484,6 +1538,13 @@ pub fn screen_state(name: &str) -> Option<State> {
                 ..Default::default()
             });
         }
+        // the Live performance window: a mouth on the voice, a head on the left stick
+        "perform" => perform_screen(&mut s),
+        // the Living lines card (Boil…)
+        "boil" => {
+            s.workspace = crate::state::Workspace::Animate;
+            s.boil = Some(Default::default());
+        }
         // the Walk cycle card: a measured stride and a slipping frame (S23-T19)
         "walk-cycle" => {
             use crate::shell::engine::walk::{self, FootCheck, WalkUi};
@@ -1763,7 +1824,7 @@ pub fn screen_state(name: &str) -> Option<State> {
                                 turns: vec![0.0, 0.0, 0.4, -0.4, 0.0],
                             }],
                             keys: vec![key(0, [0.0, 0.0]), key(12, [1.0, 0.0])],
-                            swaps: vec![],
+                            ..PoseSlider::default()
                         },
                         PoseSlider {
                             name: "Head turn".into(),
@@ -1783,7 +1844,7 @@ pub fn screen_state(name: &str) -> Option<State> {
                                 },
                             ],
                             keys: vec![key(0, [-1.0, 0.0]), key(23, [1.0, -1.0])],
-                            swaps: vec![],
+                            ..PoseSlider::default()
                         },
                     ],
                     ..Rig::default()
@@ -1957,6 +2018,7 @@ pub fn screen_state(name: &str) -> Option<State> {
                                 ease: "inout".into(),
                             },
                         ],
+                        ..Deformer::default()
                     }],
                     ..Rig::default()
                 };
@@ -2262,6 +2324,7 @@ pub fn render_png(
     if !normals.is_empty() {
         // (a shot never opens the microphone: a made-up voice)
         e.recorder = Some(krayumi_sound::record::Recorder::sample_voice());
+        crate::shell::engine::perform::pretend(&mut e);
         s.actions.retain(|a| !normals.contains(a));
         for a in &normals {
             e.apply(s, a);
@@ -3909,6 +3972,12 @@ fn run_window_once(
                         }
                         _ => true,
                     });
+                    // (a character live: the controller's its, whichever window's in front)
+                    let before = devs.len();
+                    devs.retain(|d| !engine::perform::feed(&mut s, d));
+                    if devs.len() != before {
+                        dirty = true;
+                    }
                     let mut outs = Vec::new();
                     if has_focus {
                         for d in &devs {

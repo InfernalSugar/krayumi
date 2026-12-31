@@ -714,7 +714,11 @@ mod tests {
         let pasted = s.sheet.tracks[0].cels.clone();
         assert_eq!(pasted.len(), before.len() + 2);
         act(&mut e, &mut s, Action::GoToFrame(0));
-        op(&mut e, &mut s, ops::BOIL);
+        op(
+            &mut e,
+            &mut s,
+            &crate::shell::engine::boil::BoilUi::default().action(),
+        );
         let boiled = s.sheet.tracks[0].cels.clone();
         assert!(boiled.len() > pasted.len());
         assert!(undo(&mut e, &mut s));

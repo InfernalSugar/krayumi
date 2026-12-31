@@ -2867,6 +2867,154 @@ fn a_linked_picture_follows_its_file() {
     assert!(s2.layers.iter().any(|l| l.linked));
 }
 
+/// A layered Photoshop file placed linked: its layers in a group, ready to rig; the file saved
+/// again, only the layers that changed are redrawn, in the drawing the bones bend, and what
+/// was done to them here stays. Saved and opened, still linked.
+#[test]
+fn a_linked_layered_file_updates_layer_by_layer_under_its_rig() {
+    use crate::shell::engine::bones;
+    use crate::shell::engine::link::{Link, place, tick};
+    use krayumi_export::psd::{PsdItem, PsdLayer, write_psd};
+    let d = dir("linked-layers");
+    let file = d.join("hero.psd");
+    let (w, h) = (64u32, 48u32);
+    let write = |layers: &[(&str, [u8; 4])], when: u64| {
+        let items: Vec<PsdItem> = layers
+            .iter()
+            .map(|(n, _)| {
+                PsdItem::Layer(PsdLayer {
+                    name: (*n).into(),
+                    opacity: 1.0,
+                    blend: "normal".into(),
+                    visible: true,
+                    clip: false,
+                    info: vec![],
+                })
+            })
+            .collect();
+        let px: Vec<Vec<u8>> = layers
+            .iter()
+            .map(|l| l.1.repeat((w * h) as usize))
+            .collect();
+        let mut out = Vec::new();
+        write_psd(&mut out, w, h, &px[0], &items, &mut |i| {
+            (px[i].clone(), None)
+        })
+        .unwrap();
+        std::fs::write(&file, out).unwrap();
+        let f = std::fs::File::options().write(true).open(&file).unwrap();
+        f.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(when))
+            .unwrap();
+    };
+    let red = [255, 0, 0, 255];
+    let blue = [0, 0, 255, 255];
+    let green = [0, 200, 0, 255];
+    write(&[("Body", red), ("Arm", red)], 1_000_000);
+    let (mut e, mut s) = engine();
+    let steps = e.painter.undo_depth();
+    place(&mut e, file.clone());
+    let mut t = Instant::now();
+    let mut wait = |e: &mut Engine, s: &mut State, until: &dyn Fn(&Engine, &State) -> bool| {
+        for _ in 0..400 {
+            if until(e, s) {
+                return;
+            }
+            t += Duration::from_secs(3);
+            tick(e, s, t);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("waited too long: {}", s.project.note);
+    };
+    let linked = |e: &Engine| -> Vec<(u32, Link)> {
+        e.painter
+            .layers()
+            .iter()
+            .filter_map(|l| Some((l.id, Link::parse(&l.props.link)?)))
+            .collect()
+    };
+    wait(&mut e, &mut s, &|e, _| linked(e).len() == 2);
+    e.tick(&mut s, Instant::now());
+    let all = linked(&e);
+    assert_eq!(all[1].1.layer.as_ref().unwrap().0, "Arm#1");
+    assert_eq!(e.painter.undo_depth(), steps + 1, "one undo step");
+    let arm = all[1].0;
+    let ti = s.sheet.tracks.iter().position(|t| t.layer == arm).unwrap();
+    assert_eq!(s.sheet.tracks[ti].kind, 'C', "a layer to animate");
+    // rigged, posed and made: the layer shows other drawings than its own
+    s.active_layer = ti;
+    s.frame = 0;
+    let rest = s.sheet.tracks[ti].drawing_at(0);
+    for a in [
+        bones::OPEN.to_string(),
+        format!("{}10 20 30 20", bones::ADD),
+        format!("{}0", bones::KEY),
+    ] {
+        e.apply(&mut s, &Action::Other(a));
+    }
+    s.frame = 4;
+    e.apply(&mut s, &Action::Other(format!("{}0.4", bones::KEY)));
+    e.apply(&mut s, &Action::Other(bones::MAKE.into()));
+    e.tick(&mut s, Instant::now());
+    let made = s.sheet.tracks[ti].drawing_at(4);
+    assert_ne!(made, rest);
+    let mid = |e: &mut Engine, d: u32| {
+        crate::shell::engine::frames::load_drawings(e, &[d]);
+        let (w, h) = (e.painter.width(), e.painter.height());
+        let k = ((h / 2 * w + w / 2) * 4) as usize;
+        e.painter.drawing_rgba(d)[k..k + 4].to_vec()
+    };
+    let body = e.painter.layer_drawing(all[0].0);
+    // the arm painted blue in the file, a hat added
+    write(&[("Body", red), ("Arm", blue), ("Hat", green)], 2_000_000);
+    wait(&mut e, &mut s, &|e, _| linked(e).len() == 3);
+    e.tick(&mut s, Instant::now());
+    assert_eq!(mid(&mut e, rest), blue, "the drawing the bones bend");
+    assert_eq!(mid(&mut e, body), red);
+    assert_eq!(
+        s.sheet
+            .tracks
+            .iter()
+            .find(|t| t.layer == arm)
+            .unwrap()
+            .drawing_at(4),
+        made
+    );
+    assert!(
+        s.project.note.contains("Make the frames"),
+        "{}",
+        s.project.note
+    );
+    assert_eq!(s.rigs[&arm].keys.len(), 2);
+    // a layer gone from the file stays here; saved half way: left alone
+    write(&[("Arm", blue)], 3_000_000);
+    wait(&mut e, &mut s, &|e, _| {
+        linked(e).iter().all(|l| l.1.modified == 3_000_000_000)
+    });
+    assert_eq!(linked(&e).len(), 3);
+    std::fs::write(&file, b"8BPS half").unwrap();
+    for k in 0..20 {
+        tick(
+            &mut e,
+            &mut s,
+            Instant::now() + Duration::from_secs(5000 + 3 * k),
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(mid(&mut e, rest), blue);
+    // saved and opened: still linked
+    let out = d.join("hero.ppstudio");
+    assert!(save_to(&mut e, &mut s, &out), "{}", s.project.note);
+    let (mut e2, mut s2) = engine();
+    assert!(open_path(&mut e2, &mut s2, &out), "{}", s2.project.note);
+    let again = linked(&e2);
+    assert_eq!(again.len(), 3);
+    assert!(
+        again
+            .iter()
+            .any(|l| l.1.layer.as_ref().unwrap().0 == "Arm#1")
+    );
+}
+
 /// A shape layer: dragged out with the Shape tool (Shape layer on), its fill changed in its
 /// window (one undo step), saved and opened still editable, exported as SVG, made plain.
 #[test]
@@ -3508,24 +3656,63 @@ fn a_rig_is_saved_with_its_rest_drawing() {
             },
         )]
         .into(),
-        sliders: vec![crate::shell::engine::bones::PoseSlider {
-            name: "Head turn".into(),
-            pad: true,
-            poses: vec![crate::shell::engine::bones::SliderPose {
-                at: [1.0, 0.0],
-                turns: vec![0.2, -0.1],
-            }],
-            keys: vec![crate::shell::engine::bones::SliderKey {
-                frame: 3,
-                at: [0.5, -0.25],
-                ease: "inout".into(),
-            }],
-            swaps: vec![crate::shell::engine::bones::SliderSwap {
-                at: [1.0, 0.0],
-                layer: other,
-                drawing: "D7".into(),
-            }],
+        sliders: vec![
+            crate::shell::engine::bones::PoseSlider {
+                name: "Head turn".into(),
+                pad: true,
+                poses: vec![crate::shell::engine::bones::SliderPose {
+                    at: [1.0, 0.0],
+                    turns: vec![0.2, -0.1],
+                }],
+                keys: vec![crate::shell::engine::bones::SliderKey {
+                    frame: 3,
+                    at: [0.5, -0.25],
+                    ease: "inout".into(),
+                }],
+                swaps: vec![crate::shell::engine::bones::SliderSwap {
+                    at: [1.0, 0.0],
+                    layer: other,
+                    drawing: "D7".into(),
+                }],
+                ..Default::default()
+            },
+            crate::shell::engine::bones::PoseSlider {
+                name: "elbow bent".into(),
+                shapes: vec![ppstudio::SliderShape {
+                    at: 1.0,
+                    deformer: 0,
+                    moves: vec![[0.0, 0.0], [3.0, -2.0], [0.5, 0.0]],
+                }],
+                driver: Some(ppstudio::SliderDriver {
+                    bone: 1,
+                    from: 0.0,
+                    to: -1.5,
+                }),
+                ..Default::default()
+            },
+        ],
+        stretch: vec![ppstudio::StretchKey {
+            frame: 4,
+            lengths: vec![1.0, 1.6],
+            ease: "inout".into(),
         }],
+        plants: vec![ppstudio::Plant {
+            bone: 1,
+            from: 2,
+            to: 9,
+            at: [40.0, 60.0],
+        }],
+        live: vec![ppstudio::LiveWire {
+            slider: 1,
+            input: "mic".into(),
+            amount: 1.5,
+        }],
+        wind: Some(ppstudio::Wind {
+            angle: 180.0,
+            strength: 0.4,
+            gust: 0.5,
+            last: 23,
+        }),
         names: vec!["upper arm".into(), "forearm".into()],
         deformers: vec![crate::shell::engine::deform::Deformer {
             kind: "curve".into(),
@@ -3537,6 +3724,7 @@ fn a_rig_is_saved_with_its_rest_drawing() {
                 pts: vec![[10.0, 10.0], [50.0, 20.0], [70.0, 40.0]],
                 ease: "inout".into(),
             }],
+            fixed_edge: true,
         }],
         root: vec![
             crate::shell::engine::bones::RootKey {
@@ -3579,6 +3767,10 @@ fn a_rig_is_saved_with_its_rest_drawing() {
     assert_eq!(r2.names, rig.names);
     assert_eq!(r2.root, rig.root);
     assert_eq!(r2.deformers, rig.deformers);
+    assert_eq!(r2.stretch, rig.stretch);
+    assert_eq!(r2.plants, rig.plants);
+    assert_eq!(r2.wind, rig.wind);
+    assert_eq!(r2.live, rig.live);
     assert_eq!(s2.cycles, s.cycles);
     assert!(s2.sheet.tracks.iter().any(|t| t.layer == *l2));
     crate::shell::engine::frames::load_drawings(&mut e2, &[r2.rest]);

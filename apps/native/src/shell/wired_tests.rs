@@ -95,6 +95,7 @@ impl App {
         let mut e = Engine::new(480, 270);
         e.together.offline = true;
         e.recorder = Some(krayumi_sound::record::Recorder::fake());
+        crate::shell::engine::perform::pretend(&mut e);
         e.tick(&mut s, Instant::now());
         s.home.wait();
         let mut a = App {
