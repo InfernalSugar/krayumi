@@ -632,6 +632,11 @@ pub fn random(category: &str, n: usize, seed: u64) -> Vec<Found> {
     out
 }
 
+/// Whether its file is here already (it can be had offline).
+pub fn fetched(f: &Found) -> bool {
+    cache_dir().join("full").join(safe_id(&f.id)).exists()
+}
+
 /// The picture itself fetched (the cache's copy if it has one). (Blocking.)
 pub fn fetch(f: &Found) -> Result<Vec<u8>, String> {
     let file = cache_dir().join("full").join(safe_id(&f.id));

@@ -596,6 +596,9 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     // its top right buttons' presses, Pop in among them)
     let pose_room = s.mannequin.open && s.mannequin.popped && !s.mannequin.in_window;
     if corners_ui {
+        // (a game's word, players and talk go under the corners' cards: the layers and the
+        // colours open over them)
+        games_ui::beside(f, room, canvas, s);
         if !pose_room {
             // the projects' tabs (two or more open): between the top clusters, over the
             // canvas
@@ -612,6 +615,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
         // "Save first?" (New or Open with unsaved changes), over the window
         files::popup::build(f, Rect::new(0.0, 0.0, width, width * 0.6), s);
     } else {
+        games_ui::beside(f, room, canvas, s);
         edges(f, &r, s);
     }
     // (a colour for something else: over the card it's for)
@@ -630,7 +634,7 @@ pub fn build(f: &mut Frame, s: &mut State, width: f32, height: f32) -> (usize, R
     film_ui::build(f, win, s);
     together_start::away(f, s);
     together_ui::build(f, s);
-    games_ui::build(f, win, room, canvas, s);
+    games_ui::build(f, win, room, s);
     tabs_ui::confirm(f, win, s);
     dialogs::build(f, win, s);
     // (the pen's calibration over everything: its targets where the pen handler looks)
@@ -834,7 +838,14 @@ pub fn screen_state(name: &str) -> Option<State> {
             let mut s = State::demo();
             s.settings = settings;
             s.workspace = crate::state::Workspace::Draw;
-            games_ui::pretend(&mut s, n.strip_prefix("game-").unwrap_or(""));
+            // (…+layers, +colour: with that card open over it)
+            let (what, card) = n[5..].split_once('+').unwrap_or((&n[5..], ""));
+            games_ui::pretend(&mut s, what);
+            match card {
+                "layers" => corner_cards::show(corner_cards::Card::Layers),
+                "colour" => corner_cards::show(corner_cards::Card::Colour),
+                _ => {}
+            }
             s
         }
         // the light sources' card, and the colour page of its rainbow circle

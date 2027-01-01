@@ -1,4 +1,4 @@
-//! Memory: a line picture shows for a few seconds, then everyone still in draws it from
+//! Memory: a picture (a photo, [`super::photos`], or a line picture) shows for a few seconds, then everyone still in draws it from
 //! memory, out of the others' sight. The app scores how alike they are
 //! ([`drills::precise`], the drills' own scorer); the lowest loses a life, and is out with none left. Those tied for
 //! the lowest draw again, only them. It gets harder every round. Whoever's out bets on who
@@ -219,12 +219,16 @@ impl Game {
         for p in self.view.players.iter_mut().filter(|p| draws(p)) {
             p.done = false;
         }
-        self.view.seed = self.random(u32::MAX as usize) as u32;
+        self.view.seed = self.fresh_seed(self.view.level);
         self.view.entries.clear();
         self.view.loser.clear();
         self.marks.clear();
         self.view.turn += 1;
         self.view.page += 1;
+        self.picture_first(now);
+    }
+
+    pub(super) fn memory_look(&mut self, now: Instant) {
         self.view.phase = Phase::Looking;
         self.ends = now + times(self.view.level, self.view.secs).0;
     }
@@ -292,6 +296,7 @@ impl Game {
             })
             .collect();
         self.view.phase = Phase::Shown;
+        self.picture_told();
         self.ends = now + RESULTS;
         let low = all.last().map_or(0, |m| m.1);
         let last: Vec<String> = all
@@ -481,6 +486,7 @@ mod tests {
         let now = Instant::now();
         let mut g = Game::new(Kind::Memory, 3);
         g.view.rounds = 2;
+        g.view.photos = false;
         for i in ["0", "1", "2"] {
             g.join(i, i);
         }

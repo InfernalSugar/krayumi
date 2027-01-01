@@ -279,7 +279,7 @@ way = [
 demo = "games"
 about = [
   "Everyone joins one lobby with a code, and the host picks the game and its settings there. After a game, Other games goes back to the lobby: nobody needs a new code.",
-  "Sketch It: one draws a word, the others race to guess it. Battle: everyone draws the same prompt, then votes for the best. Telephone: a drawing goes from person to person and drifts from its word. Spy: one stroke each, and one of you doesn't know the word. Memory: draw a picture you saw for a few seconds, and the least like it is out.",
+  "Sketch It: one draws a word, the others race to guess it. Battle: everyone draws the same prompt, then votes for the best. Telephone: a drawing goes from person to person and drifts from its word. Spy: a stroke at a time, and one of you doesn't know the word. Memory: draw a picture you saw for a few seconds, and the least like it is out.",
   "Copycat: copy a picture as closely as you can. Mashup: a head, a body and legs, each drawn by someone else. Flipbook: draw the next frame of someone's animation. Blind Guide: one describes a picture, the others draw it without seeing it. Finish It: turn the same squiggle into something, then vote.",
 ]
 how = [
@@ -294,7 +294,9 @@ uses = [
 notes = [
   "Spy needs three people, and Sketch It in two teams needs four. The others can be played by two.",
   "Everyone needs a Krayumi that has the games. The drawings aren't kept.",
-  "If the host leaves, someone else becomes the host. Telephone and Spy stop then, since the word left with them; the others go on.",
+  "If the host leaves, someone else becomes the host. Telephone stops then, since the word left with them; the others go on, without the turn or round that was being played.",
+  "Soft bells tell you when the game or a round starts, when it's your turn, when your answer is in, when someone guesses right, when the last seconds run and when it's over. The speaker button beside Leave turns them off, and so does Game sounds in Settings.",
+  "The players and what's said are at the bottom right, so your layers and colours stay in reach at the top. Open one of those and it goes over them.",
 ]
 tips = [
   "You can talk beside the canvas while you play (in Sketch It, that's where you guess).",
@@ -421,7 +423,7 @@ keywords = [
 id = "together.spy"
 title = "Spy"
 area = "together"
-summary = "A game for three or more: everyone knows the word but the spy. Each adds one stroke to the same drawing, then you vote on who the spy is."
+summary = "A game for three or more: everyone knows the word but the spy. You take turns adding one stroke to the same drawing, then vote on who the spy is."
 show = "corners/project"
 way = [
   "Start page",
@@ -431,21 +433,23 @@ way = [
 ]
 demo = "spy"
 about = [
-  "Everyone is told the word, except one person: the spy. In turn, each adds exactly one stroke to the same drawing, in their own colour, and presses Submit.",
-  "Then everyone votes on who the spy is. If you pick the wrong person, or there's a tie, the spy wins.",
-  "If you find the spy, they get one last guess at the word. If they get it, the spy still wins. If not, everyone else wins.",
+  "Everyone is told the word, except one person: the spy. In turn, each adds exactly one stroke to the same drawing, in their own colour, and presses Submit. When it has gone round everyone, it comes back to the first person, until you've all made your strokes.",
+  "Then everyone votes on who the spy is. If you pick the wrong person, or there's a tie, the spy wins the round. If you find the spy, they get one last guess at the word, and still win with it.",
+  "At the end of every round, everyone sees who the spy was and what the word was. The next round has a new word and a new spy, and the most points after the last one wins.",
 ]
 how = [
-  "In the lobby, pick Spy, how many strokes each and the seconds for a stroke, and press Start.",
+  "In the lobby, pick Spy, the rounds, how many strokes each in a round (1 to 5) and the seconds for a stroke, and press Start.",
   "On your turn, draw one stroke and press Submit. Not happy with it? Undo it and draw it again before you submit.",
-  "At the end, press The spy beside who you think it is.",
+  "At the end of the round, press The spy beside who you think it is.",
   "If you're the spy and they find you, type the word and press Enter.",
 ]
 uses = [
   "A group game where a single line gives you away.",
 ]
 notes = [
+  "Points: a spy nobody finds gets 300, one who is found but knows the word 200. If the spy loses, whoever voted for them gets 200 and the others 100. Voting for the right person is worth 100 even when the spy wins.",
   "If your time runs out, your turn is over with what you've drawn.",
+  "Someone who joins part way plays from the next round.",
   "You can talk beside the canvas all the way through.",
 ]
 tips = [
@@ -480,13 +484,13 @@ way = [
 ]
 demo = "memory"
 about = [
-  "A simple picture shows for 5 seconds, then it's gone. Everyone draws it from memory at the same time, without seeing each other's drawings.",
+  "A photo shows for 5 seconds, then it's gone. Everyone draws it from memory at the same time, without seeing each other's drawings.",
   "Krayumi scores each drawing from 0 to 100 by how much it looks like the picture: what's missing, what's extra and, a little, where it is and how big. Then the picture and all the drawings show side by side. The lowest score is out.",
-  "If the lowest scores are the same, only those players draw again. Every round gets harder: more to remember, and later on less time. The last one in wins.",
+  "If the lowest scores are the same, only those players draw again. Every round gets harder: a trickier picture, and later on less time. The last one in wins.",
   "Out already? Press Next out beside whoever you think goes next. The most right bets has the best eye.",
 ]
 how = [
-  "In the lobby, pick Memory, the lives and the seconds to draw, and press Start.",
+  "In the lobby, pick Memory, the lives, the seconds to draw, and Photos or Line art, and press Start.",
   "Look hard while the picture shows.",
   "Draw what you remember. Press I'm done if you finish early.",
 ]
@@ -495,7 +499,8 @@ uses = [
   "A quick contest with friends.",
 ]
 notes = [
-  "Which brush you use doesn't matter, nor how thick or light its line is.",
+  "Which brush you use doesn't matter, nor how thick or light its line is. For a photo, draw the outlines and the big shapes: you don't have to shade it.",
+  "The photos are free to use, from Wikimedia Commons; who took each one shows under it. The same one doesn't come back until the others have been. Without the internet you get those you had before, or line art.",
   "A drawing that's a bit off to one side, or a bit small, loses only a little.",
   "With more than one life, the lowest score loses a life, and you're out when you have none left.",
   "Someone who joins part way watches, and can bet.",
@@ -533,12 +538,12 @@ way = [
 ]
 demo = "copycat"
 about = [
-  "A line picture stands beside your page. Everyone copies it at the same time, without seeing each other's drawings.",
+  "A photo stands beside your page. Everyone copies it at the same time, without seeing each other's drawings.",
   "When the time is up, Krayumi scores each drawing from 0 to 100 by how much it looks like the picture. The score is your points, and the most points after the last round wins.",
-  "Every round has a harder picture: more lines, then two and three things at once.",
+  "Every round has a harder picture. For line drawings instead of photos, pick Line art in the lobby.",
 ]
 how = [
-  "In the lobby, pick Copycat, the rounds and the seconds to draw, and press Start.",
+  "In the lobby, pick Copycat, the rounds, the seconds to draw, and Photos or Line art, and press Start.",
   "Copy the picture on the left onto the page.",
   "Press I'm done if you finish early.",
 ]
@@ -546,7 +551,7 @@ uses = [
   "Practice at seeing shapes and proportions, with a score.",
 ]
 notes = [
-  "Where on the page you draw it, and how big, hardly matters. The proportions do.",
+  "Where on the page you draw it, and how big, hardly matters. The proportions do. For a photo, the outlines and big shapes are enough.",
   "The picture stays there the whole time. To draw it from memory, play Memory.",
 ]
 tips = [
@@ -683,12 +688,12 @@ way = [
 ]
 demo = "guide"
 about = [
-  "The guide sees a line picture that nobody else does. They type what it looks like, and the others draw what they read, all at once and without seeing each other's drawings.",
+  "The guide sees a photo that nobody else does. They type what it looks like, and the others draw what they read, all at once and without seeing each other's drawings.",
   "When the time is up, Krayumi scores each drawing from 0 to 100 by how much it looks like the picture. That's your points. The guide gets the average of everyone's scores, so a good guide does well too.",
   "In a round, everyone guides once.",
 ]
 how = [
-  "In the lobby, pick Blind Guide, the rounds and the seconds to draw, and press Start.",
+  "In the lobby, pick Blind Guide, the rounds, the seconds to draw, and Photos or Line art, and press Start.",
   "As the guide, type what the picture looks like and press Enter after each part.",
   "Otherwise, draw what the guide says. Type a question if you're not sure.",
   "Press I'm done if you finish early.",

@@ -1,4 +1,4 @@
-//! Copycat and Blind Guide: a line picture (Memory's, [`super::memory::picture`]) to draw,
+//! Copycat and Blind Guide: a picture (Memory's: a photo or a line picture) to draw,
 //! scored by how alike the drawing is. The score is the points.
 //!
 //! - **Copycat:** it stays beside the page, everyone copies it, and it gets harder every
@@ -9,6 +9,7 @@
 
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
 use super::memory;
 use super::rules::{Entry, Game, HAND, Kind, Phase, SHOW, plain};
 
@@ -16,14 +17,15 @@ pub const RESULTS: Duration = Duration::from_secs(12);
 /// Drawn from words alone: more room than from memory.
 pub const HEARD: f64 = 2.2;
 
-/// Whether a guide's words give the picture away: its name, or a word of it.
-pub fn gives_away(text: &str, level: u32, seed: u32) -> bool {
+/// Whether a guide's words give the picture away: the name of something in it, or a word of
+/// one.
+pub fn gives_away(text: &str, names: &[String]) -> bool {
     let said: Vec<String> = text
         .split(|c: char| !c.is_alphanumeric())
         .map(plain)
         .filter(|w| !w.is_empty())
         .collect();
-    memory::names(level, seed).iter().any(|name| {
+    names.iter().any(|name| {
         // (in one: "snow man", "snow-man")
         said.concat().contains(&plain(name))
             || name
@@ -83,12 +85,16 @@ impl Game {
         } else {
             self.view.round + 1
         };
-        self.picture = self.random(u32::MAX as usize) as u32;
+        self.picture = self.fresh_seed(self.view.level);
         self.view.seed = if guided { 0 } else { self.picture };
         self.view.entries.clear();
         self.marks.clear();
         self.view.turn += 1;
         self.view.page += 1;
+        self.picture_first(now);
+    }
+
+    pub(super) fn copy_draw(&mut self, now: Instant) {
         self.guide_waits();
         self.view.phase = Phase::Drawing;
         self.ends = now + Duration::from_secs(self.view.secs as u64);
@@ -153,6 +159,7 @@ impl Game {
             .map(|(by, votes)| Entry { by, votes })
             .collect();
         self.view.seed = self.picture;
+        self.picture_told();
         self.view.phase = Phase::Shown;
         self.ends = now + RESULTS;
     }
@@ -254,12 +261,15 @@ mod tests {
         };
         let boat = find("sailing boat");
         for t in ["it's a boat", "BOATS!", "sailing-boat", "a sailingboat"] {
-            assert!(gives_away(t, 1, boat), "{t}");
+            assert!(gives_away(t, &memory::names(1, boat)), "{t}");
         }
         for t in ["a triangle on a stick", "wide at the top", ""] {
-            assert!(!gives_away(t, 1, boat), "{t}");
+            assert!(!gives_away(t, &memory::names(1, boat)), "{t}");
         }
-        assert!(gives_away("snow man", 1, find("snowman")));
-        assert!(!gives_away("a keyhole shape", 1, find("cup")));
+        assert!(gives_away("snow man", &memory::names(1, find("snowman"))));
+        assert!(!gives_away(
+            "a keyhole shape",
+            &memory::names(1, find("cup"))
+        ));
     }
 }

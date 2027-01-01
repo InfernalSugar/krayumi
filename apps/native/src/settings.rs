@@ -240,6 +240,8 @@ pub struct Settings {
     /// no keyboard to hand (a pen display, a tablet on the couch, #1163): an on-screen
     /// Shift on the left edge, and tips name buttons and gestures, not keys
     pub no_keyboard: bool,
+    /// the bells in games with friends (`engine::games::sounds`): on unless turned off
+    pub game_sounds: bool,
     /// floating panels solid, not frosted over the drawing (#1151)
     pub reduce_transparency: bool,
     /// the little notes that show when the pointer rests on a button
@@ -627,6 +629,7 @@ impl Default for Settings {
             ui_scale: 1.0,
             left_handed: false,
             no_keyboard: false,
+            game_sounds: true,
             reduce_transparency: false,
             tooltips: true,
             reduce_motion: false,

@@ -2690,12 +2690,23 @@ fn telephone_is_played() {
     });
 }
 
-/// Spy: exactly one stroke each on the page everyone sees, then the vote and the spy's
-/// last guess; and from its end, another game in the same lobby.
+/// Spy: exactly one stroke a turn on the page everyone sees, round to the first one again,
+/// then the vote and the spy's last guess, and everyone's told; and from its end, another game in the same lobby.
 #[test]
 fn spy_is_played() {
     let _one = one_at_a_time();
-    let mut apps = game_of(&["Ana", "Ben", "Cat"], 3);
+    let mut apps = sketching(&["Ana", "Ben", "Cat"]);
+    // (one round of two strokes each)
+    for x in ["kind 3", "rounds 0", "strokes 1"] {
+        does(&mut apps[0], format!("{}{x}", games::ops::SET));
+    }
+    does(&mut apps[0], games::ops::START.into());
+    all_until(&mut apps, "everyone told", |a| {
+        a.iter().all(|x| turn(x) == (Turn::Drawing, 1))
+            && a.iter().filter(|x| x.s.games.you.word.is_some()).count() == 2
+            && a.iter().filter(|x| x.s.games.you.spy).count() == 1
+    });
+    settle(&mut apps.iter_mut().collect::<Vec<_>>(), 200);
     let blank = apps[0].picture();
     let spies: Vec<usize> = (0..3).filter(|i| apps[*i].s.games.you.spy).collect();
     assert_eq!(spies.len(), 1);
@@ -2705,16 +2716,17 @@ fn spy_is_played() {
         assert_eq!(a.s.games.you.word.is_none(), i == spy);
         assert!(a.s.games.view.as_ref().unwrap().spy.is_empty());
     }
-    for i in 0..3 {
+    for n in 0..6 {
+        let i = n % 3;
         all_until(&mut apps, "their turn", |a| {
-            a.iter().all(|x| turn(x) == (Turn::Drawing, i as u32 + 1))
+            a.iter().all(|x| turn(x) == (Turn::Drawing, n as u32 + 1))
         });
         // (nothing to submit yet; then a second stroke isn't taken, but the first can be
         // taken back and made again)
         does(&mut apps[i], games::ops::DONE.into());
         apps[i].tick();
-        assert_eq!(turn(&apps[i]), (Turn::Drawing, i as u32 + 1));
-        let y = 200 + 200 * i;
+        assert_eq!(turn(&apps[i]), (Turn::Drawing, n as u32 + 1));
+        let y = 200 + 200 * i + 60 * (n / 3);
         apps[i].stroke(90.0);
         apps[i].stroke(y as f32);
         assert_eq!(drawn_at(&mut apps[i], &blank, y), 0, "one stroke");
@@ -2734,7 +2746,7 @@ fn spy_is_played() {
     same(&mut a[0], &mut c[0], "one drawing");
     same(&mut b[0], &mut c[0], "for all three");
     for (i, a) in apps.iter_mut().enumerate() {
-        let n = [200, 400, 600].map(|y| drawn_at(a, &blank, y));
+        let n = [200, 260, 400, 460, 600, 660].map(|y| drawn_at(a, &blank, y));
         assert!(n.iter().all(|n| *n > 0), "everyone's stroke, on {i}: {n:?}");
     }
     let ids: Vec<String> = apps.iter().map(id_of).collect();
@@ -2749,8 +2761,13 @@ fn spy_is_played() {
     all_until(&mut apps, "the spy knew", |a| {
         a.iter().all(|x| {
             let v = x.s.games.view.as_ref().unwrap();
-            v.phase == Turn::Over && v.spy_won && v.caught && v.spy == ids[spy]
+            let told = v.spy == ids[spy] && v.word == word;
+            v.phase == Turn::Shown && v.spy_won && v.caught && told
         })
+    });
+    // (nothing drawn since: what's shown has its time)
+    all_until(&mut apps, "the end", |a| {
+        a.iter().all(|x| turn(x).0 == Turn::Over)
     });
     // Battle next, then: from a shared page to a private one, all still in the game
     does(&mut apps[0], games::ops::LOBBY.into());
@@ -2952,6 +2969,65 @@ fn blind_guide_is_played() {
         assert!(b > 85 && c < b, "{b} {c}");
         assert!(g.abs_diff((b + c) / 2) <= 1, "the average: {g}");
         assert_eq!(view(a).seed, seed, "it shows now");
+    }
+}
+
+/// With a photo: it's sent to the guide alone, the round begins once it's there, and the
+/// others have it with the scores.
+#[test]
+fn a_photo_goes_to_whoevers_to_see_it() {
+    let _one = one_at_a_time();
+    let mut apps = sketching(&["Ana", "Ben", "Cat"]);
+    let img = image::RgbImage::from_fn(900, 600, |x, y| {
+        let inside = (300..600).contains(&x) && (150..450).contains(&y);
+        image::Rgb(if inside {
+            [40, 60, 90]
+        } else {
+            [230, 220, 200]
+        })
+    });
+    let mut png = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let mut found = crate::shell::engine::ref_find::Found::default();
+    (found.id, found.category) = ("one".into(), "real-life".into());
+    (found.credit.title, found.credit.author) = ("Box".into(), "Someone".into());
+    let photo = games::photos::ready(&found, "box", png.get_ref()).unwrap();
+    // (Ben guides second: a photo that comes over the network)
+    does(&mut apps[0], format!("{}kind 8", games::ops::SET));
+    apps[0].tick();
+    let now = Instant::now();
+    for _ in 0..2 {
+        let g = apps[0].e.games.game.as_mut().unwrap();
+        assert!(!g.photo_came(photo.clone(), now));
+    }
+    does(&mut apps[0], games::ops::START.into());
+    for round in 0..2usize {
+        all_until(&mut apps, "the guide has it, and they draw", |a| {
+            a.iter()
+                .all(|x| turn(x) == (Turn::Drawing, round as u32 + 1))
+        });
+        let key = view(&apps[0]).photo.clone();
+        for (i, a) in apps.iter().enumerate() {
+            assert_eq!(a.s.games.pics.contains_key(&key), i == round, "{i}");
+            assert_eq!(a.s.games.you.credit.contains("Someone"), i == round);
+            assert!(view(a).credit.is_empty() && view(a).picture.is_empty());
+        }
+        guess(&mut apps[round], "it's a BOX");
+        settle(&mut apps.iter_mut().collect::<Vec<_>>(), 200);
+        for (i, a) in apps.iter().enumerate() {
+            assert!(i == round || !a.s.games.lines.iter().any(|l| l.text.contains("BOX")));
+        }
+        for i in (0..3).filter(|i| *i != round) {
+            apps[i].stroke(300.0);
+            does(&mut apps[i], games::ops::DONE.into());
+        }
+        all_until(&mut apps, "everyone sees it", |a| {
+            a.iter().all(|x| {
+                let v = view(x);
+                let has = x.s.games.pics.contains_key(&key);
+                v.phase == Turn::Shown && has && v.picture == "box" && !v.credit.is_empty()
+            })
+        });
     }
 }
 
