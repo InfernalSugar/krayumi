@@ -1255,14 +1255,14 @@ fn practice_timing() -> Vec<Step> {
             "Plant a bone's end in the Bones card's Pose tab.",
             Wait::Did(&["act:Bones: plant *"]),
             "anim.limbs",
-            "Right-click a layer's name on the timeline › Bones…, draw a bone, then Pose › click its end › Plant this bone's end here.",
+            "Right-click a layer's name on the timeline › Bones…, draw a bone, then Pose › click its end › Plant it here.",
         ),
         task(
             "Correct a joint",
             "Correct a joint's shape in the Bones card.",
             Wait::Did(&["act:Bones: fix-joint *"]),
             "anim.joint-shapes",
-            "Right-click a layer's name on the timeline › Bones…, draw two joined bones, then Pose › drag the second bone's end so it bends › Correct the shape where it bends.",
+            "Right-click a layer's name on the timeline › Bones…, draw two joined bones, then Pose › drag the second bone's end so it bends › Correct its shape where it bends.",
         ),
         task(
             "Wind",

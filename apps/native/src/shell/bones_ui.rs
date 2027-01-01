@@ -514,8 +514,6 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     // ---- the card ----
     let mut mode = s.bones_ui.mode;
     let was_mode = mode;
-    let own_turn = rig.unslid(s.frame, &turns);
-    let bent = own_turn.get(picked).copied().unwrap_or(0.0);
     let shut = kit::card(f, "window/Bones", card, "Bones", |f| {
         let t = f.theme();
         f.icon_tabs("bones/mode", &MODE_TABS, &mut mode, &[]);
@@ -679,7 +677,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             wind_part(f, s, &rig, &mut acts);
         }
         if mode == 1 && n > 0 {
-            limb_part(f, s, &rig, (picked, bent), &mut acts);
+            limb_part(f, s, &rig, picked, &mut acts);
         }
         let keys: Vec<String> = rig.keys.iter().map(|k| (k.frame + 1).to_string()).collect();
         kit::text(
@@ -821,7 +819,7 @@ fn limb_part(
     f: &mut Frame,
     s: &mut State,
     rig: &bones::Rig,
-    (picked, bent): (usize, f32),
+    picked: usize,
     acts: &mut Vec<String>,
 ) {
     let t = f.theme();
@@ -848,30 +846,26 @@ fn limb_part(
         500,
     );
     let name = rig.bone_name(picked);
+    // (the same rows whatever the pose: the card mustn't change size under a drag)
     let on = bones::plant_on(rig, picked, s.frame);
-    if let Some(p) = on.and_then(|i| rig.plants.get(i)) {
-        kit::text(
-            f,
-            &format!(
-                "{name}'s end is planted on frames {} to {}",
-                p.from + 1,
-                p.to + 1
-            ),
-            13.0,
-            t.ink,
-            600,
-        );
+    let words = match on.and_then(|i| rig.plants.get(i)) {
+        Some(p) => format!(
+            "{name}'s end is planted on frames {} to {}",
+            p.from + 1,
+            p.to + 1
+        ),
+        None if rig.springs.contains_key(&picked) => format!("{name} is springy: it swings"),
+        None => format!("{name}'s end is free"),
+    };
+    kit::text(f, &words, 13.0, t.ink, 600);
+    if on.is_some() {
         if f.button("bones/unplant", "Let go after this frame", Kind::Ghost)
             .clicked
         {
             acts.push(format!("{UNPLANT}{picked}"));
         }
-    } else if !rig.springs.contains_key(&picked)
-        && f.button(
-            "bones/plant",
-            &format!("Plant {name}'s end here"),
-            Kind::Ghost,
-        )
+    } else if f
+        .button("bones/plant", "Plant it here", Kind::Ghost)
         .clicked
     {
         acts.push(format!("{PLANT}{picked}"));
@@ -891,13 +885,8 @@ fn limb_part(
             acts.push(format!("{STRETCH}{picked} 1"));
         }
     }
-    if rig.bones.get(picked).is_some_and(|b| b.parent.is_some())
-        && bent.abs() >= 0.15
-        && f.button(
-            "bones/fix",
-            &format!("Correct the shape where {name} bends"),
-            Kind::Ghost,
-        )
+    // (straight: pressed, it says to bend it first)
+    if f.button("bones/fix", "Correct its shape where it bends", Kind::Ghost)
         .clicked
     {
         acts.push(format!("{FIX_JOINT}{picked}"));

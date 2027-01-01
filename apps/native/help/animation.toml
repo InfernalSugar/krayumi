@@ -2847,13 +2847,13 @@ demo = "limbs"
 about = [
   "Turning a shoulder, then an elbow, then a wrist takes three drags to put a hand where you want it. In the Bones card's Pose tab, Dragging a bone's end moves lets you choose what follows: One bone turns only the bone you drag; Limb turns that bone and the one it hangs from, so a hand takes its arm along; Chain turns every bone back to the first, for a tail or a spine.",
   "The elbow or knee keeps bending the way it already bends. If you drag further than the limb can reach, it straightens towards your pen and stops.",
-  "Plant this bone's end here holds that end where it is, from this frame to the end of the cut. Move the body and the leg bends by itself so the foot stays put. A bone hanging from a planted ankle, such as a foot, keeps facing the way it was. Go to a later frame and click Let go after this frame when the foot lifts: it comes free over a few frames, with no jump.",
+  "Plant it here holds that end where it is, from this frame to the end of the cut. Move the body and the leg bends by itself so the foot stays put. A bone hanging from a planted ankle, such as a foot, keeps facing the way it was. Go to a later frame and click Let go after this frame when the foot lifts: it comes free over a few frames, with no jump.",
   "Stretch makes one bone longer and thinner, or shorter and fatter, so its area stays the same. It's keyed on the frame you're on, like a pose, and eases between keys.",
 ]
 how = [
   "Draw bones over the character and open the Pose tab.",
   "Under Dragging a bone's end moves, pick Limb, then drag a hand.",
-  "To keep a foot down, click its end, then Plant this bone's end here.",
+  "To keep a foot down, click its end, then Plant it here.",
   "Go to a later frame and drag the first bone's start: the body moves, the foot stays.",
   "Pick Stretch and drag along a bone to make it longer.",
 ]
@@ -2897,13 +2897,13 @@ where = [
 demo = "joint-shapes"
 about = [
   "When bones bend a drawing, a sharp elbow or knee can look pinched. You could touch it up on every frame, or you can correct it once and let the bone bring the correction with it.",
-  "Bend the joint in the Pose tab and click Correct the shape where it bends. A small grid of dots appears over the joint, on the drawing as it's bent now. Drag the dots until the shape looks right and click Done. When the joint is straight nothing is changed; as it bends, the correction grows with it.",
+  "Bend the joint in the Pose tab and click Correct its shape where it bends. A small grid of dots appears over the joint, on the drawing as it's bent now. Drag the dots until the shape looks right and click Done. When the joint is straight nothing is changed; as it bends, the correction grows with it.",
   "This is a slider that a bone moves. In the Sliders tab, Moved by says what moves a slider: you, with keys, or a bone's bend. A slider moved by a bone needs no keys.",
   "Sliders can reshape the drawing too, whoever moves them. While you make poses for a slider, click Reshape the drawing here and drag the dots: a smile can lift a cheek, a blink can close an eye that has no bones.",
 ]
 how = [
   "In the Bones card's Pose tab, bend a joint (drag the bone's end).",
-  "Click Correct the shape where it bends.",
+  "Click Correct its shape where it bends.",
   "Drag the dots until the joint looks right, then click Done.",
   "Scrub the timeline: the shape comes in as the joint bends.",
   "For a joint that bends both ways, bend it the other way and correct it again.",

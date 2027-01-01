@@ -4567,6 +4567,42 @@ fn a_character_is_posed_by_dragging_its_hand_planted_stretched_and_corrected() {
         "the arm came along"
     );
     sh.save("bones-limb");
+    // the joint wiggled through straight, over and over: the window keeps its place and its
+    // size (it grew and shrank with a button that came and went, and flashed)
+    press(&mut sh, "bones/drag/0");
+    let p = sh.screen(end(&sh, 1).1);
+    sh.ui.pointer_moved(p.0, p.1);
+    sh.pass();
+    sh.ui.pointer_button(true);
+    sh.pass();
+    let card = sh.settled("window/Bones");
+    let e0 = end(&sh, 0);
+    // (the forearm as it was drawn: its own turn nothing)
+    let rest = (c.1 - b.1).atan2(c.0 - b.0) - (b.1 - a.1).atan2(b.0 - a.0);
+    let way = (e0.1.1 - e0.0.1).atan2(e0.1.0 - e0.0.0) + rest;
+    let (mut least, mut most) = (f32::MAX, 0.0f32);
+    for k in 0..60 {
+        let t = way + 0.4 * (k as f32 * 0.9).sin();
+        let q = sh.screen((e0.1.0 + w * 0.12 * t.cos(), e0.1.1 + w * 0.12 * t.sin()));
+        sh.ui.pointer_moved(q.0, q.1);
+        sh.pass();
+        assert_eq!(sh.ui.rect_of("window/Bones"), Some(card), "move {k}");
+        let bent = (sh.s.bones_ui.turns[1] + 3.2).rem_euclid(6.2832) - 3.2;
+        (least, most) = (least.min(bent.abs()), most.max(bent.abs()));
+    }
+    assert!(
+        least < 0.1 && most > 0.3,
+        "it went through straight: {least} to {most}"
+    );
+    let q = sh.screen(to);
+    sh.ui.pointer_moved(q.0, q.1);
+    sh.pass();
+    sh.ui.pointer_button(false);
+    sh.pass();
+    sh.pass();
+    press(&mut sh, "bones/drag/1");
+    let hand = end(&sh, 1).1;
+    drag(&mut sh, hand, to);
     // planted: the body moved, the hand stays
     press(&mut sh, "bones/plant");
     assert_eq!(sh.s.rigs[&layer].plants.len(), 1);
