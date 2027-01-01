@@ -20,7 +20,8 @@
 //! `size <px>`; `say <caption>`; `stroke <ms> x,y …` (a smooth curve through the points,
 //! pressure rising and falling); `line <ms> x,y …` (straight, even pressure); `click x,y`,
 //! `altclick x,y`, `shiftclick x,y`; `act <action>` (as the app's menus name them);
-//! `undo`; `frame <n>` (the playhead, from 1); `newlayer`; `linelayer`; `type <text>` (into the Text tool's box); `wait <ms>`;
+//! `undo`; `frame <n>` (the playhead, from 1);
+//! `run <a> <b>` (played from frame a to b at 24 a second); `newlayer`; `linelayer`; `type <text>` (into the Text tool's box); `wait <ms>`;
 //! `layer blend <mode>|clip|alphalock|hide|active <i>`; `adjust hue|
 //! saturation|brightness|contrast|blur <n>`, `adjust filter <id>`, `adjust a <n>` (the Adjust
 //! panel open: `act Adjustments`, then `act Adjust: apply`);
@@ -68,6 +69,8 @@ pub enum Step {
     Undo,
     /// the playhead to frame n (from 1, as the timeline counts)
     Frame(u32),
+    /// as [`Step::Frame`], shown for a 24th of a second (`run a b`: each one from a to b)
+    Run(u32),
     /// frame n (from 1) of the whole scene shown, cut after cut, with the transitions
     /// between them as an export makes them (any other step goes back to the canvas)
     Scene(u32),
@@ -224,6 +227,15 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Demo>, String> {
             }
             "still" => {
                 d.still = true;
+                continue;
+            }
+            "run" => {
+                let v: Vec<u32> = rest.split(' ').filter_map(|x| x.parse().ok()).collect();
+                let (a, b) = match v[..] {
+                    [a, b] if a >= 1 && a <= b && b <= 600 => (a, b),
+                    _ => return Err(at("run <first> <last> (from 1)".into())),
+                };
+                d.steps.extend((a..=b).map(Step::Run));
                 continue;
             }
             "tool" => Step::Tool(tool_named(rest).ok_or_else(|| at(format!("no tool {rest}")))?),
@@ -424,6 +436,7 @@ fn length(s: &Step) -> u32 {
     match s {
         Step::Drag { ms, .. } => *ms,
         Step::Wait(ms) => *ms,
+        Step::Run(_) => 42,
         Step::Click { .. } => BEAT + 150,
         // (setting up shows nothing: no wait, so the picture starts moving at once)
         Step::Say(_)
@@ -481,6 +494,7 @@ pub struct Run {
     /// the step being played, and when it started (ms into the run)
     at: usize,
     step_t: u32,
+    began: Instant,
     /// how far into the current drag it's sent (samples)
     sent: u32,
     /// the current step's instant effect is done
@@ -787,6 +801,7 @@ impl Run {
         let mut e = Engine::new(demo.w, demo.h);
         // (recording: a made-up voice, never the computer's microphone)
         e.recorder = Some(krayumi_sound::record::Recorder::sample_voice());
+        crate::shell::engine::perform::pretend(&mut e);
         e.tools.typesetter = Some(crate::shell::engine::tools::text::Typesetter::own_font_only());
         e.heal_inline = true;
         let mut r = Run {
@@ -796,6 +811,7 @@ impl Run {
             s,
             at: 0,
             step_t: 0,
+            began: Instant::now(),
             sent: 0,
             fired: false,
             t: 0,
@@ -867,6 +883,11 @@ impl Run {
             let next = (self.t + 16).min(t);
             self.t = next;
             self.play();
+            // (a character performed live: on the preview's own clock)
+            if self.s.perform.as_ref().is_some_and(|u| u.live) {
+                let now = self.began + std::time::Duration::from_millis(self.t as u64);
+                self.changed |= crate::shell::engine::perform::tick(&mut self.e, &mut self.s, now);
+            }
             self.frame();
             if self.at >= self.demo.steps.len() {
                 if once {
@@ -959,7 +980,7 @@ impl Run {
         }
         if !matches!(
             step,
-            Step::Mix | Step::Wait(_) | Step::Say(_) | Step::Act(_) | Step::Frame(_)
+            Step::Mix | Step::Wait(_) | Step::Say(_) | Step::Act(_) | Step::Frame(_) | Step::Run(_)
         ) {
             self.mix = false;
         }
@@ -1004,7 +1025,12 @@ impl Run {
         }
         if !matches!(
             step,
-            Step::Camera | Step::Wait(_) | Step::Say(_) | Step::Act(_) | Step::Frame(_)
+            Step::Camera
+                | Step::Wait(_)
+                | Step::Say(_)
+                | Step::Act(_)
+                | Step::Frame(_)
+                | Step::Run(_)
         ) {
             self.camera = false;
         }
@@ -1064,7 +1090,7 @@ impl Run {
             }
             Step::Act(a) => self.act(Action::Other(a.clone())),
             Step::Undo => self.act(Action::Undo),
-            Step::Frame(n) => self.act(Action::GoToFrame(n - 1)),
+            Step::Frame(n) | Step::Run(n) => self.act(Action::GoToFrame(n - 1)),
             Step::Board => {
                 self.board = true;
                 self.changed = true;
@@ -1223,7 +1249,20 @@ impl Run {
         // (the painter's own picture: a stroke shows as it's drawn, as on the canvas; a
         // frame rendered would leave out the stroke in progress until it ends)
         // (a sketchbook: its own view, the demo's size)
-        let px = if let Some((n, clean)) = self.paper {
+        let live = self.s.perform.as_ref().and_then(|u| u.shot.clone());
+        let px = if let Some((_, lw, lh, px)) = live.filter(|x| (x.1, x.2) == (w, h)) {
+            // (the character on its stage)
+            debug_assert_eq!(px.len(), (lw * lh * 4) as usize);
+            px.as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|p| {
+                    let a = p[3] as u32;
+                    let on = |v: u8| ((v as u32 * a + 255 * (255 - a)) / 255) as u8;
+                    [on(p[0]), on(p[1]), on(p[2]), 255]
+                })
+                .collect()
+        } else if let Some((n, clean)) = self.paper {
             paper_picture(n, clean, w, h)
         } else if let Some(n) = self.sprite {
             sprite_picture(n, w, h)

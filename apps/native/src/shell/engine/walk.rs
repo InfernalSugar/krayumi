@@ -235,7 +235,7 @@ pub fn rig_profiles(
     let all = super::bones::turns_with_springs(&r.bones, r.drive(), &r.springs, fps, from, to);
     let ends: Vec<Vec<(f32, f32)>> = (from..=to)
         .map(|f| {
-            let placed = super::bones::pose_at(&r.bones, &all[(f - from) as usize], r.shift_on(f));
+            let placed = r.place(&all[(f - from) as usize], f);
             r.bones
                 .iter()
                 .zip(&placed)

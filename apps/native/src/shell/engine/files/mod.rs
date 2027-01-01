@@ -1009,10 +1009,12 @@ pub fn apply(e: &mut Engine, s: &mut State, a: &Action) -> bool {
                     save: false,
                     name: None,
                     filters: vec![(
-                        "Pictures".into(),
+                        "Pictures and layered files".into(),
                         ["*.png", "*.jpg", "*.jpeg", "*.webp"]
                             .map(String::from)
-                            .to_vec(),
+                            .into_iter()
+                            .chain(super::link::LAYERED.map(|x| format!("*.{x}")))
+                            .collect(),
                     )],
                 });
                 e.files.dialog = Some((Asking::Link, a));
@@ -1932,6 +1934,9 @@ pub(super) fn replace(e: &mut Engine, s: &mut State, painter: Painter) {
     s.clip_uses.clear();
     s.clips_card = None;
     s.walk = None;
+    s.boil = None;
+    s.perform = None;
+    e.perform = Default::default();
     s.fill_check = None;
     s.colour_script = Default::default();
     s.light = None;

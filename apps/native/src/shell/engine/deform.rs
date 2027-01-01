@@ -292,6 +292,36 @@ pub fn map_all(ds: &[Deformer], now: &[Vec<P>], p: P) -> P {
     ds.iter().zip(now).fold(p, |q, (d, pts)| map_one(d, pts, q))
 }
 
+/// A 5 × 5 mesh over a joint at `c`, `half` to each side, its outside points staying put (it
+/// meets the rest of the drawing).
+pub fn over_joint(c: P, half: f32) -> Deformer {
+    Deformer {
+        kind: "mesh".into(),
+        rest: (0..25)
+            .map(|k| {
+                let (i, j) = (k % 5, k / 5);
+                [
+                    c.0 + half * (i as f32 / 2.0 - 1.0),
+                    c.1 + half * (j as f32 / 2.0 - 1.0),
+                ]
+            })
+            .collect(),
+        cols: 5,
+        fixed_edge: true,
+        ..Deformer::default()
+    }
+}
+
+/// Whether point `k` of a deformer can be dragged (a mesh over a joint: not its edge).
+pub fn free_point(d: &Deformer, k: usize) -> bool {
+    if !d.fixed_edge || d.cols < 2 {
+        return true;
+    }
+    let cols = d.cols as usize;
+    let (i, j, rows) = (k % cols, k / cols, d.rest.len() / cols);
+    i > 0 && i + 1 < cols && j > 0 && j + 1 < rows
+}
+
 /// A new deformer of `kind` over a drawing's paint (its box `x0 y0 x1 y1`): an envelope of
 /// eight handles round it, a 4 × 4 mesh over it, a squash towards its bottom middle. (A
 /// curve's points are given.)
@@ -326,6 +356,7 @@ pub fn new_over(kind: &str, b: (f32, f32, f32, f32)) -> Option<Deformer> {
         cols: if kind == "mesh" { 4 } else { 0 },
         reach: 0.0,
         keys: Vec::new(),
+        fixed_edge: false,
     })
 }
 
@@ -449,6 +480,7 @@ mod tests {
                     ease: "linear".into(),
                 },
             ],
+            fixed_edge: false,
         };
         assert_eq!(points_at(&d, 5.0)[1], (15.0, 0.0));
         assert_eq!(points_at(&d, 50.0)[1], (20.0, 0.0));

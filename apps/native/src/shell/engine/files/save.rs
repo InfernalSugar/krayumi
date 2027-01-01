@@ -633,6 +633,10 @@ pub fn project(
                     })
                     .collect(),
                 deformers: r.deformers.clone(),
+                stretch: r.stretch.clone(),
+                plants: r.plants.clone(),
+                wind: r.wind,
+                live: r.live.clone(),
                 root: r
                     .root
                     .iter()

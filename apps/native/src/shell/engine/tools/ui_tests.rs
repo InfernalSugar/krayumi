@@ -4476,3 +4476,179 @@ fn wait_map_off(sh: &mut Shell) {
         "no preview while the lights are hidden"
     );
 }
+
+/// The Bones window worked by hand: a hand dragged takes its arm along, a foot's planted
+/// and held as the body's moved, a bone's stretched, and a bent joint's shape corrected by
+/// dragging a dot on the bent drawing.
+#[test]
+fn a_character_is_posed_by_dragging_its_hand_planted_stretched_and_corrected() {
+    use crate::shell::engine::bones::{self, tail};
+    let Some(mut sh) = Shell::new(Workspace::Animate) else {
+        return;
+    };
+    sh.ui.reduce_motion = true;
+    sh.s.frame = 0;
+    let li =
+        sh.s.sheet
+            .tracks
+            .iter()
+            .position(|t| t.kind == 'C')
+            .unwrap();
+    sh.s.active_layer = li;
+    let layer = sh.s.sheet.tracks[li].layer;
+    let (w, h) = (sh.s.view.doc_w as f32, sh.s.view.doc_h as f32);
+    // (an arm to the left of the window: shoulder, elbow, hand)
+    let (a, b, c) = (
+        (w * 0.10, h * 0.45),
+        (w * 0.22, h * 0.52),
+        (w * 0.34, h * 0.45),
+    );
+    for x in [
+        bones::OPEN.to_string(),
+        format!("{}{} {} {} {}", bones::ADD, a.0, a.1, b.0, b.1),
+        format!("{}{} {} {} {}", bones::ADD, b.0, b.1, c.0, c.1),
+    ] {
+        sh.e.apply(&mut sh.s, &Action::Other(x));
+    }
+    sh.s.bones_ui.mode = 1;
+    sh.pass();
+    let end = |sh: &Shell, i: usize| {
+        let r = &sh.s.rigs[&layer];
+        let p = r.place(&r.turns_on(sh.s.frame, sh.s.fps), sh.s.frame);
+        (p[0].head, tail(&r.bones[i], &p[i]))
+    };
+    let near = |p: (f32, f32), q: (f32, f32)| (p.0 - q.0).hypot(p.1 - q.1) < w * 0.006;
+    let drag = |sh: &mut Shell, from: (f32, f32), to: (f32, f32)| {
+        let (p, q) = (sh.screen(from), sh.screen(to));
+        let mid = ((p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0);
+        sh.ui.pointer_moved(p.0, p.1);
+        sh.pass();
+        sh.ui.pointer_button(true);
+        sh.pass();
+        for at in [mid, q, q] {
+            sh.ui.pointer_moved(at.0, at.1);
+            sh.pass();
+        }
+        sh.ui.pointer_button(false);
+        sh.pass();
+        sh.pass();
+    };
+    let press = |sh: &mut Shell, name: &str| {
+        // (scrolled into the part of the card above its buttons, if it's further down)
+        let mut r = sh.settled(name);
+        for _ in 0..40 {
+            let card = sh.ui.rect_of("window/Bones").unwrap();
+            let foot = sh.ui.rect_of("bones/make").unwrap().y - 24.0;
+            let y = r.y + r.h / 2.0;
+            if y > card.y + 70.0 && y < foot {
+                break;
+            }
+            sh.ui.pointer_moved(card.x + 12.0, card.y + card.h / 2.0);
+            sh.pass();
+            sh.ui.scrolled(if y >= foot { 96.0 } else { -96.0 });
+            r = sh.settled(name);
+        }
+        sh.click((r.x + r.w / 2.0, r.y + r.h / 2.0));
+        sh.pass();
+    };
+    // one bone: the elbow stays put
+    drag(&mut sh, c, (w * 0.32, h * 0.60));
+    assert!(near(end(&sh, 0).1, b), "only the forearm turned");
+    // the limb: the hand goes where it's dragged, the elbow follows, the shoulder stays
+    let hand = end(&sh, 1).1;
+    press(&mut sh, "bones/drag/1");
+    assert_eq!(sh.s.bones_ui.drag_mode, 1);
+    let to = (w * 0.22, h * 0.70);
+    drag(&mut sh, hand, to);
+    let (shoulder, now) = end(&sh, 1);
+    assert!(near(now, to), "the hand's at {now:?}, dragged to {to:?}");
+    assert!(
+        near(shoulder, a) && !near(end(&sh, 0).1, b),
+        "the arm came along"
+    );
+    sh.save("bones-limb");
+    // the joint wiggled through straight, over and over: the window keeps its place and its
+    // size (it grew and shrank with a button that came and went, and flashed)
+    press(&mut sh, "bones/drag/0");
+    let p = sh.screen(end(&sh, 1).1);
+    sh.ui.pointer_moved(p.0, p.1);
+    sh.pass();
+    sh.ui.pointer_button(true);
+    sh.pass();
+    let card = sh.settled("window/Bones");
+    let e0 = end(&sh, 0);
+    // (the forearm as it was drawn: its own turn nothing)
+    let rest = (c.1 - b.1).atan2(c.0 - b.0) - (b.1 - a.1).atan2(b.0 - a.0);
+    let way = (e0.1.1 - e0.0.1).atan2(e0.1.0 - e0.0.0) + rest;
+    let (mut least, mut most) = (f32::MAX, 0.0f32);
+    for k in 0..60 {
+        let t = way + 0.4 * (k as f32 * 0.9).sin();
+        let q = sh.screen((e0.1.0 + w * 0.12 * t.cos(), e0.1.1 + w * 0.12 * t.sin()));
+        sh.ui.pointer_moved(q.0, q.1);
+        sh.pass();
+        assert_eq!(sh.ui.rect_of("window/Bones"), Some(card), "move {k}");
+        let bent = (sh.s.bones_ui.turns[1] + std::f32::consts::PI)
+            .rem_euclid(std::f32::consts::TAU)
+            - std::f32::consts::PI;
+        (least, most) = (least.min(bent.abs()), most.max(bent.abs()));
+    }
+    assert!(
+        least < 0.1 && most > 0.3,
+        "it went through straight: {least} to {most}"
+    );
+    let q = sh.screen(to);
+    sh.ui.pointer_moved(q.0, q.1);
+    sh.pass();
+    sh.ui.pointer_button(false);
+    sh.pass();
+    sh.pass();
+    press(&mut sh, "bones/drag/1");
+    let hand = end(&sh, 1).1;
+    drag(&mut sh, hand, to);
+    // planted: the body moved, the hand stays
+    press(&mut sh, "bones/plant");
+    assert_eq!(sh.s.rigs[&layer].plants.len(), 1);
+    sh.s.frame = 6;
+    sh.pass();
+    drag(&mut sh, a, (a.0 + w * 0.02, a.1 + h * 0.03));
+    let (moved, held) = end(&sh, 1);
+    assert!(near(held, to) && !near(moved, a), "{held:?} {moved:?}");
+    sh.save("bones-planted");
+    // stretched: longer, still held where it's planted; back to its own
+    press(&mut sh, "bones/drag/3");
+    let elbow = end(&sh, 0).1;
+    let out = (
+        moved.0 + (elbow.0 - moved.0) * 1.3,
+        moved.1 + (elbow.1 - moved.1) * 1.3,
+    );
+    drag(&mut sh, elbow, out);
+    let k = sh.s.rigs[&layer].drive().lengths(6.0, 2)[0];
+    assert!((k - 1.3).abs() < 0.08, "{k}");
+    press(&mut sh, "bones/unstretch");
+    assert_eq!(sh.s.rigs[&layer].drive().lengths(6.0, 2)[0], 1.0);
+    // the joint's shape: a dot dragged on the bent drawing lands under the pointer
+    let hand = end(&sh, 1).1;
+    sh.click(sh.screen(hand));
+    sh.pass();
+    press(&mut sh, "bones/fix");
+    assert_eq!(sh.s.bones_ui.mode, 5);
+    sh.pass();
+    let dot = |sh: &Shell| {
+        let r = &sh.s.rigs[&layer];
+        let t = bones::shown_turns(&sh.s);
+        let p = r.place(&t, sh.s.frame);
+        let q = bones::shown_deform(&sh.s, r, &t)[0][7];
+        bones::bend(&r.bones, &r.paint, &p, q)
+    };
+    let from = dot(&sh);
+    let to = (from.0 + w * 0.012, from.1 + h * 0.012);
+    drag(&mut sh, from, to);
+    let sl = &sh.s.rigs[&layer].sliders[0];
+    assert_eq!(sl.shapes.len(), 1, "saved on the slider the joint moves");
+    let got = dot(&sh);
+    assert!(near(got, to), "{got:?} for {to:?}");
+    assert!(sh.s.rigs[&layer].deformers[0].keys.is_empty());
+    sh.save("bones-shape");
+    press(&mut sh, "bones/bend/shaped");
+    assert_eq!((sh.s.bones_ui.mode, sh.s.bones_ui.shaping), (1, None));
+}

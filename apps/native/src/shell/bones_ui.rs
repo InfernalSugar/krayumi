@@ -16,10 +16,12 @@ use krayumi_ui::ui::{Frame, Kind, Rect, id};
 
 use crate::shell::engine::bones::{
     self, ADD, BAKE, BREAKDOWN, BoneDrag as Drag, CLOSE, CYCLE_DELETE, CYCLE_NAME, CYCLE_SAVE,
-    CYCLE_USE, DEFORM_KEY, DEFORM_NEW, DEFORM_REACH, DEFORM_REMOVE, DEFORM_UNKEY, KEY, MAKE, NAME,
-    PAINT, PIN, ROOT, SLIDER_KEY, SLIDER_NAME, SLIDER_NEW, SLIDER_POSE, SLIDER_REMOVE, SLIDER_SWAP,
-    SLIDER_UNKEY, SLIDER_UNPOSE, SPRING, STEP, UNDO_BONE, UNKEY, UNPAINT,
+    CYCLE_USE, DEFORM_KEY, DEFORM_NEW, DEFORM_REACH, DEFORM_REMOVE, DEFORM_UNKEY, DRAG_MODES,
+    FIX_JOINT, KEY, MAKE, NAME, PAINT, PIN, PLANT, PLANT_AT, ROOT, SLIDER_DRIVE, SLIDER_KEY,
+    SLIDER_NAME, SLIDER_NEW, SLIDER_POSE, SLIDER_REMOVE, SLIDER_SHAPE, SLIDER_SWAP, SLIDER_UNKEY,
+    SLIDER_UNPOSE, SLIDER_UNSHAPE, SPRING, STEP, STRETCH, UNDO_BONE, UNKEY, UNPAINT, UNPLANT, WIND,
 };
+use crate::shell::engine::limbs;
 use crate::shell::kit;
 use crate::state::{Action, State};
 
@@ -53,11 +55,23 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     let weighting = s.bones_ui.mode == 2;
     let springing = s.bones_ui.mode == 3;
     let bending = s.bones_ui.mode == 5;
+    let shaping = s
+        .bones_ui
+        .shaping
+        .filter(|(i, _)| bending && rig.sliders.get(*i).is_some_and(|sl| !sl.pad));
+    let drag_mode = s.bones_ui.drag_mode.min(DRAG_MODES.len() - 1);
     // (bend: the picked deformer's points shown, the one being dragged as it is)
     let mut deform_draft = s.bones_ui.deform_draft.clone();
     let mut placing = s.bones_ui.placing.clone();
     let bend_pick = s.bones_ui.deform.min(rig.deformers.len().saturating_sub(1));
     let bend_pts: Vec<(f32, f32)> = match (rig.deformers.get(bend_pick), &deform_draft) {
+        // (for a slider: as its shape has them at that spot)
+        (Some(d), None) if d.kind != "squash" && shaping.is_some() => {
+            bones::shown_deform(s, &rig, &bones::shown_turns(s))
+                .get(bend_pick)
+                .cloned()
+                .unwrap_or_default()
+        }
         (Some(d), Some(v)) if d.kind != "squash" && v.len() == d.rest.len() => v.clone(),
         (Some(d), _) if d.kind != "squash" => {
             crate::shell::engine::deform::points_at(d, s.frame as f32)
@@ -89,8 +103,13 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         }
         _ => bones::shown_shift(s),
     };
+    let mut lengths = bones::shown_lengths(s, &rig);
+    if let Some(Drag::Move(..)) = dragging {
+        // (what's planted stays as the body moves)
+        turns = bones::hold_planted(&rig, s.frame, turns, &lengths, live_shift, None);
+    }
     let placed = if posing || springing || slidering || bending {
-        bones::pose_at(&rig.bones, &turns, live_shift)
+        bones::pose_full(&rig.bones, &turns, &lengths, live_shift)
     } else {
         bones::pose(&rig.bones, &vec![0.0; n])
     };
@@ -177,7 +196,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         // the bones
         for (i, b) in rig.bones.iter().enumerate() {
             let (h, tl) = (screen(placed[i].head), screen(bones::tail(b, &placed[i])));
-            let width = if (weighting || springing) && i == picked {
+            let width = if (weighting || springing || posing) && i == picked {
                 10.0
             } else {
                 6.0
@@ -194,6 +213,15 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                     .border(2.5, BONE),
             );
             f.put(Quad::rect(tl.0 - 4.0, tl.1 - 4.0, 8.0, 8.0, BONE).radius(4.0));
+            // planted: a ring round its end, a line under it
+            if (posing || springing || slidering) && bones::plant_on(&rig, i, s.frame).is_some() {
+                f.put(
+                    Quad::rect(tl.0 - 10.0, tl.1 - 10.0, 20.0, 20.0, [0.0; 4])
+                        .radius(10.0)
+                        .border(2.5, SPRINGY),
+                );
+                f.put(Quad::rect(tl.0 - 14.0, tl.1 + 12.0, 28.0, 3.0, SPRINGY).radius(1.5));
+            }
         }
         for path in &arcs {
             for (k, q) in path.iter().enumerate() {
@@ -228,6 +256,12 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                     f.put(Quad::rect(c.0 - 5.0, c.1 - 5.0, 10.0, 10.0, SPRINGY).radius(5.0));
                 }
             } else if let Some(d) = rig.deformers.get(bend_pick) {
+                // (for a slider: drawn on the bent drawing, where its handles are)
+                let on = |q: (f32, f32)| match shaping {
+                    Some(_) => bones::bend(&rig.bones, &rig.paint, &placed, q),
+                    None => q,
+                };
+                let bend_pts: Vec<(f32, f32)> = bend_pts.iter().map(|q| on(*q)).collect();
                 let lines: Vec<((f32, f32), (f32, f32))> = match d.kind.as_str() {
                     "curve" => {
                         let sp = crate::shell::engine::deform::spline(&bend_pts, 12);
@@ -259,7 +293,10 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                         alpha(SPRINGY, 0.75),
                     ));
                 }
-                for q in &bend_pts {
+                for (k, q) in bend_pts.iter().enumerate() {
+                    if !crate::shell::engine::deform::free_point(d, k) {
+                        continue;
+                    }
                     let c = screen(*q);
                     f.put(
                         Quad::rect(c.0 - 6.0, c.1 - 6.0, 12.0, 12.0, t.card)
@@ -282,8 +319,17 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 } else if let Some(k) = bend_pts
                     .iter()
                     .enumerate()
+                    .filter(|(k, _)| {
+                        rig.deformers
+                            .get(bend_pick)
+                            .is_some_and(|d| crate::shell::engine::deform::free_point(d, *k))
+                    })
                     .map(|(k, q)| {
-                        let c = screen(*q);
+                        let q = match shaping {
+                            Some(_) => bones::bend(&rig.bones, &rig.paint, &placed, *q),
+                            None => *q,
+                        };
+                        let c = screen(q);
                         (k, (c.0 - p.x).hypot(c.1 - p.y))
                     })
                     .filter(|(_, d)| *d < 14.0)
@@ -297,7 +343,12 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             if let (Some(Drag::Handle(k)), Some(v)) = (dragging, deform_draft.as_mut())
                 && k < v.len()
             {
-                v[k] = doc;
+                v[k] = match shaping {
+                    Some(_) => crate::shell::engine::limbs::unbend(
+                        &rig.bones, &rig.paint, &placed, doc, v[k],
+                    ),
+                    None => doc,
+                };
             }
         }
         if !bending && res.held && p.pressed && dragging.is_none() && !card.contains(p.x, p.y) {
@@ -341,7 +392,14 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                     })
                     .filter(|(_, d)| *d < 24.0)
                     .min_by(|a, b| a.1.total_cmp(&b.1))
-                    .map(|(i, _)| Drag::Turn(i));
+                    .map(|(i, _)| {
+                        picked = i;
+                        if posing && drag_mode == 3 && !rig.springs.contains_key(&i) {
+                            Drag::Stretch(i)
+                        } else {
+                            Drag::Turn(i)
+                        }
+                    });
                 // (posing: a root bone's start moves the whole rig, S23-T05)
                 let root = rig.bones.iter().enumerate().any(|(i, b)| {
                     let q = screen(placed[i].head);
@@ -374,7 +432,28 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             let want = (doc.1 - head.1).atan2(doc.0 - head.0);
             let rest = (b.tail.1 - b.head.1).atan2(b.tail.0 - b.head.0);
             let parent = b.parent.map_or(0.0, |pi| placed[pi].turn);
-            turns[i] = want - rest - parent;
+            let springy = |k: usize| rig.springs.contains_key(&k);
+            let limb = match drag_mode {
+                1 => limbs::chain(&rig.bones, i, 2, &springy),
+                2 => limbs::chain(&rig.bones, i, usize::MAX, &springy),
+                _ => Vec::new(),
+            };
+            if limb.len() > 1 {
+                turns = limbs::reach(&rig.bones, &turns, &lengths, live_shift, &limb, doc);
+            } else {
+                turns[i] = want - rest - parent;
+            }
+            // (another end that's planted stays; this one goes where it's dragged)
+            turns =
+                bones::hold_planted(&rig, s.frame, turns.clone(), &lengths, live_shift, Some(i));
+        }
+        if let Some(Drag::Stretch(i)) = dragging {
+            // as long as the pointer is far along it
+            let (b, pl) = (&rig.bones[i], &placed[i]);
+            let own = (b.tail.0 - b.head.0).hypot(b.tail.1 - b.head.1).max(1.0);
+            let way = (pl.axis.1.atan2(pl.axis.0) + pl.turn).sin_cos();
+            let along = (doc.0 - pl.head.0) * way.1 + (doc.1 - pl.head.1) * way.0;
+            lengths[i] = (along / own).clamp(limbs::STRETCH_MIN, limbs::STRETCH_MAX);
         }
         if !p.down && dragging.is_some() {
             match dragging {
@@ -383,7 +462,11 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 }
                 // (making a slider's pose: kept until it's saved, not keyed)
                 Some(Drag::Turn(_)) if slidering => slider_pose = Some(turns.clone()),
-                Some(Drag::Turn(_)) => {
+                Some(Drag::Turn(i)) => {
+                    // (a planted end dragged: planted there instead)
+                    if bones::plant_on(&rig, i, s.frame).is_some() {
+                        acts.push(format!("{PLANT_AT}{i} {:.2} {:.2}", doc.0, doc.1));
+                    }
                     let v: Vec<String> = turns.iter().map(|x| format!("{x:.5}")).collect();
                     acts.push(format!("{KEY}{}", v.join(" ")));
                 }
@@ -393,6 +476,20 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                         from.0 + doc.0 - grab.0,
                         from.1 + doc.1 - grab.1
                     ));
+                }
+                Some(Drag::Stretch(i)) => {
+                    // (near its own length: that)
+                    let k = if (lengths[i] - 1.0).abs() < 0.02 {
+                        1.0
+                    } else {
+                        lengths[i]
+                    };
+                    acts.push(format!("{STRETCH}{i} {k:.4}"));
+                }
+                Some(Drag::Handle(_)) if shaping.is_some() => {
+                    if let (Some(v), Some((si, at))) = (&deform_draft, shaping) {
+                        acts.push(shape_act(s, &rig, (si, at), bend_pick, v));
+                    }
                 }
                 Some(Drag::Handle(_)) => {
                     if let Some(v) = &deform_draft {
@@ -416,6 +513,7 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     });
     // ---- the card ----
     let mut mode = s.bones_ui.mode;
+    let was_mode = mode;
     let shut = kit::card(f, "window/Bones", card, "Bones", |f| {
         let t = f.theme();
         f.icon_tabs("bones/mode", &MODE_TABS, &mut mode, &[]);
@@ -425,6 +523,9 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             }
             1 => {
                 "Go to a frame and drag a bone's end to pose it: a key is set there. Drag the first bone's start to move the whole character. Pose at least two frames."
+            }
+            5 if shaping.is_some() => {
+                "Drag the dots until the drawing looks right in this pose. The change comes and goes with the slider, so it's only there when it's needed."
             }
             2 => {
                 "Click a bone to pick it, then paint over the parts that should follow it. Painted areas follow their bone; the rest stays automatic."
@@ -572,6 +673,12 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
                 acts.push(BAKE.into());
             }
         }
+        if mode == 3 && !rig.springs.is_empty() {
+            wind_part(f, s, &rig, &mut acts);
+        }
+        if mode == 1 && n > 0 {
+            limb_part(f, s, &rig, picked, &mut acts);
+        }
         let keys: Vec<String> = rig.keys.iter().map(|k| (k.frame + 1).to_string()).collect();
         kit::text(
             f,
@@ -585,7 +692,8 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
             600,
         );
         if (rig.keys.iter().any(|k| k.frame == s.frame)
-            || rig.root.iter().any(|k| k.frame == s.frame))
+            || rig.root.iter().any(|k| k.frame == s.frame)
+            || rig.stretch.iter().any(|k| k.frame == s.frame))
             && f.button("bones/unkey", "Remove this frame's key", Kind::Ghost)
                 .clicked
         {
@@ -649,8 +757,17 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
     if shut {
         acts.push(CLOSE.into());
     }
-    s.bones_ui.mode = mode;
+    if mode != was_mode {
+        s.bones_ui.shaping = None;
+        s.bones_ui.deform_draft = None;
+    }
+    // (a tab picked, or one the card's own buttons opened)
+    if mode != was_mode || s.bones_ui.mode == was_mode {
+        s.bones_ui.mode = mode;
+    }
     s.bones_ui.drag = drag_now;
+    s.bones_ui.lengths = matches!(drag_now, Some(Drag::Stretch(_))).then_some(lengths);
+    s.bones_ui.live_shift = matches!(drag_now, Some(Drag::Move(..))).then_some(live_shift);
     s.bones_ui.dabs = dabs;
     s.bones_ui.bone = picked;
     if s.bones_ui.radius <= 0.0 {
@@ -670,6 +787,164 @@ pub fn build(f: &mut Frame, canvas: Rect, s: &mut State) {
         s.bones_ui.slider_pose = Some(p);
     }
     s.actions.extend(acts.into_iter().map(Action::Other));
+}
+
+/// The action that saves deformer `di`'s points as dragged (`pts`) as slider `si`'s shape at
+/// `at`: how far they are from where they'd be without it.
+fn shape_act(
+    s: &State,
+    rig: &bones::Rig,
+    (si, at): (usize, f32),
+    di: usize,
+    pts: &[(f32, f32)],
+) -> String {
+    let turns = bones::shown_turns(s);
+    // (every other slider as it is; this one not there)
+    let mut others = rig.sliders.clone();
+    if let Some(sl) = others.get_mut(si) {
+        sl.shapes.clear();
+    }
+    let base = limbs::deform_in(&rig.deformers, &others, s.frame as f32, &turns, &|_| None);
+    let moves: Vec<String> = pts
+        .iter()
+        .zip(base.get(di).into_iter().flatten())
+        .map(|(p, b)| format!("{:.3} {:.3}", p.0 - b.0, p.1 - b.1))
+        .collect();
+    format!("{SLIDER_SHAPE}{si} {at:.4} {di} {}", moves.join(" "))
+}
+
+/// The Pose tab's part about limbs: what dragging an end does, the bone picked planted or
+/// let go, its length, and its joint's shape corrected.
+fn limb_part(
+    f: &mut Frame,
+    s: &mut State,
+    rig: &bones::Rig,
+    picked: usize,
+    acts: &mut Vec<String>,
+) {
+    let t = f.theme();
+    let mut way = s.bones_ui.drag_mode.min(DRAG_MODES.len() - 1);
+    if kit::labelled_choices(
+        f,
+        "bones/drag",
+        "Dragging a bone's end moves",
+        &DRAG_MODES,
+        &mut way,
+    ) {
+        s.bones_ui.drag_mode = way;
+    }
+    kit::text(
+        f,
+        match way {
+            1 => "Drag a hand and the arm follows: that bone and the one it hangs from.",
+            2 => "Every bone up to the first follows: a tail, a spine, a tentacle.",
+            3 => "Drag along a bone to make it longer and thinner, or shorter and fatter.",
+            _ => "Only the bone you drag turns.",
+        },
+        12.0,
+        kit::subtle(),
+        500,
+    );
+    let name = rig.bone_name(picked);
+    // (the same rows whatever the pose: the card mustn't change size under a drag)
+    let on = bones::plant_on(rig, picked, s.frame);
+    let words = match on.and_then(|i| rig.plants.get(i)) {
+        Some(p) => format!(
+            "{name}'s end is planted on frames {} to {}",
+            p.from + 1,
+            p.to + 1
+        ),
+        None if rig.springs.contains_key(&picked) => format!("{name} is springy: it swings"),
+        None => format!("{name}'s end is free"),
+    };
+    kit::text(f, &words, 13.0, t.ink, 600);
+    if on.is_some() {
+        if f.button("bones/unplant", "Let go after this frame", Kind::Ghost)
+            .clicked
+        {
+            acts.push(format!("{UNPLANT}{picked}"));
+        }
+    } else if f
+        .button("bones/plant", "Plant it here", Kind::Ghost)
+        .clicked
+    {
+        acts.push(format!("{PLANT}{picked}"));
+    }
+    let long = rig.drive().lengths(s.frame as f32, rig.bones.len());
+    if let Some(k) = long.get(picked).filter(|k| (**k - 1.0).abs() > 0.01) {
+        kit::text(
+            f,
+            &format!("{name} is {:.0}% of its own length", k * 100.0),
+            13.0,
+            t.ink,
+            600,
+        );
+        if f.button("bones/unstretch", "Back to its own length", Kind::Ghost)
+            .clicked
+        {
+            acts.push(format!("{STRETCH}{picked} 1"));
+        }
+    }
+    // (straight: pressed, it says to bend it first)
+    if f.button("bones/fix", "Correct its shape where it bends", Kind::Ghost)
+        .clicked
+    {
+        acts.push(format!("{FIX_JOINT}{picked}"));
+    }
+}
+
+/// The Springs tab's wind: on or off, the way it blows, how strong, how gusty.
+fn wind_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<String>) {
+    let mut on = rig.wind.is_some();
+    if f.toggle_hint(
+        "bones/wind",
+        "Wind",
+        "Blows on every springy bone, to the cut's end.",
+        &mut on,
+    )
+    .changed
+    {
+        acts.push(match on {
+            true => format!("{WIND}0 0.3 0.5"),
+            false => format!("{WIND}off"),
+        });
+    }
+    let Some(w) = rig.wind else {
+        return;
+    };
+    let mut v = s
+        .bones_ui
+        .wind_draft
+        .unwrap_or([w.angle, w.strength, w.gust]);
+    let from = match ((v[0] + 22.5).rem_euclid(360.0) / 45.0) as usize {
+        0 => "to the right",
+        1 => "down and right",
+        2 => "down",
+        3 => "down and left",
+        4 => "to the left",
+        5 => "up and left",
+        6 => "up",
+        _ => "up and right",
+    };
+    let mut changed =
+        kit::labelled_slider(f, "bones/wind/angle", "Blows", from, &mut v[0], 0.0, 359.0);
+    for (k, name, label) in [
+        (1, "bones/wind/strength", "Strength"),
+        (2, "bones/wind/gust", "Gusts"),
+    ] {
+        let value = format!("{:.0}%", v[k] * 100.0);
+        changed |= kit::labelled_slider(f, name, label, &value, &mut v[k], 0.0, 1.0);
+    }
+    if changed {
+        s.bones_ui.wind_draft = Some(v);
+    }
+    // (set when it's let go)
+    if !f.pointer().down
+        && let Some(v) = s.bones_ui.wind_draft.take()
+        && v != [w.angle, w.strength, w.gust]
+    {
+        acts.push(format!("{WIND}{:.1} {:.3} {:.3}", v[0], v[1], v[2]));
+    }
 }
 
 /// The Sliders tab's part of the card (S23-T04): the sliders, the one picked's control
@@ -734,7 +1009,11 @@ fn sliders_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<S
         acts.push(format!("{SLIDER_NAME}{picked} {name}"));
     }
     // the control: the value being dragged, or the keyed one on this frame
-    let keyed = bones::slider_value(sl, s.frame as f32);
+    let driven = sl.driver.filter(|_| !sl.pad);
+    let keyed = match driven {
+        Some(_) => limbs::value_in(sl, s.frame as f32, &bones::shown_turns(s)),
+        None => bones::slider_value(sl, s.frame as f32),
+    };
     let mut at = s.bones_ui.slider_at.unwrap_or(keyed);
     let editing = s.bones_ui.slider_edit;
     let mut held = false;
@@ -805,17 +1084,20 @@ fn sliders_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<S
             t.ink,
             600,
         );
-        let mut v = at.0;
-        let res = f.slider(
-            "bones/sliders/value",
-            &mut v,
-            0.0,
-            1.0,
-            W - 2.0 * PAD - 16.0,
-        );
-        held = res.held;
-        moved = res.changed;
-        at = (v, 0.0);
+        // (one a bone moves isn't moved by hand, but to pick a spot to make a pose at)
+        if driven.is_none() || editing {
+            let mut v = at.0;
+            let res = f.slider(
+                "bones/sliders/value",
+                &mut v,
+                0.0,
+                1.0,
+                W - 2.0 * PAD - 16.0,
+            );
+            held = res.held;
+            moved = res.changed;
+            at = (v, 0.0);
+        }
         let poses: Vec<String> = sl
             .poses
             .iter()
@@ -830,8 +1112,25 @@ fn sliders_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<S
                 500,
             );
         }
+        let mut shapes: Vec<u32> = sl
+            .shapes
+            .iter()
+            .map(|h| (h.at * 100.0).round() as u32)
+            .collect();
+        shapes.dedup();
+        if !shapes.is_empty() {
+            let v: Vec<String> = shapes.iter().map(|x| format!("{x}%")).collect();
+            kit::text(
+                f,
+                &format!("Shapes at {}", v.join(", ")),
+                12.0,
+                kit::subtle(),
+                500,
+            );
+        }
+        driver_part(f, s, rig, picked, acts);
     }
-    let was_held = s.bones_ui.slider_at.is_some() && !editing;
+    let was_held = s.bones_ui.slider_at.is_some() && !editing && driven.is_none();
     if held || moved {
         s.bones_ui.slider_at = Some(at);
         if editing {
@@ -899,6 +1198,33 @@ fn sliders_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<S
                 spot.0, spot.1
             ));
         }
+        // the drawing's own shape at this spot, made in the Bend tab
+        if !sl.pad {
+            let has = sl.shapes.iter().any(|h| (h.at - spot.0).abs() < 0.04);
+            let label = if has {
+                "Change the drawing's shape here"
+            } else {
+                "Reshape the drawing here"
+            };
+            if spot.0 > 0.03 && f.button("bones/sliders/shape", label, Kind::Ghost).clicked {
+                s.bones_ui.shaping = Some((picked, spot.0));
+                s.bones_ui.deform_draft = None;
+                s.bones_ui.mode = 5;
+                if let Some(h) = sl.shapes.iter().find(|h| (h.at - spot.0).abs() < 0.04) {
+                    s.bones_ui.deform = h.deformer as usize;
+                }
+            }
+            if has
+                && f.button(
+                    "bones/sliders/unshape",
+                    "Remove the shape here",
+                    Kind::Ghost,
+                )
+                .clicked
+            {
+                acts.push(format!("{SLIDER_UNSHAPE}{picked} {:.4}", spot.0));
+            }
+        }
         // drawings swapped in at this spot (a mouth, an eye): one a library set
         let sets = crate::shell::engine::library::sets(s);
         if sets.is_empty() {
@@ -949,7 +1275,9 @@ fn sliders_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<S
     let keys: Vec<String> = sl.keys.iter().map(|k| (k.frame + 1).to_string()).collect();
     kit::text(
         f,
-        &if keys.is_empty() {
+        &if driven.is_some() {
+            "It follows that bone, so it needs no keys".to_string()
+        } else if keys.is_empty() {
             "Not keyed: move it and let go to key it on this frame".to_string()
         } else {
             format!("Keyed on frames {}", keys.join(", "))
@@ -976,6 +1304,71 @@ fn sliders_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<S
     .clicked
     {
         acts.push(format!("{SLIDER_REMOVE}{picked}"));
+    }
+}
+
+/// What moves a slider: by hand and keys, or a bone's bend (a click: the next bone), from
+/// straight to as it's bent on the frame shown.
+fn driver_part(f: &mut Frame, s: &State, rig: &bones::Rig, picked: usize, acts: &mut Vec<String>) {
+    let n = rig.bones.len();
+    let Some(sl) = rig.sliders.get(picked) else {
+        return;
+    };
+    let turns = bones::shown_turns(s);
+    let turn = |b: usize| turns.get(b).copied().unwrap_or(0.0);
+    // (bent less than this: a quarter turn, until it's set)
+    let full = |b: usize| {
+        if turn(b).abs() > 0.15 {
+            turn(b)
+        } else {
+            std::f32::consts::FRAC_PI_2
+        }
+    };
+    let label = match sl.driver {
+        Some(d) => format!("Moved by: {} bending ›", rig.bone_name(d.bone as usize)),
+        None => "Moved by: you ›".to_string(),
+    };
+    if f.button("bones/sliders/driver", &label, Kind::Ghost)
+        .clicked
+    {
+        let next = match sl.driver {
+            None => Some(0),
+            Some(d) if (d.bone as usize) + 1 < n => Some(d.bone as usize + 1),
+            _ => None,
+        };
+        acts.push(match next {
+            Some(b) => format!("{SLIDER_DRIVE}{picked} {b} 0 {:.4}", full(b)),
+            None => format!("{SLIDER_DRIVE}{picked} none"),
+        });
+    }
+    if let Some(d) = sl.driver {
+        let b = d.bone as usize;
+        kit::text(
+            f,
+            &format!(
+                "0% at {:.0}°, 100% at {:.0}°",
+                d.from.to_degrees(),
+                d.to.to_degrees()
+            ),
+            12.0,
+            kit::subtle(),
+            500,
+        );
+        if (turn(b) - d.to).abs() > 0.02
+            && (turn(b) - d.from).abs() > 0.15
+            && f.button(
+                "bones/sliders/full",
+                &format!("Make this bend ({:.0}°) the 100%", turn(b).to_degrees()),
+                Kind::Ghost,
+            )
+            .clicked
+        {
+            acts.push(format!(
+                "{SLIDER_DRIVE}{picked} {b} {:.4} {:.4}",
+                d.from,
+                turn(b)
+            ));
+        }
     }
 }
 
@@ -1221,6 +1614,35 @@ fn bend_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<Stri
         return;
     }
     let picked = s.bones_ui.deform.min(rig.deformers.len().saturating_sub(1));
+    // reshaping for a slider: which one, and done
+    let shaping = s.bones_ui.shaping;
+    if let Some((si, at)) = shaping
+        && let Some(sl) = rig.sliders.get(si)
+    {
+        kit::text(
+            f,
+            &format!("Reshaping for {} at {:.0}%", sl.name, at * 100.0),
+            14.0,
+            t.ink,
+            700,
+        );
+        let has = sl.shapes.iter().any(|h| (h.at - at).abs() < 0.04);
+        f.row(32.0, |f| {
+            if f.button("bones/bend/shaped", "Done", Kind::Secondary)
+                .clicked
+            {
+                s.bones_ui.shaping = None;
+                s.bones_ui.deform_draft = None;
+                s.bones_ui.mode = 1;
+            }
+            if has
+                && f.button("bones/bend/unshape", "Start this shape over", Kind::Ghost)
+                    .clicked
+            {
+                acts.push(format!("{SLIDER_UNSHAPE}{si} {at:.4}"));
+            }
+        });
+    }
     if let Some(d) = rig.deformers.get(picked) {
         let more = if rig.deformers.len() > 1 { " ›" } else { "" };
         if f.button(
@@ -1270,7 +1692,13 @@ fn bend_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<Stri
         return;
     };
     if d.kind == "squash" {
-        let now = deform::points_at(d, s.frame as f32)[0];
+        let now = match shaping {
+            Some(_) => bones::shown_deform(s, rig, &bones::shown_turns(s))
+                .get(picked)
+                .and_then(|v| v.first().copied())
+                .unwrap_or((0.0, 90.0)),
+            None => deform::points_at(d, s.frame as f32)[0],
+        };
         let mut v = match &s.bones_ui.deform_draft {
             Some(x) if x.len() == 1 => x[0],
             _ => now,
@@ -1308,7 +1736,10 @@ fn bend_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<Stri
         if held || a.changed || b.changed {
             s.bones_ui.deform_draft = Some(vec![v]);
         } else if s.bones_ui.deform_draft.is_some() {
-            acts.push(format!("{DEFORM_KEY}{picked} {:.4} {:.2}", v.0, v.1));
+            acts.push(match shaping {
+                Some(at) => shape_act(s, rig, at, picked, &[v]),
+                None => format!("{DEFORM_KEY}{picked} {:.4} {:.2}", v.0, v.1),
+            });
             s.bones_ui.deform_draft = None;
         }
         kit::text(
@@ -1343,13 +1774,18 @@ fn bend_part(f: &mut Frame, s: &mut State, rig: &bones::Rig, acts: &mut Vec<Stri
                 acts.push(format!("{DEFORM_REACH}{picked} {v:.1}"));
             }
         }
-        kit::text(
-            f,
-            "Drag its handles on the canvas: a key is set on this frame. It bends the drawing at rest; the bones pose it after.",
-            12.0,
-            kit::subtle(),
-            500,
-        );
+        if shaping.is_none() {
+            kit::text(
+                f,
+                "Drag its handles on the canvas: a key is set on this frame. It bends the drawing at rest; the bones pose it after.",
+                12.0,
+                kit::subtle(),
+                500,
+            );
+        }
+    }
+    if shaping.is_some() {
+        return;
     }
     let keys: Vec<String> = d.keys.iter().map(|k| (k.frame + 1).to_string()).collect();
     kit::text(

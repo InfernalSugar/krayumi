@@ -138,8 +138,8 @@ pub struct Recorder {
     pub shared: Arc<Shared>,
     /// a made-up input (checks): a tone fed by [`Recorder::feed`]
     fake: bool,
-    /// a made-up voice that speaks by itself (Help's preview): fed up to here
-    voice: Option<std::sync::Mutex<Option<Instant>>>,
+    /// a made-up voice that speaks by itself (Help's preview): since when, and fed up to
+    voice: Option<std::sync::Mutex<Option<(Instant, Instant)>>>,
 }
 
 impl std::fmt::Debug for Recorder {
@@ -256,12 +256,14 @@ impl Recorder {
             return;
         };
         let mut last = v.lock().unwrap_or_else(|e| e.into_inner());
-        let from = last.unwrap_or(now - Duration::from_millis(20));
+        let start = now - Duration::from_millis(20);
+        let (began, from) = last.unwrap_or((start, start));
         if now <= from {
             return;
         }
         let n = (now.duration_since(from).as_secs_f64() * RATE as f64) as usize;
-        let t0 = from.elapsed().as_secs_f64();
+        // (on from where it was: its syllables rise and fall)
+        let t0 = from.duration_since(began).as_secs_f64();
         let block: Vec<f32> = (0..n.min(RATE as usize))
             .map(|i| {
                 let t = t0 + i as f64 / RATE as f64;
@@ -275,7 +277,7 @@ impl Recorder {
             })
             .collect();
         self.shared.take_block(&block, from);
-        *last = Some(now);
+        *last = Some((began, now));
     }
 
     pub fn is_fake(&self) -> bool {

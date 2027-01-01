@@ -1076,6 +1076,7 @@ fn layer_options(s: &State, layer: usize) -> Vec<M> {
         M::Sep,
         item(crate::shell::engine::coach::RUN, ""),
         item(crate::shell::engine::bones::OPEN, ""),
+        item(crate::shell::engine::perform::OPEN, ""),
     ]
 }
 

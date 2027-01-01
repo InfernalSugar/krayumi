@@ -604,7 +604,8 @@ pub(crate) fn sync(e: &mut Engine, s: &mut State) {
                 // (a fill layer, a live copy or a linked picture is one drawing all cut long)
                 let still = !pl.props.fill.is_empty()
                     || pl.props.copy_of != 0
-                    || !pl.props.link.is_empty()
+                    // (a layered file's layer is one to animate)
+                    || super::link::is_whole(&pl.props.link)
                     || !pl.props.shape.is_empty();
                 Track::new(pl.id, if still { 'S' } else { 'C' })
             });
@@ -2266,35 +2267,6 @@ fn other(e: &mut Engine, s: &mut State, name: &str, id: u32) -> Option<Option<u3
                 .position(|x| *x == n)
                 .map_or(1, |i| i as u32 + 1);
             t.cycle_frames(r, times, n == ops::CYCLE_BACK);
-        }
-        ops::BOIL => {
-            let (i, _) = at?;
-            let c = t.cels[i];
-            if c.drawing == 0 || c.hold < 2 {
-                return Some(None);
-            }
-            let boils: Vec<u32> = (1..=2)
-                .map(|seed| e.painter.boil_drawing(c.drawing, 2.0, seed))
-                .collect();
-            if boils.contains(&0) {
-                return Some(None);
-            }
-            for b in &boils {
-                e.frames.mark(*b);
-            }
-            // on twos, the drawing and its boils taking turns
-            let cycle = [c.drawing, boils[0], boils[1]];
-            let mut left = c.hold;
-            let mut put = Vec::new();
-            let mut k = 0;
-            while left > 0 {
-                let h = left.min(2);
-                let m = if k == 0 { c.mark } else { Mark::None };
-                put.push(Cel::new(cycle[k % 3], h, m));
-                left -= h;
-                k += 1;
-            }
-            t.cels.splice(i..=i, put);
         }
         n if ops::ALL_ON.contains(&n) => {
             let k = ops::ALL_ON.iter().position(|x| *x == n).unwrap_or(0) as u32 + 1;

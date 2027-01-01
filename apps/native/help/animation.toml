@@ -2833,3 +2833,251 @@ keywords = [
   "thirds",
   "favour",
 ]
+
+[[feature]]
+id = "anim.limbs"
+title = "Drag a hand and the arm follows; plant feet; stretch"
+area = "animation"
+summary = "Drag a character's hand and the whole arm follows. Plant a foot and it stays on the floor while the body moves. Stretch a bone for a cartoony reach."
+where = [
+  "window:Bones",
+  "timeline:Bones…",
+]
+demo = "limbs"
+about = [
+  "Turning a shoulder, then an elbow, then a wrist takes three drags to put a hand where you want it. In the Bones card's Pose tab, Dragging a bone's end moves lets you choose what follows: One bone turns only the bone you drag; Limb turns that bone and the one it hangs from, so a hand takes its arm along; Chain turns every bone back to the first, for a tail or a spine.",
+  "The elbow or knee keeps bending the way it already bends. If you drag further than the limb can reach, it straightens towards your pen and stops.",
+  "Plant it here holds that end where it is, from this frame to the end of the cut. Move the body and the leg bends by itself so the foot stays put. A bone hanging from a planted ankle, such as a foot, keeps facing the way it was. Go to a later frame and click Let go after this frame when the foot lifts: it comes free over a few frames, with no jump.",
+  "Stretch makes one bone longer and thinner, or shorter and fatter, so its area stays the same. It's keyed on the frame you're on, like a pose, and eases between keys.",
+]
+how = [
+  "Draw bones over the character and open the Pose tab.",
+  "Under Dragging a bone's end moves, pick Limb, then drag a hand.",
+  "To keep a foot down, click its end, then Plant it here.",
+  "Go to a later frame and drag the first bone's start: the body moves, the foot stays.",
+  "Pick Stretch and drag along a bone to make it longer.",
+]
+uses = [
+  "Reaching for a cup, waving, pointing.",
+  "A character crouching or shifting its weight with both feet on the floor.",
+  "A cartoon arm that stretches to grab something.",
+]
+notes = [
+  "Dragging a limb only turns its bones. Stretching is always its own choice.",
+  "A springy bone swings by itself, so it isn't dragged along or planted.",
+  "Layers pinned to a stretched bone move with it but keep their own size.",
+]
+tips = [
+  "Plant both feet first, then animate only the body: the legs look after themselves.",
+  "Drag a planted end to plant it somewhere else on the frames it's held.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a layer's name",
+  "Bones…",
+  "Pose",
+]
+practice = "Plant a bone's end in the Bones card's Pose tab."
+related = [
+  "anim.bones",
+  "anim.breakdown",
+  "anim.walk-cycle",
+]
+
+[[feature]]
+id = "anim.joint-shapes"
+title = "Correct a joint's shape as it bends"
+area = "animation"
+summary = "Bend an elbow, fix how the drawing looks there once, and the fix comes and goes by itself whenever the elbow bends. Any slider can also reshape the drawing."
+where = [
+  "window:Bones",
+  "timeline:Bones…",
+]
+demo = "joint-shapes"
+about = [
+  "When bones bend a drawing, a sharp elbow or knee can look pinched. You could touch it up on every frame, or you can correct it once and let the bone bring the correction with it.",
+  "Bend the joint in the Pose tab and click Correct its shape where it bends. A small grid of dots appears over the joint, on the drawing as it's bent now. Drag the dots until the shape looks right and click Done. When the joint is straight nothing is changed; as it bends, the correction grows with it.",
+  "This is a slider that a bone moves. In the Sliders tab, Moved by says what moves a slider: you, with keys, or a bone's bend. A slider moved by a bone needs no keys.",
+  "Sliders can reshape the drawing too, whoever moves them. While you make poses for a slider, click Reshape the drawing here and drag the dots: a smile can lift a cheek, a blink can close an eye that has no bones.",
+]
+how = [
+  "In the Bones card's Pose tab, bend a joint (drag the bone's end).",
+  "Click Correct its shape where it bends.",
+  "Drag the dots until the joint looks right, then click Done.",
+  "Scrub the timeline: the shape comes in as the joint bends.",
+  "For a joint that bends both ways, bend it the other way and correct it again.",
+]
+uses = [
+  "Elbows and knees that keep their thickness when they fold.",
+  "A shoulder that lifts as the arm goes up.",
+  "A slider for a smile that also reshapes the cheeks.",
+]
+notes = [
+  "The grid's outside edge stays put, so the joint always meets the rest of the arm.",
+  "Sliders reshape the drawing; 2D pads blend poses and swap drawings only.",
+  "The bones' keys aren't changed.",
+]
+tips = [
+  "Correct the joint at its sharpest bend first: every smaller bend is worked out from it.",
+  "Need more control halfway? Bend it halfway and correct it again there.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a layer's name",
+  "Bones…",
+  "Pose",
+]
+practice = "Correct a joint's shape in the Bones card."
+related = [
+  "anim.pose-sliders",
+  "anim.deformers",
+  "anim.bones",
+]
+
+[[feature]]
+id = "anim.wind"
+title = "Wind on hair, tails and cloth"
+area = "animation"
+summary = "Turn on wind and every springy bone blows and sways, with gusts, without a single key."
+where = [
+  "window:Bones",
+  "timeline:Bones…",
+]
+demo = "wind"
+about = [
+  "A character standing outside looks stiff if the hair and scarf hang still. Wind pushes on every springy bone, so hair streams and cloth flaps while you animate only the body, or nothing at all.",
+  "Blows sets the direction. Strength is how hard it pushes. Gusts is how much it comes and goes: at 0% it's a steady breeze, at 100% it drops away and surges. A gust passes over the drawing in the wind's direction, so bones further along feel it a moment later.",
+  "The wind is already blowing on the first frame, and it goes on to the end of the cut. It's the same every time you make the frames, so nothing changes behind your back.",
+]
+how = [
+  "Draw bones, open the Springs tab and make the hair or scarf springy.",
+  "Turn on Wind.",
+  "Set where it blows, its strength and its gusts.",
+  "Scrub to see it, then click Make the frames.",
+]
+uses = [
+  "Long hair and a scarf on a windy rooftop.",
+  "Grass, flags, curtains and leaves.",
+  "A gentle sway that keeps a still shot alive.",
+]
+notes = [
+  "Wind only moves springy bones.",
+  "It blows to the cut's last frame when you turn it on. If you make the cut longer, turn it off and on again.",
+]
+tips = [
+  "Lower a bone's Stiffness to let the wind carry it further.",
+  "A chain of short springy bones waves; one long bone only leans.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a layer's name",
+  "Bones…",
+  "Springs",
+]
+practice = "Turn on Wind in the Bones card's Springs tab."
+related = [
+  "anim.springs",
+  "anim.particles",
+]
+
+[[feature]]
+id = "anim.boil"
+title = "Living lines (Boil)"
+area = "animation"
+summary = "Make a drawing's lines wobble as if each frame had been traced by hand. You choose how strongly, how often, and whether only while it moves."
+where = [
+  "window:Living lines",
+]
+demo = "boil"
+about = [
+  "In hand-drawn animation, a held pose is often traced two or three times and the tracings take turns, so the lines never sit dead still. That's called line boil. Living lines makes those tracings for you.",
+  "Strength is how far the lines wobble, in pixels: 1 to 2 is a gentle shimmer, 6 or more is wild. Changes every sets how many frames each tracing stays. Tracings that take turns is how many there are, counting your own drawing; more of them repeat less obviously.",
+  "Boil This drawing, or The whole layer to give every drawing on it the same life. Only while it moves boils just the frames where the layer slides, turns or changes drawing, so a still pose rests.",
+  "The tracings are ordinary drawings on the layer. You can paint on them, retime them or delete them, and one undo takes them all back.",
+]
+how = [
+  "Right-click a drawing on the timeline and choose Boil….",
+  "Choose this drawing or the whole layer.",
+  "Set the strength, how often it changes and how many tracings take turns.",
+  "Click Boil it, then play.",
+]
+uses = [
+  "A character standing still while someone else talks.",
+  "A sketchy, nervous look for a whole short film.",
+  "Fire, water or fur outlines.",
+]
+notes = [
+  "Boil moves whole lines a little; it doesn't smooth or redraw them.",
+  "A drawing held for only a frame or two may need Changes every set to 1.",
+]
+tips = [
+  "On twos with three tracings is the classic look.",
+  "Boil after the drawing is finished: later changes to the original don't reach its tracings.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a drawing",
+  "Boil…",
+]
+practice = "Boil a held drawing."
+related = [
+  "anim.holds",
+  "anim.motion",
+]
+
+[[feature]]
+id = "anim.live"
+title = "Live performance: act a character with your voice and a controller"
+area = "animation"
+summary = "Your voice opens the mouth and a game controller's sticks move the head and arms, live. Stream it to OBS, or record it straight onto the timeline."
+where = [
+  "timeline:Perform live…",
+  "window:Live performance",
+]
+demo = "live"
+about = [
+  "Some acting is quicker to perform than to key. Give a rigged character's sliders something to follow, go live, and act: the character moves as you do, with its hair swinging and its feet staying where you planted them.",
+  "Each slider follows one thing. Your voice (loudness) opens a mouth as you talk. A stick followed to the left can turn the head left, and another slider can take it to the right. Triggers and buttons suit a raised arm or a surprised face. Blinks by itself closes the eyes every few seconds. How strongly sets how much a small push does.",
+  "Record a take keeps what you did as keys on the sliders, from the frame you're on to where you end it or the cut ends. Your voice can be kept with it, already in step. The body's own keys aren't touched, and one undo takes the whole take back.",
+  "To stream it, copy the address and add it in OBS as a Browser source. The character shows there with nothing behind it, over your game or your room. The address works only on this computer, and nothing is sent over the network.",
+]
+how = [
+  "Draw bones, then in the Sliders tab make a slider for each move: a mouth opening, a head turning left.",
+  "Right-click the layer's name on the timeline and choose Perform live….",
+  "For each slider, pick what it follows from its list.",
+  "Click Go live and try it: talk, push the sticks.",
+  "Click Record a take, act, then End the take. In Bones, click Make the frames.",
+  "To stream: Copy the address for OBS, then in OBS add a Browser source and paste it as the URL.",
+]
+uses = [
+  "A drawn character for your streams.",
+  "Dialogue scenes: act the mouth and the head while you say the line.",
+  "Trying out a performance before keying it properly.",
+]
+notes = [
+  "The microphone is listened to only while you're live, and only for how loud it is. Nothing is recorded unless you record a take.",
+  "While you're live, the game controller moves the character instead of pressing Krayumi's shortcuts.",
+  "The stage is drawn up to 960 pixels wide. The frames you make are full size.",
+  "The stage shows layers' colours and see-throughness; blend modes and motion keys show in the finished frames only.",
+]
+tips = [
+  "Mouth hardly opens? Raise How strongly on it.",
+  "Make the springs and the wind first: a live character with moving hair looks far more alive.",
+  "In OBS, set the source's width and height to the canvas's shape.",
+]
+show = "region/strip"
+way = [
+  "Timeline",
+  "Right-click a layer's name",
+  "Perform live…",
+]
+practice = "Go live with a character that follows your voice."
+related = [
+  "anim.pose-sliders",
+  "anim.bones",
+  "anim.motion-live",
+]

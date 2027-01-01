@@ -825,6 +825,8 @@ fn pop_up_buttons_stay_in_a_short_window() {
         ("sound-mixer", "window/Sound mixer", "sound-mixer/close"),
         ("camera-shake", "window/Camera shake", "shake/apply"),
         ("walk-cycle", "window/Walk cycle", "walk/apply"),
+        ("boil", "window/Living lines", "boil/apply"),
+        ("perform", "window/Live performance", "perform/live"),
         ("particles", "window/Particles", "particles/make"),
     ] {
         let s = crate::shell::screen_state(screen).expect(screen);

@@ -5644,3 +5644,163 @@ wait 400
 say Then everyone votes for the best one
 wait 1000
 end
+
+demo limbs
+tool Brush
+colour #16161A
+size 12
+line 500 180,60 180,120
+line 400 180,120 196,160 180,200
+size 8
+line 300 180,72 222,92 262,72
+act Set hold: 0 12
+act Bones…
+act Bones: add 180 120 180 60
+act Bones: add 180 120 196 160
+act Bones: add 196 160 180 200
+act Bones: add 180 72 222 92
+act Bones: add 222 92 262 72
+act Bones: step 1
+frame 1
+act Bones: key 0 0 0 0 0
+say Plant the foot: it stays on the floor
+act Bones: plant 2
+wait 400
+frame 12
+act Bones: root -14 22
+act Bones: key 0.12 0 0 -0.35 -0.3
+say The body sinks and leans; the leg bends by itself
+act Bones: stretch 4 1.5
+act Bones: make
+run 1 12
+wait 500
+run 1 12
+wait 500
+run 1 12
+wait 900
+end
+
+demo joint-shapes
+tool Brush
+colour #16161A
+size 12
+size 30
+line 500 100,80 190,80 280,80
+act Set hold: 0 12
+act Bones…
+act Bones: add 90 80 190 80
+act Bones: add 190 80 290 80
+act Bones: step 1
+frame 1
+act Bones: key 0 0
+frame 12
+act Bones: key 0 1.7
+say Bent this far, the elbow is pinched
+act Bones: make
+wait 900
+act Bones: fix-joint 1
+say Drag the dots until the elbow looks right, once
+wait 500
+act Bones: slider shape 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -15 0 0 0 0 0 0 0 0 0 -5 0 0 0 0 0 0 0 0 0 7 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+wait 700
+say Now the shape comes in by itself as the arm bends
+act Bones: make
+run 1 12
+wait 600
+run 1 12
+wait 1000
+end
+
+demo wind
+tool Brush
+colour #16161A
+size 12
+size 9
+line 400 150,200 150,110
+stroke 500 150,60 176,74 176,100 150,112 124,100 124,74 150,60
+colour #E8492F
+size 10
+stroke 500 160,72 186,70 212,74 238,72
+act Set hold: 0 24
+act Bones…
+act Bones: add 150 200 150 100
+act Bones: add 156 72 184 72
+act Bones: add 184 72 212 72
+act Bones: add 212 72 240 72
+act Bones: step 1
+act Bones: spring 1 0.35 0.2 0.05
+act Bones: spring 2 0.28 0.2 0.05
+act Bones: spring 3 0.22 0.2 0.05
+say Nothing is keyed: only the wind moves the scarf
+act Bones: wind 5 0.4 1
+act Bones: make
+run 1 24
+run 1 24
+run 1 24
+wait 400
+end
+
+demo boil
+tool Brush
+colour #16161A
+size 12
+size 5
+stroke 900 60,150 90,70 150,60 170,120 140,170 90,175 60,150
+line 500 200,170 230,70 262,170
+line 300 212,134 250,134
+act Set hold: 0 12
+say Boil: tracings take turns, so the lines stay alive
+act Boil: apply 3 2 3 0 0
+run 1 12
+run 1 12
+run 1 12
+run 1 12
+run 1 12
+wait 300
+end
+
+demo live
+tool Brush
+colour #16161A
+size 9
+line 400 180,206 180,140
+stroke 700 180,52 220,72 224,110 180,138 136,110 140,72 180,52
+size 12
+line 200 164,84 165,84
+line 200 196,84 197,84
+colour #E8492F
+size 9
+line 300 162,112 198,112
+act Set hold: 0 40
+act Bones…
+act Bones: add 180 206 180 140
+act Bones: add 180 140 180 60
+act Bones: deform new mesh
+act Bones: slider new slider
+act Bones: slider name 0 Mouth
+act Bones: slider shape 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 44 0 44 0 0 0 0 0 0 0 0 0 0
+act Bones: slider new slider
+act Bones: slider name 1 Head
+act Bones: slider pose 1 1 0 0 0.12
+say Each slider follows something: your voice, a stick, a blink
+act Perform live…
+act Perform: wire 0 mic
+act Perform: wire 1 mic
+act Perform: amount 1 0.6
+wait 600
+say Go live: the mouth opens as you talk
+act Perform: voice off
+act Perform: live on
+wait 100
+act Perform: record
+wait 1800
+act Perform: stop
+say A take is kept as keys: make the frames, and it plays
+act Perform: live off
+act Perform: close
+act Bones…
+act Bones: step 1
+act Bones: make
+run 1 40
+wait 700
+end

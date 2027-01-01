@@ -340,10 +340,24 @@ pub fn retime(s: &mut State, a: u32, b: u32, new: u32, all: bool, keep: bool) ->
             changed |= *keys != was;
         }
         if let Some(rig) = s.rigs.get_mut(id) {
-            let was = (rig.keys.clone(), rig.root.clone());
+            let was = rig.clone();
             retime_keyed(&mut rig.keys, |k| &mut k.frame, &map);
             retime_keyed(&mut rig.root, |k| &mut k.frame, &map);
-            changed |= (rig.keys.clone(), rig.root.clone()) != was;
+            retime_keyed(&mut rig.stretch, |k| &mut k.frame, &map);
+            for sl in &mut rig.sliders {
+                retime_keyed(&mut sl.keys, |k| &mut k.frame, &map);
+            }
+            for d in &mut rig.deformers {
+                retime_keyed(&mut d.keys, |k| &mut k.frame, &map);
+            }
+            for p in &mut rig.plants {
+                p.from = map(p.from);
+                p.to = map(p.to).max(p.from);
+            }
+            if let Some(w) = &mut rig.wind {
+                w.last = map(w.last);
+            }
+            changed |= *rig != was;
         }
     }
     if all {

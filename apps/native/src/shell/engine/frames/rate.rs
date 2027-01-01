@@ -211,6 +211,21 @@ pub fn convert(e: &mut Engine, s: &mut State, to: u32) -> bool {
     for rig in s.rigs.values_mut() {
         keyed(&mut rig.keys, |k| &mut k.frame, from, to);
         keyed(&mut rig.root, |k| &mut k.frame, from, to);
+        keyed(&mut rig.stretch, |k| &mut k.frame, from, to);
+        for sl in &mut rig.sliders {
+            keyed(&mut sl.keys, |k| &mut k.frame, from, to);
+        }
+        for d in &mut rig.deformers {
+            keyed(&mut d.keys, |k| &mut k.frame, from, to);
+        }
+        for p in &mut rig.plants {
+            let a = at_u(p.from, from, to);
+            p.to = at_u(p.to + 1, from, to).max(a + 1) - 1;
+            p.from = a;
+        }
+        if let Some(w) = &mut rig.wind {
+            w.last = at_u(w.last, from, to);
+        }
     }
     // the loop range, the playhead, frame notes, animated clips, the reference video, titles
     s.sheet.loop_range = s.sheet.loop_range.map(|(a, b)| {

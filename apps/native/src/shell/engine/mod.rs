@@ -20,6 +20,7 @@ pub mod balloons;
 pub mod batch;
 pub mod beats;
 pub mod board;
+pub mod boil;
 pub mod bones;
 pub mod branches;
 #[cfg(test)]
@@ -71,6 +72,7 @@ pub mod labels;
 pub mod library;
 pub mod light;
 pub mod light_guide;
+pub mod limbs;
 pub mod line_colour;
 pub mod line_fix;
 pub mod line_weight;
@@ -95,6 +97,7 @@ pub mod past;
 mod past_tests;
 pub mod pdf_in;
 pub mod pencil_test;
+pub mod perform;
 pub mod pictures;
 pub mod pixel_art;
 pub mod post;
@@ -737,6 +740,8 @@ pub struct Engine {
     pub clips: clips::ClipCopies,
     /// the pencil test's camera (S23-T22)
     pub camera: pencil_test::Camera,
+    /// a character performed live: its inputs, its stage and its page
+    pub perform: perform::Perform,
     /// the microphone listened to while Record sound is open (S19-T10)
     pub recorder: Option<krayumi_sound::record::Recorder>,
     /// the missed-fill checker's scan under way (S23-T28)
@@ -1068,6 +1073,7 @@ impl Engine {
             live_stroke: None,
             live_dried: 0,
             camera: pencil_test::Camera::default(),
+            perform: Default::default(),
             recorder: None,
             heal: None,
             heal_inline: false,
@@ -1790,6 +1796,16 @@ impl Engine {
             return library::apply(self, s, n);
         }
         if let Action::Other(n) = a
+            && (n == perform::OPEN || n.starts_with(perform::PREFIX))
+        {
+            return perform::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
+            && (n == boil::OPEN || n.starts_with("Boil: "))
+        {
+            return boil::apply(self, s, n);
+        }
+        if let Action::Other(n) = a
             && (n == bones::OPEN || n.starts_with("Bones: "))
         {
             return bones::apply(self, s, n);
@@ -2164,6 +2180,7 @@ impl Engine {
             | track::tick(self, s)
             | pencil_test::tick(self, s)
             | recording::tick(self, s)
+            | perform::tick(self, s, now)
             | titles::tick(self, s)
             | krayumi_probe::measure("tick.light_guide.tick", || light_guide::tick(self, s));
         // (changes the interface made itself: a static layer, a clip moved or muted)
@@ -2264,6 +2281,7 @@ impl Engine {
             video_ref::next_tick_at(self, s),
             pencil_test::next_tick_at(self, s),
             recording::next_tick_at(s),
+            perform::next_tick_at(self, s),
             together::next_tick_at(self, s),
             games::next_tick_at(self, s),
             crate::shell::refs::mirror_due(s, self.is_stroking()),

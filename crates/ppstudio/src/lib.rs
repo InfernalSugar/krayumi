@@ -585,7 +585,61 @@ pub struct Rig {
     /// deformers (S23-T07): the rest drawing bent before the bones bend it
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deformers: Vec<Deformer>,
+    /// bones made longer or shorter on frames
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stretch: Vec<StretchKey>,
+    /// bones' ends held at a spot over some frames (a foot on the floor)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plants: Vec<Plant>,
+    /// wind on the springy bones
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wind: Option<Wind>,
+    /// what its sliders follow when it's performed live (one each at most)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub live: Vec<LiveWire>,
 }
+
+/// What a slider follows live: `input` is "mic" (loudness), "blink", or a game controller's
+/// control ("axis:0+", "button:3"); `amount` how strongly (0.25 to 4; 1 as it is).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct LiveWire {
+    pub slider: u32,
+    pub input: String,
+    #[serde(default = "one_f")]
+    pub amount: f32,
+}
+
+/// Each bone's length on a frame, as many times its own (missing: 1), eased to the next. A
+/// longer bone is as much thinner.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct StretchKey {
+    pub frame: u32,
+    pub lengths: Vec<f32>,
+    pub ease: String,
+}
+
+/// Bone `bone`'s end held at `at` (canvas pixels) on frames `from` to `to` (both in).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Plant {
+    pub bone: u32,
+    pub from: u32,
+    pub to: u32,
+    pub at: [f32; 2],
+}
+
+/// Wind on a rig's springy bones: the way it blows (degrees, 0 to the right, 90 down the
+/// screen), how strong and how gusty (each 0 to 1), and the last frame it blows on.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Wind {
+    pub angle: f32,
+    pub strength: f32,
+    pub gust: f32,
+    pub last: u32,
+}
+
+/// The most planted ends a rig, and shapes a slider, can have.
+pub const PLANTS_MAX: usize = 512;
+pub const SLIDER_SHAPES_MAX: usize = 256;
 
 /// A deformer (S23-T07): `kind` is "curve" (a bendy line through a limb: `rest` its
 /// points, `reach` how far each side it bends the drawing), "envelope" (handles round an
@@ -602,6 +656,14 @@ pub struct Deformer {
     pub reach: f32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keys: Vec<DeformKey>,
+    /// a mesh over one joint: its outside points stay put, so it meets the rest of the
+    /// drawing with no tear
+    #[serde(
+        default,
+        rename = "fixedEdge",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub fixed_edge: bool,
 }
 
 fn is_zero_u32(v: &u32) -> bool {
@@ -662,6 +724,30 @@ pub struct RigSlider {
     /// drawings swapped by it (a mouth, an eye): at a spot, a layer shows a drawing
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub swaps: Vec<SliderSwap>,
+    /// shapes saved along it (not on a pad): how far it moves deformers' points
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shapes: Vec<SliderShape>,
+    /// the bone whose turn moves it, in place of keys (not on a pad)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver: Option<SliderDriver>,
+}
+
+/// A shape saved on a slider: at spot `at` (0 to 1), each of deformer `deformer`'s points
+/// moved by as much.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct SliderShape {
+    pub at: f32,
+    pub deformer: u32,
+    pub moves: Vec<[f32; 2]>,
+}
+
+/// The bone that moves a slider: its own turn from `from` to `to` (radians) runs the slider
+/// from 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct SliderDriver {
+    pub bone: u32,
+    pub from: f32,
+    pub to: f32,
 }
 
 /// A drawing swap saved on a slider (S23-T04 follow-up): at spot `at`, layer `layer`
@@ -1994,6 +2080,39 @@ impl Project {
                             k.pts.len() != want
                                 || !k.pts.iter().all(fin)
                                 || !EASES.contains(&k.ease.as_str())
+                        })
+                })
+                || rig.stretch.len() > RIG_KEYS_MAX
+                || rig.stretch.iter().any(|k| {
+                    k.lengths.len() > n
+                        || !k.lengths.iter().all(|v| (0.01..=100.0).contains(v))
+                        || !EASES.contains(&k.ease.as_str())
+                })
+                || rig.live.len() > RIG_SLIDERS_MAX
+                || rig.live.iter().any(|w| {
+                    w.slider as usize >= rig.sliders.len()
+                        || w.input.len() > 40
+                        || !(0.0..=100.0).contains(&w.amount)
+                })
+                || rig.plants.len() > PLANTS_MAX
+                || rig.plants.iter().any(|p| {
+                    p.bone as usize >= n || p.from > p.to || !p.at.iter().all(|v| v.is_finite())
+                })
+                || rig.wind.is_some_and(|w| {
+                    !w.angle.is_finite()
+                        || !(0.0..=1.0).contains(&w.strength)
+                        || !(0.0..=1.0).contains(&w.gust)
+                })
+                || rig.sliders.iter().any(|sl| {
+                    sl.shapes.len() > SLIDER_SHAPES_MAX
+                        || sl.shapes.iter().any(|h| {
+                            !(0.0..=1.0).contains(&h.at)
+                                || h.moves.len() > DEFORM_POINTS_MAX
+                                || h.deformer as usize >= rig.deformers.len()
+                                || h.moves.iter().flatten().any(|v| !v.is_finite())
+                        })
+                        || sl.driver.is_some_and(|d| {
+                            d.bone as usize >= n || !d.from.is_finite() || !d.to.is_finite()
                         })
                 })
                 || rig.sliders.len() > RIG_SLIDERS_MAX

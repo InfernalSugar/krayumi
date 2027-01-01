@@ -182,7 +182,7 @@ fn lan_ip() -> Option<std::net::IpAddr> {
 }
 
 /// A fresh secret (128 bits, from the system's random seed).
-fn token() -> String {
+pub(crate) fn token() -> String {
     use std::hash::{BuildHasher, Hasher};
     let part = || {
         let mut h = std::collections::hash_map::RandomState::new().build_hasher();

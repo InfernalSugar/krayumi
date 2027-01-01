@@ -570,6 +570,11 @@ pub struct State {
     pub clips_card: Option<crate::shell::engine::clips::ClipsCard>,
     /// the walk-cycle helper's card (S23-T19)
     pub walk: Option<crate::shell::engine::walk::WalkUi>,
+    /// the Live performance window
+    pub perform: Option<crate::shell::engine::perform::PerformUi>,
+    /// the Living lines card (Boil…), and its choices as last used
+    pub boil: Option<crate::shell::engine::boil::BoilUi>,
+    pub boil_last: crate::shell::engine::boil::BoilUi,
     /// the Pencil test window (S23-T22), and the layer it last shot onto
     pub pencil: Option<crate::shell::engine::pencil_test::PencilUi>,
     pub pencil_layer: Option<u32>,
@@ -827,6 +832,8 @@ impl State {
         s.clip_uses.clear();
         s.clips_card = None;
         s.walk = None;
+        s.boil = None;
+        s.perform = None;
         s.fill_check = None;
         s.shake = None;
         s.inbetween = None;
@@ -1117,6 +1124,9 @@ impl State {
             clip_uses: Vec::new(),
             clips_card: None,
             walk: None,
+            perform: None,
+            boil: None,
+            boil_last: Default::default(),
             fill_check: None,
             colour_script: Default::default(),
             phone: Default::default(),

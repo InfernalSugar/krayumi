@@ -406,7 +406,11 @@ fn boiling_a_held_drawing_alternates_copies_on_twos() {
     let (mut e, mut s) = plain();
     go(&mut e, &mut s, 0);
     stroke(&mut e, &mut s, 30.0);
-    op(&mut e, &mut s, ops::BOIL);
+    crate::shell::engine::boil::apply(
+        &mut e,
+        &mut s,
+        &crate::shell::engine::boil::BoilUi::default().action(),
+    );
     let t = &s.sheet.tracks[0];
     let first: Vec<(u32, u32)> = t.cels[..3].iter().map(|c| (c.drawing, c.hold)).collect();
     assert_eq!(first[0].0, 1);
