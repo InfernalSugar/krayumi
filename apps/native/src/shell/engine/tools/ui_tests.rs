@@ -4587,7 +4587,9 @@ fn a_character_is_posed_by_dragging_its_hand_planted_stretched_and_corrected() {
         sh.ui.pointer_moved(q.0, q.1);
         sh.pass();
         assert_eq!(sh.ui.rect_of("window/Bones"), Some(card), "move {k}");
-        let bent = (sh.s.bones_ui.turns[1] + 3.2).rem_euclid(6.2832) - 3.2;
+        let bent = (sh.s.bones_ui.turns[1] + std::f32::consts::PI)
+            .rem_euclid(std::f32::consts::TAU)
+            - std::f32::consts::PI;
         (least, most) = (least.min(bent.abs()), most.max(bent.abs()));
     }
     assert!(
